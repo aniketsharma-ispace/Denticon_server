@@ -268,15 +268,6 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const getVal = (selector) => document.querySelector(`[data-test-id="${selector}"]`)?.innerText?.trim() || "N/A";
 
 // ── Code lists ─────────────────────────────────────────────────────────────
-// Star Dental's form has rows for these too (BPO data check 11/30, Tyler
-// Wright: D0367, D2610, D5511, D9946… left blank because never asked). They go
-// in requests of their own (buildBenefitBatches), so the other codes are still
-// asked in exactly the same groups and Cigna reports them as before.
-const STAR_DENTAL_CODES = [
-    "D0367", "D1516", "D2610", "D2642", "D2750", "D5511", "D5650", "D5810", "D5821",
-    "D5912", "D6104", "D6190", "D6057", "D6058", "D6240", "D9612", "D9630", "D9946",
-    "D9947", "D3221", "D3346", "D3348", "D4921", "D7230", "D7310", "D8220", "D8680"
-];
 const PROCEDURE_CODES = [
     "D0180", "D0120", "D0140", "D0150","D1208",
     "D0210", "D0220", "D0230", "D0240", "D0274", "D0330", "D0364", "D0431",
@@ -290,7 +281,25 @@ const PROCEDURE_CODES = [
     "D7259", "D7140", "D7210", "D7240", "D7953",
     "D8010", "D8080", "D8090",
     "D9430", "D9110", "D9222", "D9230", "D9239", "D9243", "D9310", "D9944",
-    ...STAR_DENTAL_CODES
+    // Added 11/2026: the business team's full code list. Codes that need a
+    // tooth / arch / quadrant get one automatically when Cigna asks for it
+    // (tooth 1, arch UA, quadrant LR); lower-jaw codes are set to LA below.
+    "D2791", "D0603", "D3331", "D3320", "D3332", "D3346", "D3348", "D3351", "D3353", "D3410",
+    "D3421", "D3430", "D4240", "D4261", "D4263", "D4264", "D4266", "D4274", "D4320", "D6100",
+    "D7250", "D7220", "D7230", "D7280", "D7283", "D7285", "D7286", "D7310", "D7311", "D7320",
+    "D7510", "D7511", "D7951", "D7960", "D7963", "D7970", "D9223", "D9610", "D9612", "D8020",
+    "D8050", "D8060", "D8070", "D4342", "D6240", "D5211", "D2954", "D2392", "D2393", "D2394",
+    "D6740", "D3110", "D3220", "D3240", "D4273", "D4275", "D4277", "D4321", "D6013", "D6057",
+    "D7241", "D7961", "D0367", "D0380", "D7251", "D6104", "D7921", "D7952", "D7956", "D9945",
+    "D2150", "D2161", "D2961", "D4267", "D5810", "D5925", "D5511", "D6058", "D0272", "D1330",
+    "D1354", "D1516", "D1575", "D2330", "D2335", "D2929", "D2930", "D2933", "D2934", "D2952",
+    "D7962", "D9244", "D9247", "D9420", "D9920", "D0365", "D0366", "D0368", "D0801", "D1352",
+    "D3221", "D5911", "D3425", "D7410", "D7411", "D7450", "D7451", "D5730", "D2920", "D6106",
+    "D9910", "D9911", "D0277", "D2751", "D2931", "D5120", "D5130", "D5140", "D5750", "D5751",
+    "D5225", "D5226", "D5731", "D7111", "D6061", "D0350", "D8670", "D0160", "D6110", "D6190",
+    "D3120", "D2610", "D2642", "D2750", "D5650", "D5821", "D5912", "D9630", "D9946", "D9947",
+    "D4921", "D8220", "D8680", "D2520", "D2194", "D5940", "D9311", "D8040", "D9932", "D5510",
+    "D7950", "D7971", "D2959", "D2332", "D9245", "D9246"
 ];
 
 const CIGNA_VALID_CONTEXT_VALUES = {
@@ -345,7 +354,15 @@ const CIGNA_CONTEXT_BY_CODE = {
     D7240: { tooth: "1" },
     D7953: { tooth: "1" },
     D2980: { tooth: "1" },
-    D5212: { arch: "LA" }
+    D5212: { arch: "LA" },
+    // Mandibular (lower-jaw) codes: Cigna only accepts the lower arch.
+    D5120: { arch: "LA" },
+    D5140: { arch: "LA" },
+    D5226: { arch: "LA" },
+    D5511: { arch: "LA" },
+    D5731: { arch: "LA" },
+    D5751: { arch: "LA" },
+    D5821: { arch: "LA" }
 };
 const CIGNA_CONTEXT_VARIANTS_BY_CODE = {
     D1351: [
@@ -2306,15 +2323,9 @@ function buildBenefitBatches(procedures) {
         batches.push(batch);
         console.info("Cigna: Dedicated benefit batch", batch.map(procedureDebugEntry));
     }
-    // Star Dental's extra codes are chunked on their own, after the others:
-    // a code shares a request only with codes it was always asked with.
-    const starOnly = new Set(STAR_DENTAL_CODES);
     const remaining = procedures.filter(item => !dedicated.has(normalizeProcedureCode(item?.code)));
-    for (const part of [remaining.filter(item => !starOnly.has(normalizeProcedureCode(item?.code))),
-                        remaining.filter(item => starOnly.has(normalizeProcedureCode(item?.code)))]) {
-        for (let i = 0; i < part.length; i += PROCEDURES_PER_REQUEST) {
-            batches.push(part.slice(i, i + PROCEDURES_PER_REQUEST));
-        }
+    for (let i = 0; i < remaining.length; i += PROCEDURES_PER_REQUEST) {
+        batches.push(remaining.slice(i, i + PROCEDURES_PER_REQUEST));
     }
     return batches;
 }
