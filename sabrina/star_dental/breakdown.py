@@ -25,6 +25,8 @@ from .portals.delta_dental import (_apply_dd_output_rules, _is_dd_portal,
                                    _normalize_dd_portal)
 from .portals.delta_mo import (_apply_dd_mo_output_rules, _is_dd_mo_portal,
                                _normalize_dd_mo_portal)
+from .portals.delta_dental_ri import (_apply_ddri_output_rules, _is_ddri_portal,
+                                      _normalize_ddri_portal)
 from .portals.metlife import _extract_metlife_ortho_age_limit
 
 
@@ -714,6 +716,15 @@ def _extract(portal_raw, denticon_raw):
     if _is_dd_mo_portal(portal_raw):
         normalized = _normalize_dd_mo_portal(portal_raw)
         return _apply_dd_mo_output_rules(
+            _extract(normalized, denticon_raw),
+            normalized,
+        )
+
+    # Delta Dental of Rhode Island (11/30); a translation already made is
+    # marked _ddri and read as the shared contract below.
+    if _is_ddri_portal(portal_raw) and not portal_raw.get("_ddri"):
+        normalized = _normalize_ddri_portal(portal_raw)
+        return _apply_ddri_output_rules(
             _extract(normalized, denticon_raw),
             normalized,
         )
