@@ -60,6 +60,17 @@
         { key: "history", path: "summary-patienthistory", label: "patient history" }
     ]);
 
+    // Star Dental's sheet codes (11/30: Star now audits and fills from DD MO), appended after
+    // the others so existing coverage_levels positions are unchanged. The portal returns its
+    // whole coverage table in one answer, so this only keeps more of its rows; no extra request
+    // is made. They are left out of networks_paying, which stays the answer it always was.
+    const STAR_DENTAL_CODES = Object.freeze([
+        "D0367", "D2610", "D2642", "D2750", "D3221", "D3346", "D3348", "D4921",
+        "D5511", "D5650", "D5810", "D5821", "D5912", "D6104", "D6190", "D6240",
+        "D7230", "D7310", "D8220", "D8680", "D9612", "D9630", "D9946", "D9947"
+    ]);
+    const STAR_DENTAL_CODE_SET = new Set(STAR_DENTAL_CODES);
+
     // The ONLY procedure codes this scraper keeps (order preserved). Everything else
     // returned by the portal API is dropped from the normalized coverage output.
     // Codes are passed through normalizeCode() so "5212" and "D5212" both resolve to "D5212".
@@ -77,7 +88,8 @@
         "D8010", "D8080", "D8090",
         "D9430", "D9110", "D9222", "D9230", "D9239", "D9243", "D9310", "D9944",
         // Smile Partner Dental sheet codes, appended so existing coverage_levels positions are unchanged.
-        "D1516", "D2160", "D5899", "D6057", "D6058"
+        "D1516", "D2160", "D5899", "D6057", "D6058",
+        ...STAR_DENTAL_CODES
     ].map(normalizeCode))]);
     const PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
 
@@ -1007,7 +1019,8 @@
             // yes/no per network, no figures — so the "OON Benefits" question can still be
             // answered from an in-network export.
             networks_paying: NETWORK_CHOICES
-                .filter(c => requiredRows.some(r => Number(r?.[`benefitLevel${c.coverage}`]) > 0))
+                .filter(c => requiredRows.some(r => !STAR_DENTAL_CODE_SET.has(normalizeCode(r?.procedureCode))
+                                                    && Number(r?.[`benefitLevel${c.coverage}`]) > 0))
                 .map(c => c.key),
             coverage_rows: coverage.length,
             member_details: buildMemberDetails(selected, generalRows, ctx, state),
