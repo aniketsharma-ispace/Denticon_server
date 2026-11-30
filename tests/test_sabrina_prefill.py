@@ -500,6 +500,42 @@ check("Star ortho: the Coverage row and Orthodontics Child D8080 both get the or
       sorted((g["code"], g["value"]) for g in r_star_tk["grid"]
              if g["code"] in ("Coverage", "D8080") and g["column"] == "percentage"),
       [("Coverage", "0"), ("D8080", "0")])
+print("── STAR DENTAL: TOOLKIT FORM-ONLY CELLS (11/30) ──")
+# Star's Toolkit had no form_only: these cells stayed blank on Star's form.
+_tk_pp = _tk("ppo", "PPO Dentist")
+_tk_pp["more_information"] = {"client_benefit_information": {"display_fields": {
+    "product": "Delta Dental PPO (Point-of-Service) *"}}}
+r_star_pp = star_prefill(_tk_pp, "")
+_tk_trio = lambda r: [field(r, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                            "benefitsInfo.orthoMaximumCovered")]
+check("Star Toolkit: Plan Type, Calendar/Fiscal, Ortho Maximum Covered as Smile's form gets them",
+      _tk_trio(r_star_pp), _tk_trio(build_prefill(_tk_pp, "")))
+check("Star Toolkit: PPO product → Plan Type PPO; Calendar Year → Calendar",
+      _tk_trio(r_star_pp)[:2], ["PPO", "Calendar"])
+check("Star Toolkit: no Ortho Payment Timing question (Star's form has no such row)",
+      [q for q in r_star_pp["questions"] if q["question"] == "OrthoPaymentTiming"], [])
+check("Star Toolkit: plan year Day from the benefit period's start (01/01 → 1)",
+      field(r_star_pp, "insuranceDetails.planDay"), "1")
+check("Star Toolkit: Family Preventative / Diagnostic? from the one deductible's exemptions",
+      [field(r_star_pp, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(r_star_pp, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star Toolkit: Family Preventative? answered (not blank)",
+      field(r_star_pp, "insuranceDetails.familyDeductibleAppliesPrev"), "No")
+
+
+def _tk_rel(rel):
+    export = _tk("ppo", "PPO Dentist")
+    export["member_details"] = {"selectedMember": {"relationship": rel, "selected": True}}
+    return field(star_prefill(export, ""), "demographic.relationToInsured")
+
+
+check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
+      [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
+      ["Self", "Spouse", "Child", "Child", None, None])
+check("Smile Toolkit is not given Star's Day / family / relation fields",
+      [field(build_prefill(_tk_pp, ""), n) for n in
+       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
+        "demographic.relationToInsured")], [None, None, None])
 print("── STAR DENTAL: AETNA DATA CHECK 11/27 ──")
 # Stephen Shearin on Star's form: Relation, COB and the share-freq questions
 # were blank although the export states them in its own words.

@@ -45,3 +45,88 @@ FORM_ONLY_SPEC = [
     {"key": "pct_major", "label": "D2740 Major",        "kind": "pct", "section": "Plan Provisions",
      "portal": ("code", "D2740")},
 ]
+
+
+# The Toolkit's relationship words → Star's RELATION TO INSURED options.
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"child|son|daughter|dependent|student", "Child"),
+)
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    """
+    Star's Fill Form cells the Toolkit export states but Star's sheet doesn't
+    print (11/30): Plan Type, Calendar/Fiscal Year and Ortho Maximum Covered (as
+    Smile Partners' copy reads them), plus two cells only Star's form has —
+    the plan year's start Day and Family Preventative / Diagnostic?.
+    """
+    raw = values.get("_raw") or {}
+    out = []
+
+    def add(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level,
+                        "source": source, "label": label})
+
+    # RELATION TO INSURED — the member picked in All Family Members
+    # (member_details.selectedMember.relationship), in Star's options: Self,
+    # Spouse, Child (11/30: Spouse patient left blank). Anything else is left.
+    picked = (raw.get("member_details") or {}).get("selectedMember") or {}
+    relation = str(picked.get("relationship") or "").strip()
+    relation = next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)
+    add("demographic.relationToInsured", relation, "appointment",
+        "member_details.selectedMember.relationship", "Relation to Insured")
+
+    # Plan Type — Client Benefit Information's product, e.g. "Delta Dental PPO
+    # (Point-of-Service)" → PPO. Other products are left to the user.
+    more = raw.get("more_information") or {}
+    product = str(((more.get("client_benefit_information") or {}).get("display_fields") or {})
+                  .get("product") or "")
+    if re.search(r"\bPPO\b", product, re.IGNORECASE):
+        add("insuranceDetails.planType", "PPO", "plan",
+            "client_benefit_information.product", "Plan Type")
+
+    # Calendar / Fiscal — Maximums and Deductibles' accumulation period:
+    # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
+    md = raw.get("maximums_and_deductibles") or {}
+    period = str(md.get("accumulationPeriodType") or "").lower()
+    cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
+    add("insuranceDetails.calendarorfiscal", cal, "plan",
+        "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
+
+    rows = [r for r in (md.get("rows") or []) if isinstance(r, dict)]
+
+    # Day — the plan year's start day, from the general maximum's benefit
+    # period ("from": "01/01/2026" → 1). PLAN START MONTH is filled already.
+    general = [r for r in rows if str(r.get("type") or "").lower() == "maximum"
+               and "ortho" not in str(r.get("category") or "").lower()]
+    for r in general or rows:
+        m = re.match(r"\s*\d{1,2}/(\d{1,2})/\d{2,4}", str(r.get("from") or ""))
+        if m and 1 <= int(m.group(1)) <= 31:
+            add("insuranceDetails.planDay", str(int(m.group(1))), "plan",
+                "maximums_and_deductibles.rows.from", "Plan Start Day")
+            break
+
+    # Ortho Maximum Covered — the Orthodontic maximum row: lifetime → Lifetime,
+    # otherwise Yearly.
+    ortho = [r for r in rows if str(r.get("type") or "").lower() == "maximum"
+             and "ortho" in str(r.get("category") or "").lower()]
+    if ortho:
+        lifetime = str(ortho[0].get("isLifetime")).strip().lower() == "true"
+        add("benefitsInfo.orthoMaximumCovered", "Lifetime" if lifetime else "Yearly",
+            "appointment", "maximums_and_deductibles.rows", "Ortho Maximum Covered")
+
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — the Toolkit prints one
+    # deductible row with an individual and a family amount and one list of
+    # exempt services, so the family answers are the individual ones. Only
+    # when the plan has a family deductible.
+    family = re.sub(r"[^\d.]", "", str(values.get("family_ded") or ""))
+    if family and float(family or 0) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            answer = str(values.get(key) or "").strip().lower()
+            answer = {"yes": "Yes", "no": "No"}.get(answer)
+            add(f"insuranceDetails.{name}", answer, "plan", key, label)
+    return out
