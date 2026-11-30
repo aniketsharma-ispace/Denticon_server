@@ -477,7 +477,9 @@ check("Star: Preventive / Basic / Major % (on the form, not in Star's audit list
       [field(r_star, f"insuranceDetails.{k}") for k in ("preventive", "basic", "major")], ["100", "80", "50"])
 check("Star: its own question names",
       sorted(q["question"] for q in r_star["questions"]),
-      ["Aremajorpaidatpreporseatdate?", "DoesMissingToothClauseApply?", "OrthoMaximumCovered"])
+      ["Aremajorpaidatpreporseatdate?", "DoesMissingToothClauseApply?"])
+check("Star: Ortho Maximum Covered is a form field, not a grid question (11/30)",
+      field(r_star, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
 check("Star: Seat Date in Star's words (Seat)",
       next(q["value"] for q in r_star["questions"] if q["question"] == "Aremajorpaidatpreporseatdate?"), "Seat")
 check("Star: Orthodontics' Dependent Age Limit? row", cell(r_star, "DependentAgeLimit?", "ageLimit"), "26")
@@ -612,6 +614,52 @@ r_sm_cg = build_prefill(st_cg, "")
 check("Smile Cigna is not given Star's Day / share questions / form labels",
       (field(r_sm_cg, "insuranceDetails.planDay"), _qv(r_sm_cg, "D0120andD0140sharefreq?"),
        any("form_labels" in x for x in r_sm_cg["grid"] + r_sm_cg["questions"])), (None, None, False))
+print("── STAR DENTAL: FORM-ONLY CELLS ON EVERY CARRIER (11/30) ──")
+# Plan Type, Calendar/Fiscal, Day, Family Prev/Diag, Ortho Maximum Covered and
+# Relation were blank on every Star fill from Aetna, Delta Dental and MetLife,
+# while Star's Toolkit, Cigna, DD MO and DD RI filled them.
+_st_dd = _dd("ppo")
+_st_dd["primary_patient"]["static_fields"] = {"Member type": "Subscriber"}
+_st_dd["tabs"]["overview"] = {
+    "maximums": [
+        {"type": "Calendar Individual Maximum Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Orthodontics", "Preventive"], "amount": "$1,000.00"},
+        {"type": "Lifetime Individual Maximum", "treatment_types": ["Orthodontics"], "amount": "$1,500.00"}],
+    "deductibles": [
+        {"type": "Calendar Individual Deductible Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Restorative"], "amount": "$50.00"},
+        {"type": "Calendar Family Deductible Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Restorative"], "amount": "$150.00"}]}
+_r_st_dd = star_prefill(_st_dd, "")
+check("Star Delta Dental: Plan Type, Calendar, Day, Relation, Ortho Maximum Covered",
+      [field(_r_st_dd, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                     "insuranceDetails.planDay", "demographic.relationToInsured",
+                                     "benefitsInfo.orthoMaximumCovered")],
+      ["PPO", "Calendar", "1", "Self", "Lifetime"])
+check("Star Delta Dental: family answers are the individual ones, not the deductible's treatment list",
+      [field(_r_st_dd, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_st_dd, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+_st_dd["primary_patient"]["static_fields"] = {"Member type": "Dependent"}
+check("Star Delta Dental: Member type Dependent (a spouse too, on Delta) is left to the user",
+      field(star_prefill(_st_dd, ""), "demographic.relationToInsured"), None)
+_st_ml = _c25.deepcopy(ML)
+_st_ml["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits."})
+_st_ml["metlife_data"]["financials"]["deductible_fam"] = {"total": "$ 150.00 total", "used": "$ 0.00 paid to date",
+                                                         "remaining": "$ 150.00 remaining"}
+_r_st_ml = star_prefill(_st_ml, "In")
+check("Star MetLife: Relation (Star's options), Plan Type, Fiscal, Day from the Benefit Period",
+      [field(_r_st_ml, n) for n in ("demographic.relationToInsured", "insuranceDetails.planType",
+                                     "insuranceDetails.calendarorfiscal", "insuranceDetails.planDay")],
+      ["Spouse", "PPO", "Fiscal", "1"])
+check("Star MetLife: cleanings and perio maintenance combined → Prophy/Perio share Yes",
+      next((q["value"] for q in _r_st_ml["questions"] if q["question"] == "ProphyandPeriomaintenancesharefreq?"), None),
+      "Yes")
+check("Star MetLife: family answers with a family deductible",
+      [field(_r_st_ml, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_st_ml, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star MetLife: no Ortho Payment Timing row (Star's form has none)",
+      [q for q in _r_st_ml["questions"] if q["question"] == "OrthoPaymentTiming"], [])
 print("── STAR DENTAL: AETNA DATA CHECK 11/27 ──")
 # Stephen Shearin on Star's form: Relation, COB and the share-freq questions
 # were blank although the export states them in its own words.
@@ -639,7 +687,26 @@ check("Star Aetna: Prophy and Perio maintenance share freq? No (D1110 lists D112
 check("Star Aetna: D0120 and D0140 share freq? No (an alternate-benefit mention is not a share)",
       _q(r_st_ae, "D0120andD0140sharefreq?"), "No")
 check("Star Aetna: Ortho Maximum Covered from the ortho maximum (Lifetime)",
-      _q(r_st_ae, "OrthoMaximumCovered"), "Lifetime")
+      field(r_st_ae, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
+check("Star Aetna: Plan Type, Calendar/Fiscal, Day, Family Prev/Diag (11/30)",
+      [field(r_st_ae, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                    "insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
+                                    "insuranceDetails.familyDeductibleAppliesDiag")],
+      [field(r_st_ae, "insuranceDetails.planType") or "PPO", "Calendar", "1", None, None])
+_st_fam = _c25.deepcopy(st_ae)
+for _net in ("in_network", "out_of_network"):
+    _st_fam.setdefault(_net, {}).setdefault("deductibles", []).append(
+        {"type": "Dental", "coverage": "Family", "amount": "$150.00", "remaining": "$150.00",
+         "message": "Calendar Year"})
+_r_fam = star_prefill(_st_fam, "In")
+check("Star Aetna: with a family deductible, the family answers are the individual ones",
+      [field(_r_fam, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_fam, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star Aetna: ... and they are answered", field(_r_fam, "insuranceDetails.familyDeductibleAppliesPrev") is not None,
+      True)
+check("Star Aetna: a child is Child in Star's options, not Dependent",
+      field(star_prefill(dict(st_ae, selected_member={"name": "TEST PATIENT", "relationship": "Child"}), "In"),
+            "demographic.relationToInsured"), "Child")
 check("Star Aetna: an export stating no shared frequency answers none of them",
       [_q(r_star, q) for q in ("FMXandPanosharefreq?", "D0120andD0140sharefreq?")], [None, None])
 check("Star: COB wording mapped to the dropdown", star_pf._cob_option("Non-duplicating COB"), "Non-Duplicate")

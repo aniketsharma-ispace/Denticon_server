@@ -324,6 +324,19 @@ Star's Toolkit had no `form_only`, so these Star Fill Form cells stayed blank al
 - **Family Preventative? / Family Diagnostic?:** the Toolkit prints one deductible row (individual and family amounts) with one list of exempt services, so the family answers are the individual ones. Only when the plan has a family deductible above 0.
 - **Relation to Insured:** the member picked in All Family Members (`member_details.selectedMember.relationship`), in Star's options: Subscriber → Self, Spouse → Spouse, Dependent / Child → Child.
 
+# Sabrina Fill Form: Star Dental form-only cells on every carrier [11/30]
+
+The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never asked for Star's codes, Star's carrier copy had no `form_only`, and Star's form names some rows its own way. A sweep of every stored scrape (`data/scrapes.db`, which Star Fill Form items each carrier ever fills) found the same gaps on the carriers not yet reported:
+
+- **Scrapers:** MetLife asked 67 codes and skipped 28 of Star's 72 (extension 1.74: searched in chunks of their own after the others, so the existing chunks are unchanged). Aetna, Cigna, DD MO and DD RI were fixed earlier the same day; Delta Dental (DD INS) and the Toolkit already read every client's codes from the bundled requirements spec.
+- **Aetna, Delta Dental, MetLife:** Plan Type, Calendar/Fiscal, Day, Family Preventative / Diagnostic?, Ortho Maximum Covered and Relation (MetLife, Delta Dental) were blank on every Star fill:
+  - **Plan Type:** Aetna Medicare / PPO / Indemnity from the payer's plan type; Delta "Delta Dental PPO" → PPO; MetLife PDP → PPO (as Smile's copies read them).
+  - **Calendar/Fiscal and Day:** Aetna's maximum / deductible messages ("Calendar Year" → Calendar, Day 1); Delta's accumulation period ("Calendar … (1/1/2026 - 12/31/2026)", else the limitations' calendar / contract year); MetLife's Benefit Period ("FISCAL YEAR Start Date: 07/01/2026" → Fiscal, Day 1).
+  - **Family Preventative / Diagnostic?:** the individual answers, only where the portal lists a family deductible (one deductible, its exemptions stated per code or class). Not Delta's deductible treatment-type list: that is the deductible's general scope and named Diagnostic on 63 plans that waive it for diagnostic codes.
+  - **Ortho Maximum Covered:** Aetna's Orthodontics maximum message; Delta's Lifetime maximum naming Orthodontics (the one whose amount fills Ortho Maximum$), else Yearly under a calendar / contract maximum; MetLife Lifetime where ortho is covered with a maximum. On Aetna it was sent as a grid question Star's form does not have; it is the form field, as on every other carrier.
+  - **Relation to Insured** in Star's options Self / Spouse / Child: MetLife's patient relationship; Delta's Member type Subscriber / Spouse / Child (its "Dependent" also covers a spouse, so it is left to the user); Aetna sent Smile's "Dependent", which has no match on Star's form, and now sends Child.
+- **MetLife share question:** "Prophy and Perio maintenance share freq?" from the "Cleanings and Periodontal Maintenance" provision ("This plan combines the frequency limitation …" → Yes). MetLife states nothing for D0120/D0140 (D0140's footnote shares with comprehensive exams, D0150) or FMX/Pano, which stay blank. Fill Form only; Star's MetLife audit still has no reading for these rows.
+
 # Sabrina Fill Form: Delta Dental INS prefill (DDINS QA sheet) [11/26]
 
 - **Plan Type:** the member's plan (`primary_patient.plan`, else a family member's) naming PPO → PPO. Any other product is left to the user.

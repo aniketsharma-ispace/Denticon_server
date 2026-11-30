@@ -62,6 +62,14 @@
     // "1 TIME IN 10 CALENDAR YEARS" at 50%, D2980 "1 TIME IN 12 MONTHS" at
     // 50%, D5899 and D5995 as uncovered).
     const BATCH_8 = ["D2160", "D2980", "D5212", "D5899", "D5995"];
+    // Star Dental's sheet codes no batch above requests (11/30: 28 Star rows could
+    // never fill from MetLife). Searched in chunks of their own after the others,
+    // so the codes above keep exactly the chunks they had.
+    const STAR_DENTAL_CODES = [
+        "D0367", "D1516", "D2391", "D2610", "D2642", "D2750", "D5511", "D5650", "D5810", "D5821",
+        "D5912", "D6104", "D6190", "D6057", "D6058", "D6240", "D9612", "D9630", "D9946", "D9947",
+        "D3221", "D3346", "D3348", "D4921", "D7230", "D7310", "D8220", "D8680"
+    ];
 
     async function scrapeSubscriberFromDropdown() {
         try {
@@ -827,16 +835,20 @@
             ? extraCodes.split(",").map(c => c.trim().toUpperCase()).filter(Boolean)
             : [];
 
-        const allCodes = [...new Set([
+        const baseCodes = [...new Set([
             ...BATCH_1, ...BATCH_2, ...BATCH_3,
             ...BATCH_4, ...BATCH_5, ...BATCH_6,
             ...BATCH_7, ...BATCH_8, ...extraList
         ])];
+        const starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
+        const allCodes = [...baseCodes, ...starCodes];
 
         const CHUNK_SIZE = 10;
         const chunks = [];
-        for (let i = 0; i < allCodes.length; i += CHUNK_SIZE) {
-            chunks.push(allCodes.slice(i, i + CHUNK_SIZE));
+        for (const part of [baseCodes, starCodes]) {
+            for (let i = 0; i < part.length; i += CHUNK_SIZE) {
+                chunks.push(part.slice(i, i + CHUNK_SIZE));
+            }
         }
 
         const seen = new Set();

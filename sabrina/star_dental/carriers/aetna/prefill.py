@@ -25,11 +25,13 @@ FORM_ONLY_SPEC = [
      "portal": 'pct_major'},
 ]
 
-# A member's relationship as ClaimConnect words it → Relation to Subscriber.
+# A member's relationship as ClaimConnect words it → Relation to Subscriber,
+# in Star's options: Self / Spouse / Child ("Dependent", Smile Partners'
+# option, has no match on Star's form — 11/30, as Star's other carriers).
 _RELATIONS = (
     (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
     (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|son|daughter|dependent|student", "Dependent"),
+    (r"child|son|daughter|dependent|student", "Child"),
 )
 
 # Coverage tiers that cover one person only: the patient is then the insured.
@@ -38,7 +40,7 @@ _RELATIONS = (
 _ONE_PERSON_TIERS = (
     (r"employee|subscriber|individual|self|member", "Self"),
     (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|children|dependent", "Dependent"),
+    (r"child|children|dependent", "Child"),
 )
 
 # Star's "share freq?" questions → the two codes whose Service Level rows say
@@ -130,7 +132,11 @@ def _share_answer(rows: dict, a: str, b: str) -> str | None:
 
 
 def form_only(view: dict, values: dict) -> list[dict]:
-    """Relation to Subscriber, COB, the share-freq questions, Ortho Maximum Covered."""
+    """
+    Relation to Subscriber, COB, the share-freq questions, Ortho Maximum
+    Covered, Plan Type, Calendar/Fiscal Year, Day and Family Preventative /
+    Diagnostic? (the last four added 11/30 with the other carriers).
+    """
     raw = _export(values)
     out = []
 
@@ -157,17 +163,55 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": question, "value": answer, "level": "plan",
                         "source": f"service_level_benefits[{a},{b}].shares_frequency_with", "label": label})
 
-    # Ortho Maximum Covered — a row of Star's Orthodontics grid: the
-    # Orthodontics maximum's message ("Lifetime", "Calendar Year").
-    for row in (raw.get("in_network") or {}).get("maximums") or []:
+    def add(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    network = raw.get("in_network") or {}
+
+    # Ortho Maximum Covered — the Orthodontics maximum's message ("Lifetime",
+    # "Calendar Year"). A form field, as every other carrier fills it (sent as
+    # a grid question until 11/30, which Star's form doesn't have).
+    for row in network.get("maximums") or []:
         if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower():
             msg = str(row.get("message") or "").lower()
-            covered = ("Lifetime" if "lifetime" in msg
-                       else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None)
-            if covered:
-                out.append({"question": "OrthoMaximumCovered", "value": covered, "level": "appointment",
-                            "source": "maximums[Orthodontics].message", "label": "Ortho Maximum Covered"})
+            add("benefitsInfo.orthoMaximumCovered",
+                "Lifetime" if "lifetime" in msg
+                else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None,
+                "appointment", "maximums[Orthodontics].message", "Ortho Maximum Covered")
             break
+
+    # Plan Type — Medicare first (a Medicare plan can also call itself PPO),
+    # then PPO / Indemnity, as Smile Partners' Aetna copy reads it (11/30).
+    from shared.portals.aetna import _aetna_is_medicare_export
+    plan_type = str((raw.get("payer") or {}).get("plan_type") or "")
+    add("insuranceDetails.planType",
+        "Medicare" if _aetna_is_medicare_export(raw)
+        else "PPO" if re.search(r"\bPPO\b|preferred provider", plan_type, re.I)
+        else "Indemnity" if re.search(r"indemnity", plan_type, re.I) else None,
+        "plan", "payer.plan_type", "Plan Type")
+
+    # Calendar / Fiscal and Day — the Maximums / Deductibles messages
+    # ("Calendar Year"): a calendar year starts on the 1st. Else a plan year
+    # starting in another month is a fiscal one, whose start day Aetna doesn't state.
+    messages = " ".join(str(r.get("message") or "") for table in ("maximums", "deductibles")
+                        for r in network.get(table) or [] if isinstance(r, dict)).lower()
+    if "calendar" in messages:
+        add("insuranceDetails.calendarorfiscal", "Calendar", "plan", "maximums.message", "Calendar/Fiscal Year")
+        add("insuranceDetails.planDay", "1", "plan", "maximums.message", "Plan Start Day")
+    elif values.get("plan_year_start") and values["plan_year_start"] != "January":
+        add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "plan_year_start", "Calendar/Fiscal Year")
+
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — whether the deductible
+    # applies is stated per code, for the plan's one deductible, so the family
+    # answers are the individual ones (as Star's Toolkit, 11/30). Only where
+    # Aetna lists a family deductible.
+    family = re.sub(r"[^\d.]", "", str(values.get("family_ded") or ""))
+    if family and float(family or 0) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            add(f"insuranceDetails.{name}", {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                "plan", key, label)
     return out
 
 
