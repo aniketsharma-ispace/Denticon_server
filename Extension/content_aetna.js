@@ -24,8 +24,41 @@ const PROCEDURE_CODES = [
     "D2750","D5511","D5650","D5810","D5821","D5912","D6104","D6190","D6056",
     "D6240","D6245","D9222","D9239","D9612","D9630","D9946","D9947","D3221",
     "D3330","D3346","D3348","D4921","D7230","D7240","D7310","D7953","D8220",
-    "D8680"
+    "D8680",
+    // Every other client code row (full list 11/30). D2194 and D2959 are left
+    // out: ClaimConnect rejects them as "Invalid codes" and the search fails.
+    "D2791","D0180","D0603","D3331","D3320","D3332","D3347","D3351","D3353",
+    "D3410","D3421","D3430","D4240","D4249","D4261","D4263","D4264","D4266",
+    "D4274","D4320","D6100","D7250","D7220","D7280","D7283","D7285","D7286",
+    "D7311","D7320","D7510","D7511","D7951","D7960","D7963","D7970","D9223",
+    "D9610","D8020","D8050","D8060","D8070","D4342","D5211","D2954","D2392",
+    "D2393","D2394","D6740","D3110","D3220","D3240","D4273","D4275","D4277",
+    "D4321","D6013","D6065","D7241","D7961","D0380","D7251","D7921","D7952",
+    "D7956","D9945","D2150","D2161","D2961","D4267","D5925","D0272","D1330",
+    "D1354","D1575","D2330","D2335","D2929","D2930","D2933","D2934","D2952",
+    "D7962","D9244","D9247","D9420","D9920","D0364","D0365","D0366","D0368",
+    "D0801","D1352","D5911","D2991","D3425","D7410","D7411","D7450","D7451",
+    "D5730","D2920","D6106","D9910","D9911","D0277","D2751","D2931","D5120",
+    "D5130","D5140","D5750","D5751","D5225","D5226","D5731","D7111","D6061",
+    "D0350","D8670","D0160","D6110","D3120","D2520","D5940","D9311","D8040",
+    "D9932","D5510","D7950","D7971","D2620","D5860","D5740","D5982","D6194",
+    "D7259","D9430","D8010","D2332","D9245","D9246"
 ];
+
+// ClaimConnect takes at most 55 codes per search (its box says "including up
+// to 55 codes"; more ends in "No Response received - Transaction Terminated"),
+// so the codes are searched in batches of at most CODE_BATCH_SIZE. After each batch's benefits
+// page is read, the crawl clicks "View Patient", searches the next batch, and
+// adds that page's Service Level Benefits rows to the first page's scrape.
+const CODE_BATCH_SIZE = 55;
+
+function _codeBatches() {
+    var n = Math.ceil(PROCEDURE_CODES.length / CODE_BATCH_SIZE);
+    var size = Math.ceil(PROCEDURE_CODES.length / n);   // even batches (219 -> 55, 55, 55, 54)
+    var out = [];
+    for (var i = 0; i < PROCEDURE_CODES.length; i += size) out.push(PROCEDURE_CODES.slice(i, i + size));
+    return out;
+}
 
 const CLAIMCONNECT_CRAWL_KEY = "__claimconnect_aetna_crawl_state_v1";
 
@@ -279,8 +312,12 @@ async function _submitProcedureCodeSearch() {
 
     if (!radio.checked) radio.click();
 
+    var batches = _codeBatches();
+    var batchIndex = _getCrawlState().code_batch || 0;
+    var codes = batches[batchIndex] || PROCEDURE_CODES;
+
     var input = await _waitFor('input[name="selectContainer:procedureSelect:procedureCode"]', 15000);
-    _setNativeValue(input, PROCEDURE_CODES.join(", "));
+    _setNativeValue(input, codes.join(", "));
     await _activateProcedureInput(input);
 
     var form = input.closest("form");
@@ -292,6 +329,8 @@ async function _submitProcedureCodeSearch() {
 
     var state = _getCrawlState();
     state.requested_procedure_codes = PROCEDURE_CODES.slice();
+    state.code_batch = batchIndex;
+    state.code_batch_count = batches.length;
     state.stage = "submitted_procedure_codes";
     _saveCrawlState(state);
 
@@ -427,6 +466,52 @@ function _networkChosen(choice) {
     _finishCrawl(data);
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// CODE BATCHES — helpers
+// ══════════════════════════════════════════════════════════════════════════
+
+function _searchErrorText() {
+    var text = document.body ? document.body.innerText : "";
+    var m = text.match(/No Response received[^\n]*/i) || text.match(/Invalid codes?[^\n]*/i);
+    return m ? clean(m[0]) : "the search failed";
+}
+
+function _searchFailedOnPage() {
+    var text = document.body ? document.body.innerText : "";
+    return /Please fix the following errors/i.test(text);
+}
+
+// Later batches add only their Service Level Benefits rows (and the legends
+// they came from); maximums, deductibles, co-insurance, remarks and the
+// patient blocks are the same on every page, so the first page's are kept.
+function _mergeBatchPayload(held, page) {
+    ["in_network", "out_of_network"].forEach(function(bucket) {
+        var a = held[bucket] || (held[bucket] = {});
+        var b = (page[bucket] || {}).service_level_benefits || [];
+        var seen = {};
+        (a.service_level_benefits || []).forEach(function(r) { seen[r.procedure_code + "|" + r.source] = true; });
+        a.service_level_benefits = (a.service_level_benefits || []).concat(b.filter(function(r) {
+            return !seen[r.procedure_code + "|" + r.source];
+        }));
+        ["maximums", "deductibles", "co_insurance"].forEach(function(kind) {
+            if (!(a[kind] || []).length && ((page[bucket] || {})[kind] || []).length) a[kind] = page[bucket][kind];
+        });
+    });
+    held.sections_found = (held.sections_found || []).concat((page.sections_found || []).map(function(s) {
+        return Object.assign({ batch: true }, s);
+    }));
+    held.code_batches_read = (held.code_batches_read || 1) + 1;
+    return held;
+}
+
+// A batch could not be searched: nothing is sent (a scrape missing some
+// codes would fill those rows as "not on the portal"); the operator reruns.
+function _stopBatchCrawl(state, reason) {
+    console.warn("[Aetna] Crawl stopped: " + reason);
+    _clearCrawlState();
+    try { window.alert("Insurance Auditor: Aetna crawl stopped. " + reason + ". Please run it again."); } catch (e) {}
+}
+
 async function continueAetnaCrawl() {
     if (window.__aetnaCrawlBusy) return;
     window.__aetnaCrawlBusy = true;
@@ -488,6 +573,28 @@ async function continueAetnaCrawl() {
             return;
         }
 
+        if (_isPatientDetailsPage() && _searchFailedOnPage()) {
+            var failed = _getCrawlState();
+            if (failed.stage === "submitted_procedure_codes" || failed.stage === "next_batch") {
+                // Aetna did not answer this batch. Try it once more, then stop.
+                failed.batch_retries = (failed.batch_retries || 0) + 1;
+                if (failed.batch_retries > 1) {
+                    _stopBatchCrawl(failed, "ClaimConnect: " + _searchErrorText());
+                    return;
+                }
+                console.warn("[Aetna] Batch " + ((failed.code_batch || 0) + 1) + " got no response; retrying once.");
+                _saveCrawlState(failed);
+                await _sleep(1500);
+                await _submitProcedureCodeSearch();
+                return;
+            }
+        }
+
+        if (_isPatientDetailsPage() && _getCrawlState().stage === "next_batch") {
+            await _submitProcedureCodeSearch();
+            return;
+        }
+
         if (_isPatientDetailsPage()) {
             var detailsState = _getCrawlState();
             detailsState.running = true;
@@ -523,8 +630,21 @@ async function continueAetnaCrawl() {
                 if (!document.getElementById("iap-network-choice")) _askNetworkChoice();
                 return;
             }
+            // Read this batch; if more batches are left, go search the next one.
+            var pagePayload = buildAetnaPayload();
+            bs.pending_payload = bs.pending_payload ? _mergeBatchPayload(bs.pending_payload, pagePayload) : pagePayload;
+            var nextBatch = (bs.code_batch || 0) + 1;
+            if (nextBatch < (bs.code_batch_count || 1)) {
+                bs.code_batch = nextBatch;
+                bs.batch_retries = 0;
+                bs.stage = "next_batch";
+                _saveCrawlState(bs);
+                if (!_clickByText("View Patient")) {
+                    _stopBatchCrawl(bs, "View Patient not found for the next code batch");
+                }
+                return;
+            }
             // Hold the scrape and ask the operator In or Out on this page.
-            bs.pending_payload = buildAetnaPayload();
             bs.stage = "awaiting_network_choice";
             _saveCrawlState(bs);
             _askNetworkChoice();
