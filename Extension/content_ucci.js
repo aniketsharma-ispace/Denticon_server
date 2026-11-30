@@ -94,8 +94,20 @@ function scrapePatientInfo() {
   // Dentist network badge next to "Your Network" ("In-Network Dentist" /
   // "Out-of-Network Dentist"). This reflects the provider the portal session
   // is logged in as, NOT the patient -- coverage percentages change with it.
-  const badgeMatch = bodyText.match(/\b(In-Network|Out-of-Network)\s*Dentist\b/i);
-  if (badgeMatch) {
+  // Read the badge element itself first: <div class="providerNetwork"> holds
+  // an image (provider-out-of-network.png / provider-in-network.png) and a
+  // span ("Out-of-Network Dentist"). The page text is the fallback.
+  const badge = document.querySelector(".providerNetwork");
+  const badgeText = clean(badge?.textContent || "");
+  const badgeImg = badge?.querySelector("img")?.getAttribute("src") || "";
+  const fromBadge =
+    /out-of-network/i.test(badgeText) || /out-of-network/i.test(badgeImg) ? "Out"
+    : /in-network/i.test(badgeText) || /in-network/i.test(badgeImg) ? "In"
+    : null;
+  const badgeMatch = fromBadge ? null : bodyText.match(/\b(In-Network|Out-of-Network)\s*Dentist\b/i);
+  if (fromBadge) {
+    info.network_status = fromBadge;
+  } else if (badgeMatch) {
     info.network_status = /^in/i.test(badgeMatch[1]) ? "In" : "Out";
   }
 
@@ -287,6 +299,18 @@ function scrapeServiceHistorySnapshot() {
 function scrapeServiceHistory() {
   return scrapeServiceHistorySnapshot();
 }
+
+// Codes whose service history the Sabrina audit compares. Only these need
+// "Back to Benefits View" before their lookup: without it the lookup can come
+// back with an empty history, depending on the code looked up before.
+const HISTORY_CODES = new Set([
+  "D0120", "D0140", "D0150", "D0210", "D0274", "D0330", "D1110",
+  "D1206", "D1208", "D1351", "D1510", "D4341", "D4910",
+]);
+
+// Codes that always need their lookup page, whatever the table shows.
+// D8080: the ortho age and payment timing are in its Additional Policy Details.
+const ALWAYS_LOOKUP = new Set(["D8080"]);
 
 function normalizeProcedureCode(code) {
   const value = clean(code).toUpperCase();
@@ -1278,15 +1302,22 @@ function readBenefitTableRows() {
     if (cells.length < 8) return; // "Not Covered" rows span the columns
     const code = clean(cells[0].textContent);
     if (!/^D\d{4}$/.test(code)) return;
-    const limitations = clean(cells[5].textContent)
-      .replace(/\|?\s*More\.{2,3}\s*$/i, "")
+    const limitText = clean(cells[5].textContent);
+    // The table shows only the first limitation line, then "| More..." when
+    // there are more. A row without it is complete.
+    const cut = /More(\.{2,3}|\u2026)\s*$/i.test(limitText);
+    const limitations = limitText
+      .replace(/\|?\s*More(\.{2,3}|\u2026)\s*$/i, "")
       .split("|")
       .map(clean)
-      .filter(Boolean);
+      .filter((line) => line && line !== "--");
     (rows[code] ||= []).push({
+      name: clean(cells[1].textContent).replace(/\s*>\s*$/, ""),
+      cut,
       covered: clean(cells[2].textContent),
       allowance: clean(cells[3].textContent),
-      coverage_or_copay: clean(cells[4].textContent),
+      coverage_or_copay: cellLines(cells[4])[0] || clean(cells[4].textContent),
+      coverage_lines: cellLines(cells[4]),
       limitations,
       applies_to_deductible: clean(cells[6].textContent),
       applies_to_maximum: clean(cells[7].textContent),
@@ -1303,14 +1334,45 @@ function variantsFromTable(code, lookupDetails) {
   if (rows.length < 2) return null;
   const isGrade = (line) => /pay\s+grade/i.test(line);
   const shared = (lookupDetails?.limitations || []).filter((line) => !isGrade(line));
-  return rows.map((row) => ({
+  return rows.map(({ name, cut, ...row }) => ({
     source: "benefit_table",
     details: {
       ...row,
-      coverage_lines: [row.coverage_or_copay],
+      coverage_lines: row.coverage_lines?.length ? row.coverage_lines : [row.coverage_or_copay],
       limitations: [...row.limitations.filter(isGrade), ...shared],
     },
   }));
+}
+
+// A code whose page-table row says everything the audit reads: one row, not
+// cut short, at most one frequency line, and its history not compared. Such
+// a code needs no lookup. Everything else (cut rows, pay grades, "No
+// Coverage" rows that span the columns, codes missing from the table) gets
+// its lookup as before.
+function tableIsEnough(code) {
+  if (HISTORY_CODES.has(code) || ALWAYS_LOOKUP.has(code)) return false;
+  const rows = ucciBenefitRows[code] || [];
+  if (rows.length !== 1 || rows[0].cut) return false;
+  const frequencyLines = rows[0].limitations.filter((line) => /^\d+\s+per\b/i.test(line));
+  return frequencyLines.length <= 1;
+}
+
+function recordFromTable(code) {
+  const { name, cut, ...row } = ucciBenefitRows[code][0];
+  return {
+    procedure_code: code,
+    procedure_name: name,
+    source: "benefit_table",
+    details: {
+      ...row,
+      allowance_lines: row.allowance ? [row.allowance] : [],
+      coverage_lines: row.coverage_lines?.length ? row.coverage_lines : [row.coverage_or_copay],
+    },
+    related_groups: [],
+    history: [],
+    own_dates: [],
+    shared_dates: [],
+  };
 }
 
 async function lookupProcedure(code, lastDoc, light = false) {
@@ -1393,9 +1455,40 @@ async function scrapeProcedureLookups(codes, onProgress) {
   const procedures = {};
   let fullHistory = null;
   let lastDoc = null;
+  let backPending = false; // a lookup ran since the last Back
 
-  for (const [i, code] of codes.entries()) {
-    onProgress?.(i + 1, codes.length, code);
+  // 1. Codes the page table answers completely: no request at all.
+  const fromTable = codes.filter(tableIsEnough);
+  for (const code of fromTable) procedures[code] = recordFromTable(code);
+
+  // 2. The rest: codes whose history is not compared first (no Back needed),
+  //    then the history codes, each with a Back before it.
+  const needLookup = codes.filter((code) => !procedures[code]);
+  const ordered = [
+    ...needLookup.filter((code) => !HISTORY_CODES.has(code)),
+    ...needLookup.filter((code) => HISTORY_CODES.has(code)),
+  ];
+  console.log(
+    `[UCCI] ${fromTable.length} codes from the page table, ${ordered.length} lookups ` +
+      `(${ordered.filter((c) => HISTORY_CODES.has(c)).length} with history)`
+  );
+
+  for (const [i, code] of ordered.entries()) {
+    onProgress?.(i + 1, ordered.length, code);
+
+    // Reset the server to the benefits view before a code whose history we
+    // compare. Without it a lookup can come back with an empty history for
+    // its own code, depending on what was looked up before (confirmed: D1110
+    // after D0431 -> []; D1110 on its own -> 2 rows).
+    if (HISTORY_CODES.has(code) && backPending && lastDoc) {
+      try {
+        await returnToBenefitsView(lastDoc);
+        backPending = false;
+      } catch (err) {
+        console.warn(`[UCCI] ${code}: Back to Benefits View failed:`, err.message);
+      }
+    }
+
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         let { doc, data } = await lookupProcedure(code, lastDoc, Boolean(lastDoc));
@@ -1404,33 +1497,46 @@ async function scrapeProcedureLookups(codes, onProgress) {
           ({ doc, data } = await lookupProcedure(code, lastDoc, false));
         }
         procedures[code] = data;
+        backPending = true;
         if (doc?.querySelector("#procedureDetailsInput")) lastDoc = doc;
         if (!fullHistory && doc) fullHistory = parseFullServiceHistory(doc);
-        // Reset the server back to the benefits view before the next code.
-        // Without this, some lookups return an empty history for their own
-        // code depending on what was looked up before (confirmed: D1110
-        // after D0431 -> []; D1110 on its own -> 2 rows).
-        if (doc) {
-          try {
-            await returnToBenefitsView(lastDoc || doc);
-          } catch (err) {
-            console.warn(`[UCCI] ${code}: Back to Benefits View failed:`, err.message);
-          }
-        }
         console.log(`[UCCI] ${code}: ${data.error ? "ERROR " + data.error : "ok"}`);
         break;
       } catch (err) {
         console.warn(`[UCCI] ${code} attempt ${attempt} failed:`, err.message);
         procedures[code] = { procedure_code: code, error: err.message };
         if (/redirect|session/i.test(err.message)) return { procedures, full_service_history: fullHistory || [], aborted: true };
-        if (!err.mismatch) break; // only retry wrong-code responses
-        await sleep(600);
+        // Retry wrong-code responses and dropped connections ("Failed to
+        // fetch", HTTP 5xx); anything else is a real answer for this code.
+        const network = /failed to fetch|networkerror|load failed|HTTP 5\d\d/i.test(err.message);
+        if (!err.mismatch && !network) break;
+        await sleep(network ? 1500 * attempt : 600);
       }
     }
   }
 
+  // Leave the server on the benefits view, matching the screen.
+  if (backPending && lastDoc) {
+    try {
+      await returnToBenefitsView(lastDoc);
+    } catch (err) {
+      console.warn("[UCCI] Final Back to Benefits View failed:", err.message);
+    }
+  }
 
-  return { procedures, full_service_history: fullHistory || [] };
+  // Codes read from the table have no lookup history; their own dates come
+  // from the patient's full service history.
+  for (const code of fromTable) {
+    const own = (fullHistory || [])
+      .filter((row) => row.procedure_code === code)
+      .map((row) => row.start);
+    procedures[code].own_dates = sortDatesNewestFirst([...new Set(own)]);
+  }
+
+  // Same order as the code list.
+  const ordered_procedures = {};
+  for (const code of codes) if (procedures[code]) ordered_procedures[code] = procedures[code];
+  return { procedures: ordered_procedures, full_service_history: fullHistory || [] };
 }
 
 // Small status box, bottom-right of the portal page. Purely visual: it does
@@ -1529,7 +1635,7 @@ async function runUcciAuditInner() {
   console.log(`Running procedure lookups for ${codes.length} codes...`);
   const { procedures, full_service_history } = await scrapeProcedureLookups(
     codes,
-    (n, total, code) => showUcciStatus(`looking up ${code} (${n}/${total})`)
+    (n, total, code) => showUcciStatus(`looking up ${code} (${n}/${total} lookups)`)
   );
   auditData.procedures = procedures;
   auditData.full_service_history = full_service_history;
