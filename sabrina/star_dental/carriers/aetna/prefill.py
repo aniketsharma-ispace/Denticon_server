@@ -169,3 +169,21 @@ def form_only(view: dict, values: dict) -> list[dict]:
                             "source": "maximums[Orthodontics].message", "label": "Ortho Maximum Covered"})
             break
     return out
+
+
+# The In / Out the operator picked on ClaimConnect's benefits page (extension
+# 1.66+). The scrape still holds both networks, so this only sets IN OR OON
+# when the form has none yet (see build_prefill); "Decide in Sabrina" sends
+# nothing and the form asks as before.
+SCRAPE_HOLDS_BOTH_NETWORKS = True
+
+
+def scrape_network(portal_raw: dict) -> str | None:
+    if not isinstance(portal_raw, dict):
+        return None
+    for candidate in (portal_raw, portal_raw.get("aetna_data"), portal_raw.get("portal_data")):
+        if isinstance(candidate, dict):
+            choice = str(candidate.get("network_choice") or "").strip().title()
+            if choice in ("In", "Out"):
+                return choice
+    return None
