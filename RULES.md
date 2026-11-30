@@ -294,6 +294,15 @@ Toolkit PPO new-plan review: every value filled was right, but 14 cells the expo
 - **Not Covered % → 0** on every carrier, for both the grid's Percentage option and the Insurance Details % inputs.
 - **Left blank on purpose (user, 11/25):** the payer names and ID, ADDRESS / STREET1 / CITY / STATE / ZIP, INS PHONE#, INS PLAN NAME and INS FEE SCHEDULE. Everything else in Insurance Details is filled.
 
+# Sabrina Fill Form: Star Dental Toolkit form-only cells [11/30]
+
+Star's Toolkit had no `form_only`, so these Star Fill Form cells stayed blank although the export states them (`sabrina/star_dental/carriers/delta_toolkit/prefill.py`):
+
+- **Plan Type, Calendar/Fiscal, Ortho Maximum Covered:** read as Smile's Toolkit copy reads them. There is no Ortho Payment Timing, since Star's form has no such row.
+- **Day:** the plan year's start day, from the general maximum's benefit period ("from" 01/01/2026 → 1).
+- **Family Preventative? / Family Diagnostic?:** the Toolkit prints one deductible row (individual and family amounts) with one list of exempt services, so the family answers are the individual ones. Only when the plan has a family deductible above 0.
+- **Relation to Insured:** the member picked in All Family Members (`member_details.selectedMember.relationship`), in Star's options: Subscriber → Self, Spouse → Spouse, Dependent / Child → Child.
+
 # Sabrina Fill Form: Delta Dental INS prefill (DDINS QA sheet) [11/26]
 
 - **Plan Type:** the member's plan (`primary_patient.plan`, else a family member's) naming PPO → PPO. Any other product is left to the user.
