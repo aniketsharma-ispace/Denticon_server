@@ -554,6 +554,11 @@ def _history(record, allowed, full_history=()):
 
 
 _AGE_EXCLUDED_RE = re.compile(r'no\s+coverage\s+due\s+to\s+age', re.IGNORECASE)
+# D8080 / D8090 word it without "Age": "No Coverage Due to Limitation |
+# Dependent ~ Age 19 And Older ~ Ortho Related". With an age stated beside it,
+# that is the same age exclusion (BPO QA 11/25, appt 333132: Ortho Coverage and
+# D8090 % blank, not 0, when not covered due to the age limit).
+_LIMITATION_EXCLUDED_RE = re.compile(r'no\s+coverage\s+due\s+to\s+limitation', re.IGNORECASE)
 
 
 _ALL_OTHER_GRADES_RE = re.compile(r'\ball\s+other\s+pay\s+grades?\b', re.IGNORECASE)
@@ -594,7 +599,10 @@ def _ucci_procedure(code, record, age, full_history=()):
     # across the whole row instead of Covered: No.
     if covered.startswith('not covered'):
         covered = 'no'
-    age_excluded = covered == 'no' and any(_AGE_EXCLUDED_RE.search(line) for line in lines)
+    age_excluded = covered == 'no' and (
+        any(_AGE_EXCLUDED_RE.search(line) for line in lines)
+        or (any(_LIMITATION_EXCLUDED_RE.search(line) for line in lines)
+            and any(_age_band(line) for line in lines)))
 
     if covered == 'yes':
         pct = _plan_pct(details)
