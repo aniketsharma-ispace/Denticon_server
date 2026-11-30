@@ -175,6 +175,42 @@ def _same_text_ignoring_spaces(a, b) -> bool:
     return bool(left) and left == right
 
 
+def _one_letter_apart(a: str, b: str) -> bool:
+    """One letter added, dropped, changed, or two neighbours swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diffs = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diffs) == 1 or (
+            len(diffs) == 2 and diffs[1] == diffs[0] + 1
+            and a[diffs[0]] == b[diffs[1]] and a[diffs[1]] == b[diffs[0]])
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _sheet_name_has_one_typo(sab_name, tool_name) -> bool:
+    """
+    The sheet's name words are the portal's, except one word of 4+ letters
+    spelled one letter off a portal word of 4+ letters [11/30]: the sheet's
+    "Ahkia HOUIE" for the plan's "AHKIRA N HOUIE". At least one word must be
+    exact, so a first name alone, or two misspelled words, still fail.
+    """
+    rest = list(tool_name)
+    typos = exact = 0
+    for word in sab_name:
+        if word in rest:
+            rest.remove(word)
+            exact += 1
+            continue
+        near = next((w for w in rest if len(w) >= 4 and len(word) >= 4
+                     and _one_letter_apart(word, w)), None)
+        if near is None:
+            return False
+        rest.remove(near)
+        typos += 1
+    return typos == 1 and exact >= 1
+
+
 def _toolkit_identity_gate(sabrina_parsed: dict, portal_norm: dict) -> tuple[bool, list[str]]:
     """Validate identity/network before any Toolkit benefit comparison."""
     issues: list[str] = []
@@ -192,11 +228,14 @@ def _toolkit_identity_gate(sabrina_parsed: dict, portal_norm: dict) -> tuple[boo
         # has on file ("Jane Marie Doe"). Accept it only when the Delta
         # benefit page inside the same PDF prints exactly the portal's name AND
         # the sheet's name is contained in it — so a different person still fails.
+        # [11/30] A sheet name one letter off ("Ahkia HOUIE" for "AHKIRA N
+        # HOUIE") passes too; the Patient Name row still flags it.
         delta_name = _norm_name(_pdf_delta_patient_name(sabrina_parsed.get("text", "")))
         name_ok = bool(
             delta_name
             and delta_name == tool_name
-            and set(sab_name) <= set(tool_name)
+            and (set(sab_name) <= set(tool_name)
+                 or _sheet_name_has_one_typo(sab_name, tool_name))
         )
     if not name_ok:
         issues.append(f"patient name mismatch ({fields.get('patient_name')!r} vs {subscriber.get('name')!r})")

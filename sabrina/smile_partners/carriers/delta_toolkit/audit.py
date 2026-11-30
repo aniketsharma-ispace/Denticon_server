@@ -250,6 +250,16 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
             ):
                 # [11/16, as Star] Group Name spaced differently.
                 status, note = STATUS_MATCH, "same name, spaced differently"
+            if (
+                portal_norm.get("_toolkit")
+                and status == STATUS_MISMATCH
+                and key == "patient_name"
+                and not note
+            ):
+                # [11/30] The identity gate let a misspelled sheet name through
+                # (the Delta page in the PDF names the portal's patient).
+                note = (f"spelled differently on the sheet; the portal reads {por_raw}: "
+                        "correct the sheet's Patient Name")
 
         # Toolkit data has a hard retrieval failure signal.  A failed CDT lookup
         # is data-unavailable, never a benefit mismatch.
