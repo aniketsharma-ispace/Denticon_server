@@ -552,6 +552,66 @@ check("Star Toolkit: 'age 18 and under' still reads 18 (D1206)",
               "D1206", "100%", ["Fluoride treatments are payable twice per calendar year for age 18 "
                                 "and under."], category="Fluoride")]}}}, "")["grid"]
             if g["code"] == "D1206" and g["column"] == "ageLimit"), None), "18")
+
+print("── STAR DENTAL: CIGNA DATA CHECK 11/30 ──")
+# Tyler Wright on Star's form: Plan Type, Calendar/Fiscal, Day, Family
+# Preventative / Diagnostic?, Ortho Maximum Covered and the share questions
+# stayed blank; Dependent Age Limit? was given the plan's 26 for the ortho age.
+st_cg = _c25.deepcopy(cg_total)
+st_cg["plan_details"]["plan_renews"] = "Every Calendar Year"
+st_cg["financials"]["deductible_records"] = [
+    {"desc": f"{who} Calendar Year Deductible", "amount": amt, "met": "$50.00", "covers": covers,
+     "classCode": "2,3", "classDesc": "Basic Restorative,Major Restorative",
+     "networkName": "TOTAL", "networkId": "P0010"}
+    for who, covers, amt in (("Individual", "IND", "$50.00"), ("Family", "FAM", "$150.00"))]
+st_cg["financials"]["maximum_records"].append(
+    {"desc": "Individual Lifetime Maximum", "amount": "$2,000.00", "met": "$0.00", "covers": "IND",
+     "planPeriodCode": "LFT", "classCode": "4", "classDesc": "Orthodontics",
+     "networkName": "TOTAL", "networkId": "P0010"})
+st_cg["age_limits"] = [{"network": "TOTAL", "type": "Dependent Age Limitation **", "age": "26"},
+                       {"network": "TOTAL", "type": "Ortho Age Limitation **", "age": "19"}]
+
+
+def _grouped(code, group):
+    result = _ns["_cigna_proc"](code, True, "0%", "Twice Per Calendar Year")
+    result["api_details"] = {"procedure_group": group}
+    return result
+
+
+st_cg["procedures"]["results"] = [r for r in st_cg["procedures"]["results"] if r["procedure_code"] != "D0120"] + [
+    _grouped("D0120", ["D0150", "D0140", "D0120"]), _grouped("D0140", ["D0150", "D0140", "D0120"]),
+    _grouped("D0210", ["D0330", "D0210"]), _grouped("D0330", ["D0330", "D0210"]),
+    _grouped("D1110", []), _grouped("D4910", [])]
+_qv = lambda r, name: next((q["value"] for q in r["questions"] if q["question"] == name), None)
+r_st_cg = star_prefill(st_cg, "")
+check("Star Cigna: Plan Type / Calendar-Fiscal / Day / Ortho Maximum Covered / Relation",
+      [field(r_st_cg, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                   "insuranceDetails.planDay", "benefitsInfo.orthoMaximumCovered",
+                                   "demographic.relationToInsured")],
+      ["PPO", "Calendar", "1", "Lifetime", "Self"])
+check("Star Cigna: Family Preventative / Diagnostic? from the family deductible's classes (2,3 → No)",
+      [field(r_st_cg, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")], ["No", "No"])
+check("Star Cigna: share questions from Cigna's frequency groups",
+      [_qv(r_st_cg, q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?",
+                                "ProphyandPeriomaintenancesharefreq?")], ["Yes", "Yes", "No"])
+check("Star Cigna: no frequency groups in the export → no share answers",
+      [_qv(star_prefill(cg_total, ""), q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?")],
+      [None, None])
+check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
+      [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
+check("Star Cigna: Ortho Age Limitation 'None' → Dependent Age Limit? blank, not the plan's 26",
+      cell(star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
+                                                     "age": "None"}]}, ""), "DependentAgeLimit?", "ageLimit"),
+      None)
+check("Star: no D1208 History cell (Star's form has none)", cell(r_st_cg, "D1208", "history"), None)
+check("Star: rows carry the label the panel can match when the name differs",
+      (next(q.get("form_labels") for q in r_st_cg["questions"] if q["question"] == "DoesMissingToothClauseApply?"),
+       next(g.get("form_labels") for g in r_st_cg["grid"] if g["code"] == "D0120" and g["column"] == "percentage")),
+      (["Does Missing Tooth Clause Apply?*"], ["*D0120"]))
+r_sm_cg = build_prefill(st_cg, "")
+check("Smile Cigna is not given Star's Day / share questions / form labels",
+      (field(r_sm_cg, "insuranceDetails.planDay"), _qv(r_sm_cg, "D0120andD0140sharefreq?"),
+       any("form_labels" in x for x in r_sm_cg["grid"] + r_sm_cg["questions"])), (None, None, False))
 print("── STAR DENTAL: AETNA DATA CHECK 11/27 ──")
 # Stephen Shearin on Star's form: Relation, COB and the share-freq questions
 # were blank although the export states them in its own words.

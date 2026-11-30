@@ -268,6 +268,15 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const getVal = (selector) => document.querySelector(`[data-test-id="${selector}"]`)?.innerText?.trim() || "N/A";
 
 // ── Code lists ─────────────────────────────────────────────────────────────
+// Star Dental's form has rows for these too (BPO data check 11/30, Tyler
+// Wright: D0367, D2610, D5511, D9946… left blank because never asked). They go
+// in requests of their own (buildBenefitBatches), so the other codes are still
+// asked in exactly the same groups and Cigna reports them as before.
+const STAR_DENTAL_CODES = [
+    "D0367", "D1516", "D2610", "D2642", "D2750", "D5511", "D5650", "D5810", "D5821",
+    "D5912", "D6104", "D6190", "D6057", "D6058", "D6240", "D9612", "D9630", "D9946",
+    "D9947", "D3221", "D3346", "D3348", "D4921", "D7230", "D7310", "D8220", "D8680"
+];
 const PROCEDURE_CODES = [
     "D0180", "D0120", "D0140", "D0150","D1208",
     "D0210", "D0220", "D0230", "D0240", "D0274", "D0330", "D0364", "D0431",
@@ -280,7 +289,8 @@ const PROCEDURE_CODES = [
     "D6245", "D6750", "D5212", "D5995", "D2980", "D5899",
     "D7259", "D7140", "D7210", "D7240", "D7953",
     "D8010", "D8080", "D8090",
-    "D9430", "D9110", "D9222", "D9230", "D9239", "D9243", "D9310", "D9944"
+    "D9430", "D9110", "D9222", "D9230", "D9239", "D9243", "D9310", "D9944",
+    ...STAR_DENTAL_CODES
 ];
 
 const CIGNA_VALID_CONTEXT_VALUES = {
@@ -2296,9 +2306,15 @@ function buildBenefitBatches(procedures) {
         batches.push(batch);
         console.info("Cigna: Dedicated benefit batch", batch.map(procedureDebugEntry));
     }
+    // Star Dental's extra codes are chunked on their own, after the others:
+    // a code shares a request only with codes it was always asked with.
+    const starOnly = new Set(STAR_DENTAL_CODES);
     const remaining = procedures.filter(item => !dedicated.has(normalizeProcedureCode(item?.code)));
-    for (let i = 0; i < remaining.length; i += PROCEDURES_PER_REQUEST) {
-        batches.push(remaining.slice(i, i + PROCEDURES_PER_REQUEST));
+    for (const part of [remaining.filter(item => !starOnly.has(normalizeProcedureCode(item?.code))),
+                        remaining.filter(item => starOnly.has(normalizeProcedureCode(item?.code)))]) {
+        for (let i = 0; i < part.length; i += PROCEDURES_PER_REQUEST) {
+            batches.push(part.slice(i, i + PROCEDURES_PER_REQUEST));
+        }
     }
     return batches;
 }

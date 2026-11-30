@@ -318,19 +318,48 @@
     log.push({ status: "filled", label, value: el.value });
   }
 
+  // ── a cell by the label on its row ────────────────────────────────────────
+  // Star Dental's form names some rows its own way (11/30, Tyler Wright: the
+  // question rows, Coverage, "Is D8090 … a covered benefit?" were "not on this
+  // form" under the names the server knows). The server then also sends the
+  // row's label as the operator sees it (`form_labels`, as the Details list
+  // shows it, `*` = anything); a grid cell must also be in the item's column.
+  // Only grid cells (<GUID>_<row>_<column>) are looked at.
+  let labelIndex = null;                      // rebuilt whenever the page's rows change
+  const labelKey = s => String(s).toLowerCase().replace(/[^a-z0-9*]/g, "");
+  function byFormLabel(labels, column) {
+    if (!labels || !labels.length) return null;
+    if (!labelIndex) {
+      labelIndex = [...document.querySelectorAll("input[name], select[name], textarea[name]")]
+        .filter(el => !el.closest("#iap-sabrina-panel") && GRID_NAME.test(el.name) && visible(el))
+        .map(el => ({ el, row: rowLabel(el).toLowerCase().replace(/[^a-z0-9]/g, ""),
+                      col: el.name.match(GRID_NAME)[2].toLowerCase() }));
+    }
+    for (const label of labels) {
+      const want = new RegExp("^" + labelKey(label).split("*").join(".*") + "$");
+      const hits = labelIndex.filter(x => x.row && want.test(x.row) &&
+                                          (!column || x.col === column.toLowerCase()));
+      if (hits.length) return (hits.find(x => x.el.tagName === "SELECT") || hits[0]).el;
+    }
+    return null;
+  }
+
   // Grid cells and questions not on the page at the first pass, to try again
-  // on each SPECIALITIES tab (fillOnTabs): { find, value, key, label, overwrite, at }.
+  // on each SPECIALITIES tab (fillOnTabs):
+  // { byName, byLabel, value, key, label, overwrite, at }.
   let offPage = [];
+  const findCell = m => m.byName() || m.byLabel();
 
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
     const wanted = x => !existing || x.level === "appointment";
     const log = [];
     offPage = [];
-    const cell = (find, value, key, label, overwrite) => {
-      const el = find();
-      if (!el) offPage.push({ find, value, key, label, overwrite, at: log.length });
-      fillOne(el, value, key, label, overwrite, log);
+    labelIndex = null;
+    const cell = (m) => {
+      const el = findCell(m);
+      if (!el) offPage.push(Object.assign(m, { at: log.length }));
+      fillOne(el, m.value, m.key, m.label, m.overwrite, log);
     };
     const isSelect = n => byName(n)?.tagName === "SELECT";
     // Dropdowns first: changing one can reset the amounts after it.
@@ -338,11 +367,15 @@
       .sort((a, b) => (isSelect(a.name) ? 0 : 1) - (isSelect(b.name) ? 0 : 1))
       .forEach(f => fillOne(byName(f.name), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
     (prefill.questions || []).filter(wanted)
-      .forEach(q => cell(() => questionEl(q.question, q.aliases || []), q.value, "q:" + q.question,
-                         q.label || q.question, false));
+      .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
+                           byLabel: () => byFormLabel(q.form_labels, null),
+                           value: q.value, key: "q:" + q.question, label: q.label || q.question,
+                           overwrite: false }));
     (prefill.grid || []).filter(wanted)
-      .forEach(g => cell(() => gridEl(g.code, g.column, g.aliases || []), g.value, `g:${g.code}:${g.column}`,
-                         `${g.code} ${g.column}`, existing && g.level === "appointment"));
+      .forEach(g => cell({ byName: () => gridEl(g.code, g.column, g.aliases || []),
+                           byLabel: () => byFormLabel(g.form_labels, g.column),
+                           value: g.value, key: `g:${g.code}:${g.column}`, label: `${g.code} ${g.column}`,
+                           overwrite: existing && g.level === "appointment" }));
     // Boxes always ticked on a filled form (business team, 11/2026).
     ALWAYS_TICK.forEach(([name, label]) => tick(byName(name), label, log));
     return log;
@@ -357,23 +390,65 @@
   const SPECIALITY_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS"];
   const tabText = el => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
 
+  // The innermost element of a tab box that carries its whole title (a click
+  // there reaches the tab's own handler as it bubbles up).
+  function tabTarget(box) {
+    const title = tabText(box);
+    if (!title || title.length > 40) return null;
+    let el = box;
+    for (let next = el; next; ) {
+      el = next;
+      next = [...el.children].find(c => tabText(c) === title);
+    }
+    return el;
+  }
+
   function specialityTabs() {
     const named = [...document.querySelectorAll('[role="tab"]')]
       .filter(t => !t.closest("#iap-sabrina-panel") && SPECIALITY_TABS.includes(tabText(t).toUpperCase()));
     if (named.length) {
-      // The whole tab bar: a tab this list doesn't name is opened too.
-      const bar = named[0].closest('[role="tablist"]');
-      return bar ? [...bar.querySelectorAll('[role="tab"]')] : named;
+      // The whole tab bar, so a tab this list doesn't name ("PERIODONTICS &
+      // …") is opened too: the tablist, else the box holding all named tabs.
+      let bar = named[0].closest('[role="tablist"]');
+      if (!bar) {
+        bar = named[0].parentElement;
+        while (bar && bar !== document.body && !named.every(t => bar.contains(t))) bar = bar.parentElement;
+      }
+      const all = bar && bar !== document.body ? [...bar.querySelectorAll('[role="tab"]')] : [];
+      return all.length >= named.length ? all : named;
     }
-    return SPECIALITY_TABS.map(sectionHeader).filter(Boolean);
+    // No role="tab" (11/30, Cigna: Periodontics and Oral Surgery were never
+    // opened): the box holding two of the known titles is the tab bar, and
+    // each of its children is a tab, whatever it is called.
+    const found = SPECIALITY_TABS.map(sectionHeader).filter(Boolean);
+    if (found.length >= 2) {
+      let bar = found[0].parentElement;
+      while (bar && bar !== document.body && !bar.contains(found[1])) bar = bar.parentElement;
+      if (bar && bar !== document.body) {
+        const tabs = [...bar.children].map(box => found.find(f => box.contains(f)) || tabTarget(box))
+                                      .filter(Boolean);
+        if (tabs.length >= found.length && tabs.length <= 12) return tabs;
+      }
+    }
+    return found;
   }
-  const tabIsOpen = t => t.getAttribute("aria-selected") === "true" ||
-                         /\b(active|selected)\b/i.test(t.getAttribute("class") || "");
+  // Open: aria-selected / an "active" or "selected" class on the tab or the
+  // two boxes around it.
+  const tabIsOpen = t => {
+    for (let el = t, i = 0; el && i < 3; el = el.parentElement, i++) {
+      if (el.getAttribute("aria-selected") === "true" ||
+          /\b(active|selected)\b/i.test(el.getAttribute("class") || "")) return true;
+    }
+    return false;
+  };
+  // Which grid cells are on the page: changes when another tab opens.
+  const gridOnPage = () => [...document.querySelectorAll("input[name], select[name]")]
+    .filter(el => GRID_NAME.test(el.name) && !el.closest("#iap-sabrina-panel") && visible(el));
 
   async function fillOnTabs(log) {
-    const opened = [];
+    const opened = [], seen = [];
     const tabs = offPage.length ? specialityTabs() : [];
-    if (!tabs.length) return opened;
+    if (!tabs.length) return { opened, seen };
     // The open tab's cells were tried in the first pass: General Breakdown
     // when no tab says which is open.
     const start = tabs.find(tabIsOpen) || tabs.find(t => tabText(t).toUpperCase() === "GENERAL BREAKDOWN");
@@ -383,20 +458,27 @@
     for (const tab of tabs) {
       if (!offPage.length) break;
       if (tab === start) continue;
+      const before = gridOnPage().map(el => el.name).join("|");
       tab.scrollIntoView({ block: "center" });
       realClick(tab);
       clicked = true;
-      // The tab's rows appear a moment after the click.
-      if (await waitFor(() => offPage.some(m => m.find()), 1500)) await sleep(250);
+      // The tab's rows appear a moment after the click: wait until the page's
+      // cells change (or one we want shows up), then a little more.
+      await waitFor(() => offPage.some(m => m.byName()) ||
+                          gridOnPage().map(el => el.name).join("|") !== before, 3000);
+      await sleep(300);
+      labelIndex = null;
       const still = [];
       for (const m of offPage) {
-        const el = m.find();
+        const el = findCell(m);
         if (!el) { still.push(m); continue; }
         const one = [];
         fillOne(el, m.value, m.key, m.label, m.overwrite, one);
         log[m.at] = one[0];
       }
-      if (still.length < offPage.length) opened.push(tabText(tab));
+      const filled = offPage.length - still.length;
+      seen.push(`${tabText(tab)} (${gridOnPage().length} cells, ${filled} filled)`);
+      if (filled) opened.push(tabText(tab));
       offPage = still;
     }
     // Show the first tab again, unless its rows never left the page.
@@ -406,7 +488,7 @@
       realClick(home);
       await sleep(300);
     }
-    return opened;
+    return { opened, seen };
   }
 
   const ALWAYS_TICK = [
@@ -705,21 +787,24 @@
   // Labels that don't say where the field is.
   const LABEL_FOR = { "noteInfo.eligibilityResult": "Eligibility (NOTE INFO section, bottom of the form)" };
 
+  const GRID_NAME = /^[0-9a-f-]{20,}_(.+)_([A-Za-z]+)$/i;   // <GUID>_<CODE>_<column>
+  // A grid cell's row label: the first line of its row ("D5995 …", "Does
+  // Missing Tooth Clause Apply?"), "" when none is found.
+  function rowLabel(el) {
+    let row = el.parentElement;
+    for (let i = 0; i < 6 && row; i++, row = row.parentElement) {
+      const first = (row.innerText || "").split("\n").map(t => t.trim()).find(Boolean) || "";
+      if (first && !/^--select--$/i.test(first) && row.querySelectorAll("input,select").length <= 8) return first;
+    }
+    return "";
+  }
+
   function labelOf(el) {
     if (LABEL_FOR[el.name]) return LABEL_FOR[el.name];
-    const grid = el.name.match(/^[0-9a-f-]{20,}_(.+)_([A-Za-z]+)$/i);   // <GUID>_<CODE>_<column>
+    const grid = el.name.match(GRID_NAME);
     if (grid) {
-      // The row's own label (first line of the row: "D5995 …", "Does Missing Tooth Clause Apply?").
-      let row = el.parentElement, rowText = "";
-      for (let i = 0; i < 6 && row; i++, row = row.parentElement) {
-        const first = (row.innerText || "").split("\n").map(t => t.trim()).find(Boolean) || "";
-        if (first && !/^--select--$/i.test(first) && row.querySelectorAll("input,select").length <= 8) {
-          rowText = first;
-          break;
-        }
-      }
       const col = COLUMN_NAMES[grid[2]] ?? words(grid[2]);
-      return [rowText || words(grid[1]), col].filter(Boolean).join(" · ");
+      return [rowLabel(el) || words(grid[1]), col].filter(Boolean).join(" · ");
     }
     const byFor = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
     if (byFor) return byFor.textContent.replace("*", "").trim();
@@ -958,9 +1043,15 @@
     if (String(prefill.sabrina_client_id) === "19" && offPage.length) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
-      const opened = await fillOnTabs(log);
+      const { opened, seen } = await fillOnTabs(log);
       setButtons(true);
       if (opened.length) tabsNote = ` Also filled on the ${opened.join(", ")} tab${opened.length > 1 ? "s" : ""}.`;
+      // Cells still not found: which tabs were opened and what was on them,
+      // so a missed tab or a row named otherwise shows in the Details list.
+      if (offPage.length) {
+        log.push({ status: "tabs opened", label: "SPECIALITIES",
+                   value: seen.length ? seen.join("; ") : "no tabs found on this form" });
+      }
     }
     // Plan-level rows: new plans only (an existing plan already has its own).
     if (mode !== "existing") await fillWaitingPeriods(prefill.waiting_periods, log);

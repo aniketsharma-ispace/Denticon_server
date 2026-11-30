@@ -147,6 +147,48 @@ GRID_ROWS: dict[str, tuple[str, str]] = {
     "dependent_age_limit":     ("DependentAgeLimit?",    "ageLimit"),
 }
 
+# The label the operator sees on each row of Star's form, as the panel reads
+# it (its Details list: "SRP Quads per day? · Quads"). The panel falls back to
+# these when no input is named as above — BPO data check 11/30 (Tyler Wright,
+# Cigna): the question rows, Coverage, "Is D8090 … a covered benefit?" and
+# Dependent Age Limit? were "not on this form" under the guessed names. `*` is
+# anything; case, spaces and punctuation are ignored; a grid cell also needs
+# its column. A CDT code's row ends with the code ("Restorative Onlay / Inlay
+# D2610", "Adjunct D9630", "D6240").
+QUESTION_LABELS: dict[str, list[str]] = {
+    "DoesMissingToothClauseApply?":        ["Does Missing Tooth Clause Apply?*"],
+    "Aremajorpaidatpreporseatdate?":       ["Are major paid at prep or seat date?*"],
+    "Posteriorcompositedowngrade?":        ["Posterior composite downgrade?*"],
+    "CrownDowngradebasedonmaterial?":      ["Crown Downgrade based on material?*"],
+    "D0120andD0140sharefreq?":             ["D0120 and D0140 share freq?*"],
+    "FMXandPanosharefreq?":                ["FMX and Pano share freq?*"],
+    "ProphyandPeriomaintenancesharefreq?": ["Prophy and Perio maintenance share freq?*"],
+    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*"],
+    "SRPQuadsperday?":                     ["SRP Quads per day?*"],
+}
+ROW_LABELS: dict[str, list[str]] = {
+    "D0150freqperprovider?": ["D0150 freq per provider?*"],
+    "SubscriberAgeLimit?":   ["Subscriber Age Limit?*"],
+    "DependentAgeLimit?":    ["Dependent Age Limit?*"],
+    "Coverage":              ["Coverage"],
+    "D8090":                 ["Is D8090*", "*D8090"],
+}
+
+
+def _form_labels(item: dict) -> list[str]:
+    if item.get("question"):
+        return QUESTION_LABELS.get(item["question"], [])
+    code = str(item.get("code") or "")
+    if code in ROW_LABELS:
+        return ROW_LABELS[code]
+    return [f"*{code}"] if re.fullmatch(r"D\d{4}", code) else []
+
+
+# Cells Star's form doesn't have, though Star's audit spec reads them: never
+# sent, so they aren't listed "not on this form" (11/30 Details list: D1208
+# has no History cell; it is not among the blank cells either).
+_NOT_ON_FORM = {("D1208", "history")}
+
 # A code row whose label on Star's sheet has no D-code, or another one: the
 # row may be named by its label instead. Tried after the code.
 GRID_ALIASES: dict[str, list[str]] = {
@@ -651,9 +693,19 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             if item.get("question"):
                 questions.append(item)
             elif item.get("code") and item.get("column"):
-                grid.append(item)
+                # The carrier's own reading wins over the spec's for this cell
+                # (no value: the spec's reading is dropped, the cell left blank).
+                if item.pop("replace", False):
+                    grid = [g for g in grid if (g["code"], g["column"]) != (item["code"], item["column"])]
+                if item.get("value") not in (None, ""):
+                    grid.append(item)
             else:
                 fields.append(item)
+    grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
+    for item in questions + grid:
+        labels = _form_labels(item)
+        if labels:
+            item["form_labels"] = labels
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
