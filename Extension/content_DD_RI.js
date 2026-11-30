@@ -225,6 +225,10 @@ const PROCEDURE_CODES = [
   "D2332",
   "D9245",
   "D9246",
+  // Star Dental's sheet codes the list did not have (11/30: Star now audits and fills
+  // from DD RI; Michael Durand's D6240 had no lookup). Appended, so nothing else moves.
+  "D6240",
+  "D7953",
 ];
 
 // Exact portal benefit labels whose scope clearly covers these CDT codes.
