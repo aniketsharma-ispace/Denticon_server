@@ -53,14 +53,32 @@
            "D9222", "D9239", "D9612", "D9946"],
     "26": ["D1510", "D2160", "D2980", "D5899", "D5995", "D6750"],
   };
+  // Rows on other clients' Fill Forms that neither Star's nor Smile's has
+  // (BPO's check of the live UAT forms, 30-Nov-2026: Jefferson, Plum, Beacon,
+  // KidsCare, Marquee). Those forms share some of Star's rows above (Beacon:
+  // D0367, D9222, D9612; KidsCare: D9222, D9612, …), so without these a form
+  // with no ClientID could be read as Star's and filled by Star's rules.
+  const OTHER_CLIENT_ROWS = [
+    "D0180", "D0364", "D0380", "D1354", "D2194", "D2520", "D2930", "D2933", "D2991", "D3320",
+    "D5940", "D7220", "D7241", "D7250", "D7251", "D7280", "D7282", "D7283", "D7285", "D7286",
+    "D7410", "D7411", "D7450", "D7451", "D7510", "D7921", "D7922", "D7952", "D7956", "D7961",
+    "D7963", "D7970", "D7971", "D8040", "D9311", "D9430", "D9910", "D9932", "D9934", "D9936"];
+  let otherRows = [];         // OTHER_CLIENT_ROWS seen on this form (another client's form)
   function clientByRows() {
+    otherRows = [];
     const has = code => !!document.querySelector(`[name$="_${code}_percentage" i]`);
     const star = FORM_ROWS["19"].filter(has).length, smile = FORM_ROWS["26"].filter(has).length;
-    if (star >= 3 && !smile) return "19";
+    // Smile's form first: never refused, whatever else its grid holds.
     if (smile >= 3 && !star) return "26";
+    // Any column: some of these rows have no Percentage cell ("D1354 Coverage").
+    const other = OTHER_CLIENT_ROWS.filter(code => document.querySelector(`[name*="_${code}_" i]`));
+    if (other.length >= 2) { otherRows = other; return ""; }
+    if (star >= 3 && !smile) return "19";
     return "";
   }
-  let clientSeenBy = "";      // "rows" when known by the form's rows (shown on the Client line)
+  // "rows" when known by the form's rows (shown on the Client line); "other"
+  // when the rows say it is neither Star's nor Smile's form (nothing is filled).
+  let clientSeenBy = "";
   function sabrinaClientId() {
     clientSeenBy = "";
     try {
@@ -74,6 +92,7 @@
       if (el) return String(el.value).trim();
       const id = clientByRows();
       if (id) clientSeenBy = "rows";
+      else if (otherRows.length) clientSeenBy = "other";
       return id;
     } catch (_) {
       return "";       // never block a fill: the Settings client is used
@@ -703,8 +722,13 @@
     const pickedName = picked.options[picked.selectedIndex]?.text || settingsClient || "—";
     ui.$("client").textContent = id
       ? `${CLIENT_NAMES[id] || "ClientID " + id} (ClientID ${id}${clientSeenBy === "rows" ? ", known by the form's rows" : ""})`
+      : clientSeenBy === "other" ? `Another client's form (rows ${otherRows.slice(0, 3).join(", ")})`
       : `${pickedName} (from Settings)`;
   }
+  const OTHER_CLIENT_FORM = () =>
+    `This Fill Form is not Star Dental's or Smile Partners' (it has ${otherRows.slice(0, 3).join(", ")}, ` +
+    "which neither of their forms has). Fill from portal is set up for those two clients only, " +
+    "so nothing was filled.";
 
   // ── is the last scrape this patient? ──────────────────────────────────────
   // The panel fills only from the scrape this browser made last, and only when
@@ -983,11 +1007,16 @@
     // here in Edge) for the same MEMBER# and DOB in the last 60 minutes, and
     // answers 404/409 with the reason when there is none.
 
+    // Another client's form, known by its rows (no ClientID on the page): the
+    // Settings client's rules must not fill it.
+    const clientId = sabrinaClientId();
+    showClient();
+    if (!clientId && clientSeenBy === "other") return say(OTHER_CLIENT_FORM(), "warn");
+
     setButtons(false);
     say("Fetching portal data…");
-    showClient();
     const r = await send({ type: "IAP_GET_PREFILL", member_id: memberId, dob, network,
-                           client_id: sabrinaClientId() });
+                           client_id: clientId });
     setButtons(true);
     if (!r.ok && !network && /Choose In or Out/i.test(r.error || "")) {
       // This scrape holds both networks (Aetna, …): the user picks.
