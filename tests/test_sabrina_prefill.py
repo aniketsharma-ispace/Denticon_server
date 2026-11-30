@@ -485,7 +485,12 @@ check("Star: Seat Date in Star's words (Seat)",
 check("Star: Orthodontics' Dependent Age Limit? row", cell(r_star, "DependentAgeLimit?", "ageLimit"), "26")
 check("Star: no Quads column (Smile's D4341 quads)", cell(r_star, "D4341", "quads"), None)
 check("Star: bitewings row also tried by its label",
-      next(g.get("aliases") for g in r_star["grid"] if g["code"] == "D0274"), ["Diagnostic:XraysBitewings"])
+      next(g.get("aliases") for g in r_star["grid"] if g["code"] == "D0274"),
+      ["Xray_Bitewings", "Diagnostic:XraysBitewings"])
+# The live form's row labels (BPO's check against the All Clients Excel, 30-Nov-2026).
+check("Star: rows labelled without 'D' + code (Xray_Bitewings, Implant Crown 6104, Implant 6190)",
+      [star_pf._form_labels({"code": c}) for c in ("D0274", "D6104", "D6190")],
+      [["*D0274", "Xray_Bitewings*"], ["*D6104", "*6104"], ["*D6190", "*6190"]])
 check("Star: insurance phone offered as a hint", r_star["hints"].get("Insurance phone"), "8004517715")
 r_star_cg = star_prefill(cg_total, "")
 check("Star Cigna: network from the scrape",

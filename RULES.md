@@ -324,6 +324,13 @@ Star's Toolkit had no `form_only`, so these Star Fill Form cells stayed blank al
 - **Family Preventative? / Family Diagnostic?:** the Toolkit prints one deductible row (individual and family amounts) with one list of exempt services, so the family answers are the individual ones. Only when the plan has a family deductible above 0.
 - **Relation to Insured:** the member picked in All Family Members (`member_details.selectedMember.relationship`), in Star's options: Subscriber → Self, Spouse → Spouse, Dependent / Child → Child.
 
+# Sabrina Fill Form: field names checked against the live forms [11/30]
+
+The BPO compared each client's Fill Form on UAT with its tab of the All Clients Excel (`Material/Sabrinaa Int/Sabrina field name mismatches - Smile Star Jefferson (30-Nov-2026).txt`). It agrees with what the Fill Form had already shown (Tyler Wright's Cigna Details list): Star's question rows carry the Excel wording, its code rows end with the code ("Restorative Onlay / Inlay D2610"), and it has a "Coverage" row and "Is D8090 … a covered benefit?". Smile's spec already uses its form's names (D1510, D4381, Ortho Coverage).
+
+- **Star rows whose label doesn't end with "D" + code:** D0274 "Xray_Bitewings", D6104 "Implant Crown 6104", D6190 "Implant 6190". The panel's row-label fallback now has these labels too, and `Xray_Bitewings` is also tried as a row name.
+- **Another client's form (extension 1.75):** with no ClientID on the page, the panel tells Star's form from Smile's by its rows. Several other clients' forms share three or more of Star's rows (Beacon: D0367, D9222, D9612; also KidsCare and Eastern Dental), so they would have been read as Star's and filled by Star's rules. A form with two or more rows that only other clients' forms have (D7921, D2194, D9936, …) is now refused: nothing is filled, and the panel says fill from portal is set up for Star Dental and Smile Partners only. A form already recognised as Smile's is never refused.
+
 # Sabrina Fill Form: Star Dental form-only cells on every carrier [11/30]
 
 The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never asked for Star's codes, Star's carrier copy had no `form_only`, and Star's form names some rows its own way. A sweep of every stored scrape (`data/scrapes.db`, which Star Fill Form items each carrier ever fills) found the same gaps on the carriers not yet reported:

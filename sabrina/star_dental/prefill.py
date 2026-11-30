@@ -172,6 +172,12 @@ ROW_LABELS: dict[str, list[str]] = {
     "DependentAgeLimit?":    ["Dependent Age Limit?*"],
     "Coverage":              ["Coverage"],
     "D8090":                 ["Is D8090*", "*D8090"],
+    # Rows whose label doesn't end with "D" + code — BPO's check of the live
+    # UAT form against the All Clients Excel (30-Nov-2026): "Xray_Bitewings",
+    # "Implant Crown 6104", "Implant 6190".
+    "D0274":                 ["*D0274", "Xray_Bitewings*"],
+    "D6104":                 ["*D6104", "*6104"],
+    "D6190":                 ["*D6190", "*6190"],
 }
 
 
@@ -192,7 +198,9 @@ _NOT_ON_FORM = {("D1208", "history")}
 # A code row whose label on Star's sheet has no D-code, or another one: the
 # row may be named by its label instead. Tried after the code.
 GRID_ALIASES: dict[str, list[str]] = {
-    "D0274": ["Diagnostic:XraysBitewings"],
+    # The live form labels the row "Xray_Bitewings" (30-Nov-2026), as
+    # Jefferson's, KidsCare's and Marquee's forms do.
+    "D0274": ["Xray_Bitewings", "Diagnostic:XraysBitewings"],
     "D6104": ["6104", "ImplantCrown6104"],
     "D6190": ["6190", "Implant6190"],
 }
