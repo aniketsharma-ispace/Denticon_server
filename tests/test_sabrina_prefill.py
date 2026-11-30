@@ -536,6 +536,22 @@ check("Smile Toolkit is not given Star's Day / family / relation fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
        ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
         "demographic.relationToInsured")], [None, None, None])
+
+# BPO data check 11/30 (Janice Dempster, Star's form): D1351's Age Limit stayed
+# blank — the Toolkit words it "to age 16", which the reader did not know.
+_tk_seal = _tk("ppo", "PPO Dentist")
+_tk_seal["coverages"]["procedure_code_search"]["results"].append(_ns["_tk_result"](
+    "D1351", "100%", ["Sealants are payable for permanent molars to age 16. Sealants are payable "
+                      "once per tooth per three-year period."], category="Sealants"))
+_seal_age = lambda r: next((g["value"] for g in r["grid"]
+                            if g["code"] == "D1351" and g["column"] == "ageLimit"), None)
+check("Star Toolkit: D1351 'to age 16' → Age Limit 16", _seal_age(star_prefill(_tk_seal, "")), "16")
+check("Star Toolkit: 'age 18 and under' still reads 18 (D1206)",
+      next((g["value"] for g in star_prefill(_tk("ppo", "PPO Dentist") | {"coverages": {
+          "coverage_rows": [], "procedure_code_search": {"results": [_ns["_tk_result"](
+              "D1206", "100%", ["Fluoride treatments are payable twice per calendar year for age 18 "
+                                "and under."], category="Fluoride")]}}}, "")["grid"]
+            if g["code"] == "D1206" and g["column"] == "ageLimit"), None), "18")
 print("── STAR DENTAL: AETNA DATA CHECK 11/27 ──")
 # Stephen Shearin on Star's form: Relation, COB and the share-freq questions
 # were blank although the export states them in its own words.

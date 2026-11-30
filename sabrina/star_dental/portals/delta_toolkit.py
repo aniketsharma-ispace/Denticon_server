@@ -581,7 +581,9 @@ def _banded_frequencies(
     return found
 
 
-_AGE_LIMIT_RE =re.compile(r"age\s+(\d{1,3})\s+and\s+under|up\s+to\s+age\s+(\d{1,3})", re.IGNORECASE)
+# "age 18 and under", "up to age 16", and plain "to age 16" (D1351, BPO data
+# check 11/30: "Sealants are payable for permanent molars to age 16." → 16).
+_AGE_LIMIT_RE = re.compile(r"age\s+(\d{1,3})\s+and\s+under|\bto\s+age\s+(\d{1,3})", re.IGNORECASE)
 
 
 def _derive_age(code: str, limitations: list[str]) -> tuple[str, str | None]:
