@@ -45,6 +45,57 @@ def form_frequency(value) -> str | None:
     return f"{count}X{span}{'Year' if unit == 'year' else 'Month'}{'s' if span != 1 else ''}"
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  THE EXPORT AS THE FILL FORM READS IT (BPO, 11/30)
+# ══════════════════════════════════════════════════════════════════════════════
+
+# Plan Provisions › Cleanings and Periodontal Maintenance: "This plan combines
+# the frequency limitation for cleanings and periodontal maintenance visits.
+# The combined limit is 2" (also 4, and 0).
+_COMBINES_RE = re.compile(r"\bcombines\s+the\s+frequency\s+limitation", re.IGNORECASE)
+
+
+def _combines_cleaning_perio(portal_raw: dict) -> bool:
+    ml = (portal_raw or {}).get("metlife_data") or {}
+    return any(isinstance(p, dict)
+               and "cleanings and periodontal maintenance" in str(p.get("rule", "")).lower()
+               and _COMBINES_RE.search(str(p.get("value", "")))
+               for p in ml.get("provisions") or [])
+
+
+def prefill_export(portal_raw: dict) -> dict:
+    """
+    The export as the Fill Form reads it. The audit reads it as it arrives,
+    by the team's rules (carriers/metlife/portal.py, _portal_for_sheet).
+
+    · D1110 / D4910 History: when the plan combines the frequency limitation
+      for cleanings and periodontal maintenance, each code's History is every
+      date either carries, whatever combined limit is stated, "The combined
+      limit is 0" included. BPO 11/30: D4910 shares frequency with D1110;
+      D1110 11/19/26 and D4910 "—" must fill D4910 11/19/2026, which a fill
+      of an existing plan had overwritten with NH. The audit shares them only
+      above 0 (team rule, 11/20).
+    · A code MetLife answers with "We cannot currently provide coverage
+      information on the details shared." is left blank (BPO 11/30, D5899,
+      the only code seen with it): its record is dropped, so the panel lists
+      the row to check. The audit reads it as Not Covered (team rule, 11/10).
+    """
+    from .portal import _SHARED_HISTORY_CODES, _no_coverage_info, _shared_history
+    bc = portal_raw.get("benefit_coverage") if isinstance(portal_raw, dict) else None
+    procs = bc.get("procedures") if isinstance(bc, dict) else None
+    if not isinstance(procs, list):
+        return portal_raw
+    kept = [p for p in procs if not _no_coverage_info(p)]
+    shared = _shared_history(kept) if _combines_cleaning_perio(portal_raw) else None
+    if shared:
+        kept = [dict(p, late_date_of_service=shared)
+                if isinstance(p, dict) and str(p.get("procedure_code", "")).upper() in _SHARED_HISTORY_CODES
+                else p for p in kept]
+    if len(kept) == len(procs) and not shared:
+        return portal_raw
+    return dict(portal_raw, benefit_coverage=dict(bc, procedures=kept))
+
+
 # Plan Overview › patient Relationship → the form's Relation to Insured.
 _RELATION = (
     (r"subscriber|self|employee|member", "Self"),

@@ -324,6 +324,13 @@ Star's Toolkit had no `form_only`, so these Star Fill Form cells stayed blank al
 - **Family Preventative? / Family Diagnostic?:** the Toolkit prints one deductible row (individual and family amounts) with one list of exempt services, so the family answers are the individual ones. Only when the plan has a family deductible above 0.
 - **Relation to Insured:** the member picked in All Family Members (`member_details.selectedMember.relationship`), in Star's options: Subscriber → Self, Spouse → Spouse, Dependent / Child → Child.
 
+# Sabrina Fill Form: MetLife D4910 history and D5899 (Smile Partners) [11/30]
+
+BPO feedback; Fill Form only (`carriers/metlife/prefill.py`, `prefill_export`). The audit keeps the team's rules.
+
+- **D4910 History = D1110's date** whenever the plan combines the frequency limitation for cleanings and periodontal maintenance, whatever combined limit it states, "The combined limit is 0" included. Both codes get every date either carries: D1110 11/19/26 and D4910 "—" fill D4910 11/19/2026. Before, a limit of 0 filled D4910 NH, which on an existing plan overwrote the date already on the form. The audit still shares them only when the limit is above 0 (team rule, 11/20).
+- **"We cannot currently provide coverage information on the details shared."** leaves the code blank, so the panel lists it to check. It has only ever been seen on D5899. A stated "*NOT COVERED" is still 0 / NC. The audit still reads the message as Not Covered (team rule, 11/10).
+
 # Sabrina Fill Form: field names checked against the live forms [11/30]
 
 The BPO compared each client's Fill Form on UAT with its tab of the All Clients Excel (`Material/Sabrinaa Int/Sabrina field name mismatches - Smile Star Jefferson (30-Nov-2026).txt`). It agrees with what the Fill Form had already shown (Tyler Wright's Cigna Details list): Star's question rows carry the Excel wording, its code rows end with the code ("Restorative Onlay / Inlay D2610"), and it has a "Coverage" row and "Is D8090 … a covered benefit?". Smile's spec already uses its form's names (D1510, D4381, Ortho Coverage).

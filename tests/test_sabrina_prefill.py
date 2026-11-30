@@ -463,6 +463,34 @@ ml4["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
 check("Maximums not read at all → deductibles not guessed as 0",
       field(build_prefill(ml4, "In"), "insuranceDetails.individualDeductible"), None)
 
+# BPO 11/30: D4910 shares its frequency with D1110 (the plan combines them, "The
+# combined limit is 0"), so D4910's History is D1110's 11/19/26, which a fill of
+# an existing plan had overwritten with NH. And D5899 "We cannot currently
+# provide coverage information …" is left blank. Fill Form only: the audit keeps
+# the team's rules (shared above 0 only, 11/20; Not Covered, 11/10).
+ml5 = _c25.deepcopy(ML)
+ml5["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits. "
+    "The combined limit is 0"})
+ml5["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="11/19/26"),
+    _ml_proc("D5899", "We cannot currently provide coverage information on the details shared.", "N/A", "")]
+r_ml5 = build_prefill(ml5, "In")
+check("MetLife: cleanings and perio combined (limit 0) → D4910 History is D1110's date",
+      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+check("MetLife: 'cannot currently provide coverage information' → D5899 left blank",
+      [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], [None, None])
+check("MetLife: a stated *NOT COVERED is still 0 / NC",
+      [cell(r_ml5, "D9944", "percentage"), cell(r_ml5, "D9944", "frequency")], ["0", "NC"])
+ml6 = _c25.deepcopy(ml5)
+ml6["metlife_data"]["provisions"] = ml6["metlife_data"]["provisions"][:3]
+check("MetLife: no combined provision → each code keeps its own history",
+      cell(build_prefill(ml6, "In"), "D4910", "history"), "NH")
+from sabrina.smile_partners.carriers.metlife.portal import _portal_for_sheet as _ml_sheet   # noqa: E402
+_audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]["procedures"]}
+check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
+      (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
+
 print("── STAR DENTAL: ITS OWN FILL FORM (ClientID 19, 11/26) ──")
 # sabrina/star_dental/prefill.py: Star's own copy, run on Star's carrier
 # readers, with the rows of Star's Insurance Plan Breakdown.
