@@ -312,3 +312,9 @@ Toolkit PPO new-plan review: every value filled was right, but 14 cells the expo
 # Delta Dental of Missouri: a family's only dependent [11/30]
 
 - **The crawl takes the dependent named under the radios:** a family with one dependent gets no dependent dropdown on Member Benefits; the portal prints the name under the Subscriber / Dependent radios instead. The crawl used to fall back to the member the page loaded last. The portal loads the subscriber after the dependent, so a dependent's crawl saved the subscriber's benefits and the Fill Form refused it as another patient (Smile, a Child crawled as the Self subscriber). With Dependent picked and no dropdown, the first visible name after the radios is taken. The portal must still return that name for the member crawled, otherwise nothing is saved.
+- **Prefill (Smile Partners), from the member details (11/30):** these Fill Form cells were blank although the export states them:
+  - **Relation to Insured:** `member_details.relationship`. Self → Self, Spouse or domestic partner → Spouse, Child / Dependent → Dependent.
+  - **Plan Type:** PPO when `program_type` says PPO ("Delta Dental (PPO)"). Any other program is left to the user.
+  - **Calendar/Fiscal:** `benefit_cycle` "Calendar Year …" → Calendar; any other year → Fiscal.
+  - **Ortho Maximum Covered:** Lifetime for an orthodontic lifetime maximum, Yearly for a yearly one, blank without one.
+  - **Ortho Payment Timing:** `ortho_pay_cycle`, mapped to Monthly / Quarterly / Semi Yearly / Yearly / One Time, and only when `has_ortho` is Yes.

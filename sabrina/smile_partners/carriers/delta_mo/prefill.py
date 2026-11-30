@@ -22,6 +22,8 @@ one. The prefill still recasts a single-network export into the older columns
 fill is unchanged. An older export is left exactly as it is.
 """
 
+import re
+
 _SCRAPE_NETWORK = {"ppo": "In", "premier": "In", "oon": "Out"}
 
 
@@ -66,7 +68,24 @@ def prefill_export(portal_raw: dict) -> dict:
     return {**portal_raw, "coverage_levels": rows}
 
 
-def form_only(view: dict, values: dict) -> list[dict]:
+# member_details.relationship → Smile's RELATION TO INSURED options.
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"child|son|daughter|dependent|student", "Dependent"),
+)
+
+# member_details.ortho_pay_cycle → the form's Ortho Payment Timing option.
+_ORTHO_TIMING = {
+    "monthly": "Monthly", "quarterly": "Quarterly",
+    "semi-annual": "Semi Yearly", "semiannual": "Semi Yearly", "semi annual": "Semi Yearly",
+    "semi yearly": "Semi Yearly", "semi-yearly": "Semi Yearly",
+    "annual": "Yearly", "annually": "Yearly", "yearly": "Yearly",
+    "one time": "One Time", "lump sum": "One Time",
+}
+
+
+def _oon_benefits(raw: dict, values: dict) -> list[dict]:
     """
     OON Benefits for an in-network export, from `networks_paying`. Since
     11/27 the audit's own reader (portal._portal_oon_benefits) answers it the
@@ -74,7 +93,6 @@ def form_only(view: dict, values: dict) -> list[dict]:
     export states its own percentages, and an older export all three, so the
     audit's answer stands for those.
     """
-    raw = values.get("_raw") or {}
     if "oon_benefits" in values or _choice(raw) not in ("ppo", "premier"):
         return []
     paying = raw.get("networks_paying")
@@ -83,3 +101,56 @@ def form_only(view: dict, values: dict) -> list[dict]:
     return [{"name": "insuranceDetails.planHasOonBenefits",
              "value": "Yes" if "oon" in paying else "No",
              "level": "plan", "source": "networks_paying", "label": "OON Benefits"}]
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    """
+    OON Benefits (above), and the Fill Form cells the member details state
+    but the sheet doesn't print (11/30): Relation to Insured, Plan Type,
+    Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment Timing.
+    """
+    raw = values.get("_raw") or {}
+    out = _oon_benefits(raw, values)
+    member = raw.get("member_details") or {}
+    if not isinstance(member, dict):
+        return out
+
+    def add(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level,
+                        "source": source, "label": label})
+
+    # RELATION TO INSURED — the member crawled: Self, Spouse, or Dependent for a child.
+    relation = str(member.get("relationship") or "").strip()
+    add("demographic.relationToInsured",
+        next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)
+        if relation else None,
+        "appointment", "member_details.relationship", "Relation to Insured")
+
+    # PLAN TYPE — "Delta Dental (PPO)" → PPO. Any other program is left to the user.
+    if re.search(r"\bPPO\b", str(member.get("program_type") or ""), re.I):
+        add("insuranceDetails.planType", "PPO", "plan", "member_details.program_type", "Plan Type")
+
+    # CALENDAR/FISCAL YEAR — "Calendar Year 01/01" → Calendar; any other year → Fiscal.
+    cycle = str(member.get("benefit_cycle") or "").lower()
+    add("insuranceDetails.calendarorfiscal",
+        "Calendar" if "calendar" in cycle else ("Fiscal" if "year" in cycle else None),
+        "plan", "member_details.benefit_cycle", "Calendar/Fiscal Year")
+
+    # ORTHO MAXIMUM COVERED — an orthodontic lifetime maximum → Lifetime (a
+    # yearly one → Yearly). No ortho maximum, no answer.
+    md = raw.get("maximum_and_deductible") or {}
+    ortho = [k for k, v in md.items() if "orthodontic" in k and "maximum" in k
+             and isinstance(v, dict) and v.get("amount") not in (None, "")]
+    if ortho:
+        add("benefitsInfo.orthoMaximumCovered",
+            "Lifetime" if any("lifetime" in k for k in ortho) else "Yearly",
+            "appointment", "maximum_and_deductible", "Ortho Maximum Covered")
+
+    # Ortho Payment Timing — the ortho pay cycle, only when the plan covers ortho.
+    if str(member.get("has_ortho") or "").strip().lower() == "yes":
+        timing = _ORTHO_TIMING.get(str(member.get("ortho_pay_cycle") or "").strip().lower())
+        if timing:
+            out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
+                        "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
+    return out
