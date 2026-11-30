@@ -3291,18 +3291,11 @@ check("and refused for jobs that need a Denticon export",
 check("the server runs its own package",
       _main.client_module(_main.CLIENTS["star_dental"]).__name__,
       "sabrina.star_dental")
-# Guardian and United Concordia are Smile Partners-specific carriers. Delta
-# Dental of Missouri and of Rhode Island were too until 11/30, when Star got
-# its own folders.
+# Delta Dental of Missouri, Guardian, United Concordia and DD RI are
+# Smile Partners-specific carriers.
 check("Star keeps shared portals while Smile Partners adds its own carriers",
-      _ns.CARRIERS, {k: v for k, v in _CARRIERS.items() if k not in ("guardian", "ucci")})
-check("Star's DD RI rules come from Star's own folder (11/30)",
-      (_ns.carrier_rules({"ddri_data": True})[1].__name__, _sp.carrier_rules({"ddri_data": True})[1].__name__),
-      ("sabrina.star_dental.carriers.delta_dental_ri", "sabrina.smile_partners.carriers.delta_dental_ri"))
-check("Star's DD MO rules come from Star's own folder (11/30)",
-      (_ns.carrier_rules({"carrier": "DELTA_MO", "coverage_levels": []})[1].__name__,
-       _sp.carrier_rules({"carrier": "DELTA_MO", "coverage_levels": []})[1].__name__),
-      ("sabrina.star_dental.carriers.delta_mo", "sabrina.smile_partners.carriers.delta_mo"))
+      _ns.CARRIERS, {k: v for k, v in _CARRIERS.items()
+                     if k not in ("delta_mo", "guardian", "ucci", "delta_dental_ri")})
 check("a carrier's rules come from its own folder, not Smile Partners'",
       (_ns.carrier_rules(_tk)[1].__name__, _sp.carrier_rules(_tk)[1].__name__),
       ("sabrina.star_dental.carriers.delta_toolkit",
@@ -4482,6 +4475,14 @@ check("ucci: not covered is 0% and NC", (_ucp["D4381"]["benefit_level"], _ucp["D
 check("ucci: past the age limit the % is not stated, the frequency and age still are",
       (_ucp["D1351"]["benefit_level"], _ucp["D1351"]["frequency_limit"], _ucp["D1351"]["age_limit"]),
       ("", "1X3Years", "15"))
+check("ucci: ortho 'No Coverage Due to Limitation' with an age is age-excluded: % blank, not 0",
+      (lambda p: (p["benefit_level"], p["_ucci_age_excluded"]))(_up._ucci_procedure(
+          "D8080", _ucci_proc("No", ["0%"], ["No Coverage Due to Limitation",
+                                             "Dependent ~ Age 19 And Older ~ Ortho Related"]), 46)),
+      ("", True))
+check("ucci: 'No Coverage Due to Limitation' without an age stays plain Not Covered (0%)",
+      _up._ucci_procedure("D9999", _ucci_proc("No", ["0%"], ["No Coverage Due to Limitation"]), 46)["benefit_level"],
+      "0%")
 check("ucci: the code's own % skips the ortho line", _ucp["D0274"]["benefit_level"], "100%")
 check("ucci: a limitation naming several ages takes the highest (D1351: Under 11 … Under 16 → 15)",
       _up._age_limit(["No Coverage Due to Age Limitation",
