@@ -300,12 +300,15 @@ function scrapeServiceHistory() {
   return scrapeServiceHistorySnapshot();
 }
 
-// Codes whose service history the Sabrina audit compares. Only these need
-// "Back to Benefits View" before their lookup: without it the lookup can come
-// back with an empty history, depending on the code looked up before.
+// Codes whose service history is read: compared by the Sabrina audit, or
+// listed in DCA's patient notes (DCA/patient_notes.py: D4355, and D1120 /
+// D0272 / D0270 as aliases of D1110 / D0274). Only these need "Back to
+// Benefits View" before their lookup: without it the lookup can come back
+// with an empty history, depending on the code looked up before.
 const HISTORY_CODES = new Set([
   "D0120", "D0140", "D0150", "D0210", "D0274", "D0330", "D1110",
   "D1206", "D1208", "D1351", "D1510", "D4341", "D4910",
+  "D4355", "D1120", "D0272", "D0270",
 ]);
 
 // Codes that always need their lookup page, whatever the table shows.
