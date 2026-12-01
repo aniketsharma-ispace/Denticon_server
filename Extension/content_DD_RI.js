@@ -1605,145 +1605,143 @@ async function collectProcedures(requestedCodes = null) {
   }
 
   const BATCH_SIZE = 10;
-  // Preserve caller order while preventing accidental duplicate lookups/results. The normal
-  // audit always uses PROCEDURE_CODES, which contains the required 50 CDT codes.
+  // Preserve caller order while preventing accidental duplicate lookups/results.
   const codes = [...new Set(requestedCodes || PROCEDURE_CODES)];
 
   const benefitCats = collectBenefitCategories();
 
-  for (let i = 0; i < codes.length; i += BATCH_SIZE) {
-    const batch = codes.slice(i, i + BATCH_SIZE);
-    const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-    const totalBatches = Math.ceil(codes.length / BATCH_SIZE);
-    const pct = Math.round((i / codes.length) * 100);
+  const processCode = async (code) => {
+    try {
+      const data = await fetchProcedure(code, params);
+      if (data && ALWAYS_NO_FREQUENCY_CODES.has(code)) {
+        data.frequency = "Frequency not available";
+        data.frequency_details = "Frequency not available";
+        data.frequency_source =
+          "Default: no frequency stated for this procedure";
+      } else if (
+        data &&
+        NO_FREQUENCY_CODES.has(code) &&
+        ["N/A", "N/C"].includes(String(data.frequency || "").toUpperCase())
+      ) {
+        data.frequency = "Frequency not available";
+        data.frequency_details = "Frequency not available";
+        data.frequency_source =
+          "Default: no frequency stated for this procedure";
+      }
+      if (data && data._ddriStatus === "covered") {
+        const codeMatch = findBenefitServiceForCode(code, benefitCats);
+        const match = findBestBenefitMatch(data.description, benefitCats);
 
-    broadcastState(
-      "FETCHING PROCEDURES",
-      "Fetching Procedures",
-      `Batch ${batchNum} of ${totalBatches}`,
-      pct,
-    );
-
-    const batchPromises = batch.map(async (code) => {
-      try {
-        const data = await fetchProcedure(code, params);
-        if (data && ALWAYS_NO_FREQUENCY_CODES.has(code)) {
-          data.frequency = "Frequency not available";
-          data.frequency_details = "Frequency not available";
-          data.frequency_source =
-            "Default: no frequency stated for this procedure";
-        } else if (
-          data &&
-          NO_FREQUENCY_CODES.has(code) &&
-          ["N/A", "N/C"].includes(String(data.frequency || "").toUpperCase())
-        ) {
-          data.frequency = "Frequency not available";
-          data.frequency_details = "Frequency not available";
-          data.frequency_source =
-            "Default: no frequency stated for this procedure";
-        }
-        if (data && data._ddriStatus === "covered") {
-          const codeMatch = findBenefitServiceForCode(code, benefitCats);
-          const match = findBestBenefitMatch(data.description, benefitCats);
-
-          if (codeMatch) {
-            const rawFrequency = frequencyTextForCode(
-              code,
-              codeMatch.service.frequency_limitations,
-            );
-            const sourceFrequency =
-              rawFrequency ||
-              (NO_FREQUENCY_CODES.has(code)
-                ? "Frequency not available"
-                : "N/A");
-            data.frequency_details = sourceFrequency;
-            data.frequency = normalizeFrequency(sourceFrequency);
-            data.age_limit = extractAgeLimit(sourceFrequency);
-            data.frequency_source = codeMatch.service.procedure;
-            if (
-              ["D1510", "D1206", "D1208"].includes(code) &&
-              data.age_limit === "N/A"
-            ) {
-              data.age_limit = "99";
-            }
-            if (
-              ["D4346", "D9243"].includes(code) &&
-              codeMatch.service.covered_at
-            ) {
-              data.coverage_percentage = codeMatch.service.covered_at;
-            }
+        if (codeMatch) {
+          const rawFrequency = frequencyTextForCode(
+            code,
+            codeMatch.service.frequency_limitations,
+          );
+          const sourceFrequency =
+            rawFrequency ||
+            (NO_FREQUENCY_CODES.has(code)
+              ? "Frequency not available"
+              : "N/A");
+          data.frequency_details = sourceFrequency;
+          data.frequency = normalizeFrequency(sourceFrequency);
+          data.age_limit = extractAgeLimit(sourceFrequency);
+          data.frequency_source = codeMatch.service.procedure;
+          if (
+            ["D1510", "D1206", "D1208"].includes(code) &&
+            data.age_limit === "N/A"
+          ) {
+            data.age_limit = "99";
           }
+          if (
+            ["D4346", "D9243"].includes(code) &&
+            codeMatch.service.covered_at
+          ) {
+            data.coverage_percentage = codeMatch.service.covered_at;
+          }
+        }
 
-          if (match) {
-            // A code with no verified benefit label keeps the age the closest
-            // benefit row states, as every export did before the code table
-            // existed. DCA's plan matcher reads age_limit (D8080 among others,
-            // which has no label); the Sabrina DD RI audit ignores it, since it
-            // reads a code's age only beside a frequency_source.
-            if (!codeMatch && data.age_limit === "N/A") {
-              data.age_limit = extractAgeLimit(
-                match.service.frequency_limitations,
-              );
-            }
-            // Keep the procedure lookup authoritative for coverage and waiting period.
-            if (!data.waiting_period || data.waiting_period === "N/A") {
-              data.waiting_period = match.service.waiting_period || "N/A";
-            }
-            if (
-              (!data.coverage_percentage ||
-                data.coverage_percentage === "N/A") &&
-              match.service.covered_at
-            ) {
-              data.coverage_percentage = match.service.covered_at;
-            }
-            if (BENEFIT_MATCH_DEBUG) {
-              console.debug("[DDRI] Benefit match", {
-                procedure: data.description,
-                matched: match.service.procedure,
-                category: match.category,
-                similarity: match.similarity,
-                frequency: data.frequency,
-              });
-            }
-          } else if (BENEFIT_MATCH_DEBUG) {
-            console.debug("[DDRI] No benefit match", {
+        if (match) {
+          // A code with no verified benefit label keeps the age the closest
+          // benefit row states, as every export did before the code table
+          // existed. DCA's plan matcher reads age_limit (D8080 among others,
+          // which has no label); the Sabrina DD RI audit ignores it, since it
+          // reads a code's age only beside a frequency_source.
+          if (!codeMatch && data.age_limit === "N/A") {
+            data.age_limit = extractAgeLimit(
+              match.service.frequency_limitations,
+            );
+          }
+          // Keep the procedure lookup authoritative for coverage and waiting period.
+          if (!data.waiting_period || data.waiting_period === "N/A") {
+            data.waiting_period = match.service.waiting_period || "N/A";
+          }
+          if (
+            (!data.coverage_percentage ||
+              data.coverage_percentage === "N/A") &&
+            match.service.covered_at
+          ) {
+            data.coverage_percentage = match.service.covered_at;
+          }
+          if (BENEFIT_MATCH_DEBUG) {
+            console.debug("[DDRI] Benefit match", {
               procedure: data.description,
+              matched: match.service.procedure,
+              category: match.category,
+              similarity: match.similarity,
+              frequency: data.frequency,
             });
           }
-          // A covered code with no verified label keeps frequency "N/A" (not
-          // on portal). It is deliberately not turned into "Frequency not
-          // available", which the audit reads as "No Frequency".
+        } else if (BENEFIT_MATCH_DEBUG) {
+          console.debug("[DDRI] No benefit match", {
+            procedure: data.description,
+          });
         }
-
-        return data;
-      } catch (error) {
-        // A defensive final boundary: no unexpected matching/parsing exception may
-        // reject Promise.all and prevent the remaining CDT codes from being crawled.
-        console.error(`[DDRI] ${code} - SCRAPE ERROR`, error);
-        return {
-          procedure_code: code,
-          description: "SCRAPE ERROR",
-          coverage_status: "SCRAPE ERROR",
-          coverage_percentage: "N/A",
-          deductible_applies: "N/A",
-          waiting_period: "N/A",
-          alternate_benefit: "N/A",
-          frequency: "N/A",
-          age_limit: "N/A",
-          history: [],
-        };
+        // A covered code with no verified label keeps frequency "N/A" (not
+        // on portal). It is deliberately not turned into "Frequency not
+        // available", which the audit reads as "No Frequency".
       }
-    });
 
-    const batchResults = await Promise.all(batchPromises);
-    batchResults.forEach((r) => {
-      if (r) resultsByCode.set(r.procedure_code, r);
-    });
-
-    if (i + BATCH_SIZE < codes.length) {
-      await sleep(150);
+      return data;
+    } catch (error) {
+      // A defensive final boundary: no unexpected matching/parsing exception may
+      // reject the workers and prevent the remaining CDT codes from being crawled.
+      console.error(`[DDRI] ${code} - SCRAPE ERROR`, error);
+      return {
+        procedure_code: code,
+        description: "SCRAPE ERROR",
+        coverage_status: "SCRAPE ERROR",
+        coverage_percentage: "N/A",
+        deductible_applies: "N/A",
+        waiting_period: "N/A",
+        alternate_benefit: "N/A",
+        frequency: "N/A",
+        age_limit: "N/A",
+        history: [],
+      };
     }
-  }
+  };
+
+  let nextCodeIndex = 0;
+  let completedCount = 0;
+  const workerCount = Math.min(BATCH_SIZE, codes.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextCodeIndex < codes.length) {
+      const code = codes[nextCodeIndex++];
+      const result = await processCode(code);
+      if (result) resultsByCode.set(result.procedure_code, result);
+
+      completedCount++;
+      if (completedCount % BATCH_SIZE === 0 || completedCount === codes.length) {
+        broadcastState(
+          "FETCHING PROCEDURES",
+          "Fetching Procedures",
+          `Completed ${completedCount} of ${codes.length}`,
+          Math.round((completedCount / codes.length) * 100),
+        );
+      }
+    }
+  });
+  await Promise.all(workers);
 
   // Keep exactly one record per requested code and return them in the request order even if
   // concurrent batches complete out of order. The fallback protects the final JSON if an

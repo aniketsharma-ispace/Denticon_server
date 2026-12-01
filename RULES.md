@@ -355,6 +355,17 @@ From the BPO's 11/30 rows in `AI Automation QA.xlsx`, reproduced on the scrapes 
 
 The Smile prefill engine gained two optional hooks for this: `unusable(raw)`, which refuses the fill with a message, and `"replace": True` on a `form_only` grid item, so the carrier's reading replaces the spec's cell. Star's engine already had `replace`.
 
+# Sabrina Fill Form: Delta Dental of Rhode Island QA (Smile Partners) [12/01]
+
+Sandhya's PR #83, for the BPO's 11/30 DDRI rows (appointments 324072 / 324073), with two review fixes. The DD RI audit is unchanged: it reads the portal through `portal_value`, which the PR does not touch.
+- **Plan Type:** PPO when the network or product name says PPO / Premier ("Delta Dental PPO Plus Premier"); Indemnity / HMO / Medicare by name. Otherwise blank.
+- **Calendar/Fiscal:** from the plan year's end date (12/31 → Calendar, any other → Fiscal), else its start month.
+- **Frequency not available:** a covered code whose frequency the portal does not state (D4355, D0220, D2160, D2391, D6058, D9110, D9310, D6010 / D6057 / D9944 when blank) is filled "Frequency not available". It replaces the "No Frequency" the audit reads, so each code gets one frequency cell. (Review fix: the PR sent both, through a new shared-engine hook. It now uses DD RI's own `form_only` with `replace`, and the shared engine is unchanged.) Codes the crawl did not look up stay blank.
+- **Ortho Maximum Covered:** Yearly / Lifetime only from an orthodontic maximum stated as an amount above $0, as for MetLife. (Review fix: the PR filled Lifetime for "Elective Orthodontic Lifetime Maximum: Not Covered", and whenever an ortho code was covered with no maximum stated.)
+- **When is first perio maintenance allowed after SRP:** "Not available in Website" when the portal states no period, as on the Toolkit.
+- **Crawl speed (extension 1.76):** the procedure lookups now keep 10 running at a time, with no pause between batches. Each code is read as before, so DCA's FORMAT D export is unchanged. The crawl still looks up 219 codes.
+- **Not done yet from those rows:** D0210 / D0330 sharing frequency and history (scrape 449: D0210 02/19/2025, D0330 11/19/2026); IND DIAGNOSTIC? blank; Ortho Maximum / Used Amount when ortho is Not Covered (needs a team rule: $0 or blank); Firefox not sending to the server.
+
 # Sabrina Fill Form: field names checked against the live forms [11/30]
 
 The BPO compared each client's Fill Form on UAT with its tab of the All Clients Excel (`Material/Sabrinaa Int/Sabrina field name mismatches - Smile Star Jefferson (30-Nov-2026).txt`). It agrees with what the Fill Form had already shown (Tyler Wright's Cigna Details list): Star's question rows carry the Excel wording, its code rows end with the code ("Restorative Onlay / Inlay D2610"), and it has a "Coverage" row and "Is D8090 … a covered benefit?". Smile's spec already uses its form's names (D1510, D4381, Ortho Coverage).

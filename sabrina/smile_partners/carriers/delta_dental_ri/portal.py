@@ -561,22 +561,19 @@ def procedure_value(portal_raw: dict, code: str, field: str):
     return _procedure_field(portal_raw, field, (code,))
 
 
-# ── Sabrina Fill Form prefill (sabrina/prefill.py) ──────────────────────────
-# The prefill reads a carrier through _portal_breakdown / _portal_normalized /
-# _portal_value, the other folders' interface. DD RI resolves every field
-# straight off the export (portal_value), so these hand the prefill that same
-# resolver: the Fill Form gets exactly the values the audit compares.
-
-def _portal_breakdown(portal_raw: dict) -> dict:
-    """No shared breakdown: DD RI answers each field from the export itself."""
+def _portal_breakdown(_portal_raw: dict) -> dict:
+    """DD RI answers prefill fields directly from the portal export."""
     return {}
 
 
 def _portal_normalized(portal_raw: dict) -> dict:
-    """The export as uploaded; `portal_value` translates it where it needs to."""
-    return portal_raw or {}
+    """Return the normalized export used by DD RI's carrier-specific hooks."""
+    return _normalized(portal_raw)
 
 
-def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None):
-    """One spec'd field's value, as the audit reads it."""
-    return _field_value(field, portal_raw)
+def _portal_value(field: dict, _breakdown: dict, portal_raw: dict, _sabrina=None):
+    """Read a field through the same DD RI mapper used by the carrier audit."""
+    value = portal_value(field, portal_raw)
+    if field.get("key") == "perio_maint_after_srp" and value is None:
+        return "Not available in Website"
+    return value
