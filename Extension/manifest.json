@@ -170,12 +170,20 @@
         {
             "matches": [
                 "https://my.deltadentalar.com/*",
-                "https://www.deltadentalnj.com/*",
                 "https://www.deltadentalwa.com/*",
                 "https://www.deltadentalma.com/*"
             ],
             "js": [
                 "content_DD_AR.js"
+            ],
+            "all_frames": true
+        },
+        {
+            "matches": [
+                "https://www.deltadentalnj.com/*"
+            ],
+            "js": [
+                "content_D_NJ.js"
             ],
             "all_frames": true
         },
