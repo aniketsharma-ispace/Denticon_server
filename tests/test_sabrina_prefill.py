@@ -333,6 +333,11 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
+# 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
+check("Star Toolkit D8090 covered follows its %",
+      [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
+        if i.get("code") == "D8090"] for v in ("50%", "0%", "Not Covered", "")],
+      [[("D8090", "covered", "Yes")], [("D8090", "covered", "No")], [("D8090", "covered", "No")], []])
 
 print("── BPO FEEDBACK 11/25 ──")
 import copy as _c25                                                       # noqa: E402

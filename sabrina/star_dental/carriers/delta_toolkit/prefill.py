@@ -142,4 +142,18 @@ def form_only(view: dict, values: dict) -> list[dict]:
             answer = str(values.get(key) or "").strip().lower()
             answer = {"yes": "Yes", "no": "No"}.get(answer)
             add(f"insuranceDetails.{name}", answer, "plan", key, label)
+
+    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
+    # covered benefit?" — its Percentage is filled from D8090's %; the Yes/No
+    # beside it follows that % (12/01, as Star's DD MO): above 0% Yes,
+    # 0% / Not Covered No.
+    pct = str(values.get("d8090") or "").strip()
+    if re.search(r"not\s*covered", pct, re.I):
+        covered = "No"
+    else:
+        m = re.search(r"(\d+(?:\.\d+)?)", pct)
+        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
+    if covered:
+        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
+                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
     return out
