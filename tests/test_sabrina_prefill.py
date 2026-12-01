@@ -312,15 +312,27 @@ check("Toolkit Plan Type / Calendar / Ortho Max Covered",
       {"insuranceDetails.planType": "PPO", "insuranceDetails.calendarorfiscal": "Calendar",
        "benefitsInfo.orthoMaximumCovered": "Lifetime"})
 check("Toolkit Ortho Payment Timing is a grid question",
-      [(q["question"], q["value"]) for q in _extras if "question" in q], [("OrthoPaymentTiming", "Monthly")])
+      [(q["question"], q["value"]) for q in _extras if "question" in q],
+      [("OrthoPaymentTiming", "Monthly"),
+       ("WhenIsFirstPerioMaintenanceAllowedAfterSRP?", "Not available in website")])
 _tk_raw["maximums_and_deductibles"]["accumulationPeriodType"] = "Contract Year"
 _tk_raw["maximums_and_deductibles"]["rows"][1]["isLifetime"] = False
 _extras = _tkpf.form_only({}, {"_raw": _tk_raw, "ortho_coverage": "Not Covered"})
 check("Contract Year → Fiscal, yearly ortho max → Yearly, no timing when ortho is not covered",
       ({f.get("name"): f["value"] for f in _extras}.get("insuranceDetails.calendarorfiscal"),
        {f.get("name"): f["value"] for f in _extras}.get("benefitsInfo.orthoMaximumCovered"),
-       [q for q in _extras if "question" in q]),
+       [q for q in _extras if q.get("question") == "OrthoPaymentTiming"]),
       ("Fiscal", "Yearly", []))
+
+# AI Automation QA 1 (12/01): an unstated Toolkit frequency fills the form's
+# "Frequency not available" option; an explicit no-limit stays "No Frequency".
+check("Toolkit unstated frequency → Frequency not available",
+      (_tkpf.form_frequency("Frequency not available"), _tkpf.form_frequency("No Frequency")),
+      ("Frequency not available", None))
+from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # noqa: E402
+check("Star Toolkit unstated frequency → Frequency not available",
+      (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
+      ("Frequency not available", None))
 
 print("── BPO FEEDBACK 11/25 ──")
 import copy as _c25                                                       # noqa: E402
