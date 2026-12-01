@@ -671,11 +671,24 @@
         const isOn = r => r.checked === true || r.getAttribute("aria-checked") === "true";
         const dep = radios.find(r => /^dependent$/i.test(text(r)));
         if (!dep || !isOn(dep)) return null;
+        const NAME = /^[A-Za-z][A-Za-z'.-]*(\s+[A-Za-z][A-Za-z'.-]*){1,2}$/;
+        const after = node => dep.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
         const nodes = document.querySelectorAll("select, [role='combobox'], [aria-haspopup='listbox'], mat-select, [class*='select'], [class*='dropdown']");
         for (const node of nodes) {
-            if (!(dep.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+            if (!after(node)) continue;
             const label = (node.tagName === "SELECT" ? node.selectedOptions?.[0]?.textContent : node.textContent || "").trim();
-            if (/^[A-Za-z][A-Za-z'.-]*(\s+[A-Za-z][A-Za-z'.-]*){1,2}$/.test(label)) return label;
+            if (NAME.test(label)) return label;
+        }
+        // A family with one dependent gets no dropdown: the portal prints the dependent's name under
+        // the radios instead (11/30: the name in div.maya-subhead). Without this the crawl fell
+        // back to the member the page loaded last, the subscriber, and saved the subscriber's
+        // benefits. The first visible name after the radio is taken; resolveSelectedMember still
+        // has the portal confirm it, so any other text fails safely instead of saving a wrong member.
+        for (const node of document.body.querySelectorAll("*")) {
+            if (node.children.length || !after(node) || !node.getClientRects().length) continue;
+            if (node.closest("button, a, mat-paginator, [class*='paginator'], [class*='tooltip']")) continue;
+            const label = (node.textContent || "").trim();
+            if (NAME.test(label)) return label;
         }
         return null;
     }
