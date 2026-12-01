@@ -347,6 +347,12 @@ From the BPO's 11/30 rows in `AI Automation QA.xlsx`, reproduced on the scrapes 
 - **An answer with no benefits in it is refused:** Guardian sometimes answers with every service listed but no percentage on any Plan Options row. Every code then reads Not Determined; the form got 33 fields and no benefits, and the amounts disagreed with the full answer given a minute earlier. Fill from portal now refuses such a scrape and asks for the patient to be reloaded on Guardian and crawled again.
 - **Still blank, by the 11/02 rule:** D7140 / D7210 / D9944 come only from Guardian's CDT code search, and on those crawls the search failed (HTTP 403, or "We're updating our system"). D5899 / D5995 have no Plan Options row. D6057 / D6058's Implants row has no percentage. Crawl offers the missing searches again.
 
+**SPECIALITIES would not open (Cigna, U02792631, 12/01; extension 1.76)**
+- The scrape was complete: the server sent 92 grid cells and 6 grid questions. But the panel reported "Could not open: SPECIALITIES", so all 98 were "not on this form", and the form was taken for Smile's from Settings because its rows could not be seen. The panel waited 1.2 s after each click and then clicked the next part of the header. On a header that toggles, that closed a section that was still drawing its ~100 rows.
+- Now a click that visibly does something counts as the section's control: new fields appear, or its box changes (an arrow, aria-expanded, a spinner). The panel then waits up to 9 s for the grid and clicks nothing else. If the section was already open with fields named otherwise, a click that closes it is followed by one that reopens it. The title may also be spelled SPECIALTIES. Any visible grid cell shows the section is open.
+- When it still fails, the Details list gives the reason: title not found, the click opened nothing, it opened with fields named otherwise (with the first names), or it drew nothing within 9 s.
+- Left blank on purpose, as before: Dental Exchange Payer Name, PMS Payer Name / payer ID (offered as hints), STREET1 / CITY / STATE / ZIP, INS PHONE#, INS FEE SCHEDULE, Eligibility Notes.
+
 The Smile prefill engine gained two optional hooks for this: `unusable(raw)`, which refuses the fill with a message, and `"replace": True` on a `form_only` grid item, so the carrier's reading replaces the spec's cell. Star's engine already had `replace`.
 
 # Sabrina Fill Form: field names checked against the live forms [11/30]

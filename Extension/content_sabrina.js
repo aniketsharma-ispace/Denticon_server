@@ -125,7 +125,10 @@
     { title: "DEMOGRAPHIC",       probe: () => byName("demographic.memberId") },
     { title: "INSURANCE DETAILS", probe: () => byName("insuranceDetails.network") },
     { title: "BENEFIT INFO",      probe: () => byName("benefitsInfo.yearlyMaxUsed") },
-    { title: "SPECIALITIES",      probe: () => document.querySelector('[name$="_D0120_percentage"],[name$="_frequency"]') },
+    // Any visible grid cell: the first match in the page may be a hidden one.
+    { title: "SPECIALITIES",      also: ["SPECIALTIES"],
+      probe: () => [...document.querySelectorAll('[name$="_D0120_percentage"],[name$="_frequency"]')]
+        .find(el => !el.closest("#iap-sabrina-panel") && visible(el)) || null },
     // Eligibility notes live here; nothing is filled in it, it is opened so
     // the Details list can see whether the notes are written. Not every form
     // has it, so a miss is not reported.
@@ -164,8 +167,8 @@
 
   // What to try clicking for one section, most likely first: the title, the
   // header row around it, and any arrow / toggle icon in that row.
-  function clickTargets(title) {
-    const t = sectionHeader(title);
+  function clickTargets(title, also = []) {
+    const t = [title, ...also].map(sectionHeader).find(Boolean);
     if (!t) return [];
     const out = [t];
     let p = t.parentElement;
@@ -195,25 +198,70 @@
   // one layout, so it is tried first on the next.
   let workedAt = 0;
 
+  // The page's own form fields (not the panel's).
+  const pageFields = () => [...document.querySelectorAll("input, select, textarea")]
+    .filter(el => !el.closest("#iap-sabrina-panel"));
+
+  // The box around a section's title, where a click on the right control
+  // shows at once (an arrow turned, aria-expanded set, a spinner, rows).
+  function sectionBox(header) {
+    let p = header;
+    for (let i = 0; i < 4 && p.parentElement && p.parentElement !== document.body; i++) {
+      p = p.parentElement;
+      if (/card|panel|accordion|section/i.test(p.className || "")) break;
+    }
+    return p;
+  }
+
   async function openSections() {
-    const opened = [], failed = [];
+    const opened = [], failed = [], why = {};
+    const names = list => list.map(el => el.name || el.id).filter(Boolean).slice(0, 3).join(", ");
     for (const s of SECTIONS) {
       if (visible(s.probe())) continue;
-      const targets = clickTargets(s.title);
-      if (!targets.length) { if (!s.optional) failed.push(s.title); continue; }
+      const targets = clickTargets(s.title, s.also);
+      if (!targets.length) {
+        if (!s.optional) { failed.push(s.title); why[s.title] = "its title was not found on the page"; }
+        continue;
+      }
       targets[0].scrollIntoView({ block: "center" });
+      const box = sectionBox(targets[0]);
       const order = targets.map((el, i) => i);
       if (workedAt < targets.length) order.unshift(...order.splice(workedAt, 1));
-      let ok = false;
+      let ok = false, reacted = false, drew = [], gone = [];
       for (const i of order) {
+        const before = pageFields(), seen = new Set(before), html = box.outerHTML;
         realClick(targets[i]);
         ok = await waitFor(() => visible(s.probe()), 1200);
         if (ok) { workedAt = i; break; }
+        const now = pageFields(), present = new Set(now);
+        drew = now.filter(el => !seen.has(el));
+        gone = before.filter(el => !present.has(el));
+        reacted = drew.length > 0 || gone.length > 0 || box.outerHTML !== html;
+        if (!reacted) continue;                  // not the section's control: try the next
+        // This was the control. SPECIALITIES draws ~100 rows and can take
+        // longer than 1.2 s (12/01: "Could not open: SPECIALITIES", every grid
+        // cell then "not on this form"), and clicking the next target closed
+        // it again. Wait for it instead, and click nothing else.
+        if (!gone.length) ok = await waitFor(() => visible(s.probe()), 8000);
+        if (ok) { workedAt = i; break; }
+        drew = pageFields().filter(el => !seen.has(el));
+        // It was open already (its fields named otherwise) and this closed it:
+        // open it again for the user.
+        if (gone.length) realClick(targets[i]);
+        break;
       }
       if (ok) opened.push(s.title);
-      else if (!s.optional) failed.push(s.title);
+      else if (!s.optional) {
+        failed.push(s.title);
+        // For the Details list: which of these it was.
+        why[s.title] =
+          gone.length ? `it was open, but none of its fields has the expected name (first ones: ${names(gone)})`
+          : drew.length ? `it opened, but none of its ${drew.length} fields has the expected name (first ones: ${names(drew)})`
+          : reacted ? "it reacted to the click but showed no fields within 9 seconds"
+          : "clicking its title opened nothing";
+      }
     }
-    return { opened, failed };
+    return { opened, failed, why };
   }
 
   // Reloading or updating the extension cuts this copy of the panel off from
@@ -1082,6 +1130,9 @@
                    value: seen.length ? seen.join("; ") : "no tabs found on this form" });
       }
     }
+    // A section that would not open, and why, at the top of the Details list.
+    sections.failed.forEach(title => log.unshift({ status: "could not open", label: title,
+                                                    value: sections.why[title] || "unknown" }));
     // Plan-level rows: new plans only (an existing plan already has its own).
     if (mode !== "existing") await fillWaitingPeriods(prefill.waiting_periods, log);
     // ELIGIBILITY "New Plan" is set last (below): Sabrina clears it while the
