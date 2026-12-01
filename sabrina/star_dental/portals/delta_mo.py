@@ -600,9 +600,33 @@ def _apply_dd_mo_output_rules(data, normalized):
         if level:
             data[key] = '0%' if level == 'Not Covered' else level
 
-    # The portal has no Alternate Benefits provision. Smile Partners answers
-    # the two downgrade questions from D2391's and D2740's limitations (11/10,
-    # team rule); for Star they stay unanswered.
+    def _covered(code):
+        """Three-valued: covered, not covered, or never stated."""
+        record = procedures.get(code)
+        if record is None or not str(record.get('benefit_level') or '').strip():
+            return None
+        m = re.search(r'(\d+(?:\.\d+)?)\s*%', str(record['benefit_level']))
+        return bool(m) and float(m.group(1)) > 0
+
+    def _limitation(code):
+        return re.sub(r'\s+', ' ', str((procedures.get(code) or {}).get('limitation') or '')).strip()
+
+    # The portal has no Alternate Benefits provision; the two downgrade
+    # questions are answered from the codes' own limitations, as Smile
+    # Partners does (11/10 team rule; ported to Star 12/01, user decision).
+    # A posterior composite is downgraded where D2391 reads "Covered as
+    # amalgam on molars", and not otherwise. A posterior crown is downgraded
+    # where D2740 states any limitation, and not where it states none. A code
+    # the plan does not cover has nothing to downgrade: left unanswered.
+    if _covered('D2391') is True:
+        data['posterior_composite_downgrade'] = (
+            'Yes' if re.search(r'covered\s+as\s+(?:an\s+)?amalgam', _limitation('D2391'), re.IGNORECASE)
+            else 'No')
+    elif _covered('D2391') is False and _covered('D2160') is True:
+        # Only the amalgam is paid: a composite is paid as one.
+        data['posterior_composite_downgrade'] = 'Yes'
+    if _covered('D2740') is True:
+        data['porcelain_posterior_downgrade'] = 'Yes' if _limitation('D2740') else 'No'
 
     meta = normalized.get('_mo_meta') or {}
 

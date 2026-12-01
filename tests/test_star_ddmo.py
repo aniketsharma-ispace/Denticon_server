@@ -187,11 +187,6 @@ class SmileTeamRulesStayOut(unittest.TestCase):
     def test_missing_ortho_maximum_is_not_zero(self):
         self.assertNotIn(self.bd.get("ortho_max"), ("0.00", "$0.00"))
 
-    def test_no_downgrade_answers_from_limitations(self):
-        result = star_prefill(self.raw, "In")
-        self.assertIsNone(_question(result, "Posteriorcompositedowngrade?"))
-        self.assertIsNone(_question(result, "CrownDowngradebasedonmaterial?"))
-
     def test_no_four_quads_from_the_description(self):
         self.assertNotEqual(self.bd.get("d4341_number_of_quads"), "4")
 
@@ -205,6 +200,27 @@ class SmileTeamRulesStayOut(unittest.TestCase):
 
 class StarConventions(unittest.TestCase):
     """Star's Delta Dental rules, read off this portal."""
+
+    def test_downgrade_answers_from_limitations(self):
+        # Smile's 11/10 rule, ported to Star 12/01 (user decision): D2391
+        # "Covered as amalgam on molars" → Yes; D2740 states a limitation → Yes.
+        result = star_prefill(_older_export(), "In")
+        self.assertEqual(_question(result, "Posteriorcompositedowngrade?"), "Yes")
+        self.assertEqual(_question(result, "CrownDowngradebasedonmaterial?"), "Yes")
+        raw = _older_export()
+        for row in raw["coverage_levels"]:
+            if row.get("code") in ("D2391", "D2740"):
+                row["other_limitations"] = None
+        result = star_prefill(raw, "In")
+        self.assertEqual(_question(result, "Posteriorcompositedowngrade?"), "No")
+        self.assertEqual(_question(result, "CrownDowngradebasedonmaterial?"), "No")
+
+    def test_d8090_covered_follows_its_percentage(self):
+        # Not listed: its Percentage fills 0, so covered is No.
+        self.assertEqual(_cell(star_prefill(_older_export(), "In"), "D8090", "covered"), "No")
+        raw = _older_export()
+        raw["coverage_levels"][-2] = _row("D8090", "Orthodontics", 50, 50, 50)
+        self.assertEqual(_cell(star_prefill(raw, "In"), "D8090", "covered"), "Yes")
 
     def test_ortho_age_ceilings(self):
         result = star_prefill(_older_export(), "In")

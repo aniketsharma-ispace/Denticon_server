@@ -53,7 +53,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     Star's Fill Form cells the member record states that Star's audit list
     doesn't read: Relation to Insured, Plan Type, Calendar/Fiscal Year, the
     plan year's start Day, Family Preventative / Diagnostic? and Ortho Maximum
-    Covered (as Star's Toolkit and Cigna copies read them, 11/30).
+    Covered (as Star's Toolkit and Cigna copies read them, 11/30), and
+    "Is D8090 … a covered benefit?" from D8090's % (12/01).
     """
     raw = values.get("_raw") or {}
     member = raw.get("member_details") or {}
@@ -105,4 +106,17 @@ def form_only(view: dict, values: dict) -> list[dict]:
     if isinstance(ortho, dict) and ortho.get("amount") not in (None, "", "SHARED"):
         add("benefitsInfo.orthoMaximumCovered", "Lifetime", "appointment",
             "maximum_and_deductible.individual_orthodontic_lifetime_maximum", "Ortho Maximum Covered")
+
+    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
+    # covered benefit?" — its Percentage is filled from D8090's %; the Yes/No
+    # beside it follows that % (12/01): above 0% Yes, 0% / Not Covered No.
+    pct = str(values.get("d8090") or "").strip()
+    if re.search(r"not\s*covered", pct, re.I):
+        covered = "No"
+    else:
+        m = re.search(r"(\d+(?:\.\d+)?)", pct)
+        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
+    if covered:
+        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
+                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
     return out
