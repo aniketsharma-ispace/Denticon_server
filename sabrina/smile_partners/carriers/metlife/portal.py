@@ -180,7 +180,21 @@ def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     """
     The breakdown as this sheet reads it. MetLife's answers are read as the
     New Plan PDF reads them; a sheet-specific answer would go here.
+
+    The shared breakdown fills an amount met it could not read with 0.00. With
+    no deductible read either (the Individual / Family card came back "N/A"),
+    there is nothing it was met against, so the amount met is unstated too
+    (BPO QA 11/30, out-of-network appointments 324069 / 326698 / 325271: the
+    scrape had no Maximums cards and the Fill Form wrote 0 met). A plan with
+    no deductible already reads $0 for both (`_financials_for_sheet`).
     """
+    unread = [paid for total, paid in (("indiv_ded", "indiv_ded_paid"), ("family_ded", "family_ded_paid"))
+              if _blank(bd.get(total)) and bd.get(paid) is not None]
+    if not unread:
+        return bd
+    bd = dict(bd)
+    for paid in unread:
+        bd[paid] = None
     return bd
 
 

@@ -546,6 +546,31 @@
             .map(sel => clean(document.querySelector(sel)?.textContent)).join("|");
     }
 
+    // Whether the Annual / Individual / Family cards show an amount yet.
+    function financialsShown() {
+        return ["Annual", "Individual", "Family"].some(label =>
+            Object.values(parseCardAmounts(findCardByLabel(label))).some(v => v !== "N/A"));
+    }
+
+    // The cards load after the tab opens and load again after the network
+    // filter changes; the provisions below them do not. Read too early, every
+    // maximum and deductible comes back "N/A" while the provisions are there
+    // (30-Nov-2026: three out-of-network patients read N/A on the first crawl
+    // and in full on the second). Waits for an amount, then a moment more for
+    // the rest of the cards. A plan that shows none is read after `timeout`.
+    async function waitForFinancials(timeout = 10000) {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+            if (financialsShown()) {
+                await sleep(600);
+                return true;
+            }
+            await sleep(300);
+        }
+        console.warn("[Audit] Maximums & deductibles still show no amounts; reading them as they are.");
+        return false;
+    }
+
     // Switch the filter to `wanted`; true once it shows that network.
     async function selectFinancialsNetwork(wanted) {
         if (financialsNetwork() === wanted) return true;
@@ -619,6 +644,7 @@
             console.warn(`[Audit] Could not switch maximums & deductibles to ${benefitStatus}; ` +
                          `they are shown for ${financialsNetwork()}.`);
         }
+        await waitForFinancials();
 
         const data = buildPlanOverviewPayload();
         if (providerKnown) {
