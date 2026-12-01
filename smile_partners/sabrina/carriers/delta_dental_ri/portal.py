@@ -561,14 +561,23 @@ def procedure_value(portal_raw: dict, code: str, field: str):
     return _procedure_field(portal_raw, field, (code,))
 
 
-def _portal_breakdown(_portal_raw: dict):
-    """
-    The Sabrina Fill Form prefill (`sabrina/prefill.py`) reads a carrier through
-    `_portal_breakdown` / `_portal_normalized` / `_portal_value`, which this
-    folder does not implement: the DD RI extension downloads its JSON and does
-    not send scrapes to the server. Refuse with a ValueError (HTTP 422) rather
-    than fail with an AttributeError (HTTP 500).
-    """
-    raise ValueError(
-        "The Sabrina Fill Form cannot be prefilled from a Delta Dental of Rhode "
-        "Island export yet. Upload the JSON with the Sabrina PDF on the audit page.")
+def _portal_breakdown(portal_raw: dict) -> dict:
+    """Translate the DD RI export to the shared prefill breakdown."""
+    from ....breakdown import _extract as _extract_breakdown
+
+    payload = dict(portal_raw or {})
+    payload["_skip_llm"] = True
+    return _extract_breakdown(payload, {})
+
+
+def _portal_normalized(portal_raw: dict) -> dict:
+    """Return DD RI's normalized export for carrier-specific prefill fields."""
+    return _normalized(portal_raw)
+
+
+def _portal_value(field: dict, _breakdown: dict, portal_raw: dict, _sabrina=None):
+    """Read a field through the same DD RI mapper used by the carrier audit."""
+    value = portal_value(field, portal_raw)
+    if field.get("key") == "perio_maint_after_srp" and value is None:
+        return "Not available in Website"
+    return value

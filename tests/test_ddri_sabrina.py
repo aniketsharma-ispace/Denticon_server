@@ -669,12 +669,90 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         for code in ("D6010", "D6057"):
             self.assertEqual(procedure_value(portal, code, "frequency_limit"), "1X5Year")
 
-    def test_fill_form_prefill_refuses_ddri_with_a_422_error(self):
-        # Sabrina prefill reads carriers through _portal_breakdown; DD RI must
-        # refuse with a ValueError (HTTP 422), not an AttributeError (HTTP 500).
-        from smile_partners.sabrina import prefill
-        with self.assertRaisesRegex(ValueError, "Rhode Island"):
-            prefill.portal_values(_portal(), "In")
+    def test_fill_form_prefills_ddri_fields_and_unavailable_frequencies(self):
+        from smile_partners.sabrina.prefill import build_prefill
+
+        portal = _portal()
+        portal["plan_details"].update({
+            "plan_type": "National Coverage",
+            "calendar_year": "01/01/2026 - 12/31/2026",
+            "plan_year_start": "January",
+        })
+        portal["financials"]["maximums"].append({
+            "category": "Elective Orthodontic Lifetime Maximum",
+            "total": "$1,000",
+            "used": "$0",
+        })
+        for code in ("D6010", "D6057", "D9944"):
+            procedure = {
+                "procedure_code": code,
+                "coverage_status": "COVERED",
+                "coverage_percentage": "50%",
+                "frequency": "N/A",
+            }
+            if code == "D9944":
+                procedure.update({
+                    "frequency_details": "N/A",
+                    "frequency_source": "Occlusal guards",
+                })
+            portal["benefit_coverage"]["procedures"].append(procedure)
+
+        result = build_prefill(portal, "In")
+        fields = {field["name"]: field["value"] for field in result["fields"]}
+        frequencies = {
+            row["code"]: row["value"]
+            for row in result["grid"]
+            if row["column"] == "frequency"
+            and row["code"] in {"D6010", "D6057", "D9944", "D2160"}
+        }
+
+        self.assertEqual(result["carrier"], "delta_dental_ri")
+        self.assertEqual(fields["insuranceDetails.planType"], "PPO")
+        self.assertEqual(fields["insuranceDetails.calendarorfiscal"], "Calendar")
+        self.assertEqual(fields["benefitsInfo.orthoMaximumCovered"], "Lifetime")
+        self.assertEqual(
+            frequencies,
+            {
+                "D6010": "Frequency not available",
+                "D6057": "Frequency not available",
+                "D9944": "Frequency not available",
+                "D2160": "Frequency not available",
+            },
+        )
+        self.assertNotIn("D6058", frequencies)
+        questions = {question["question"]: question["value"] for question in result["questions"]}
+        self.assertEqual(
+            questions["WhenIsFirstPerioMaintenanceAllowedAfterSRP?"],
+            "Not available in Website",
+        )
+
+        portal["plan_details"]["perio_maintenance_after_srp"] = "30 Days"
+        stated = build_prefill(portal, "In")
+        questions = {question["question"]: question["value"] for question in stated["questions"]}
+        self.assertEqual(questions["WhenIsFirstPerioMaintenanceAllowedAfterSRP?"], "30 Days")
+
+    def test_calendar_end_date_and_covered_ortho_default(self):
+        from smile_partners.sabrina.carriers.delta_dental_ri.prefill import form_only
+
+        def form_value(plan, procedures=None):
+            fields = form_only({
+                "plan_details": plan,
+                "financials": {"maximums": []},
+                "benefit_coverage": {"procedures": procedures or []},
+            }, {})
+            return {field["name"]: field["value"] for field in fields}
+
+        calendar_fields = form_value({"calendar_year": "07/01/2025 - 12/31/2026"})
+        fiscal_fields = form_value({"calendar_year": "07/01/2025 - 06/30/2026"})
+        self.assertEqual(calendar_fields["insuranceDetails.calendarorfiscal"], "Calendar")
+        self.assertEqual(fiscal_fields["insuranceDetails.calendarorfiscal"], "Fiscal")
+        self.assertEqual(
+            form_value({}, [{
+                "procedure_code": "D8080",
+                "coverage_status": "COVERED",
+            }])["benefitsInfo.orthoMaximumCovered"],
+            "Lifetime",
+        )
 
 
 if __name__ == "__main__":

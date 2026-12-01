@@ -120,6 +120,7 @@ def carrier_prefill(portal_raw: dict):
     people working on different carriers never edit the same file:
 
       form_only(view, values) -> [field, …]   Relation, Plan Type, … (optional)
+      grid_only(view, values, spec) -> [cell, …] extra grid cells (optional)
       waiting_periods(view)   -> [row, …]     Basic / Major rows    (optional)
       scrape_network(raw)     -> "In"/"Out"   the network the scrape was taken
                                               for, when the portal scrapes one
@@ -481,9 +482,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
+    hooks = carrier_prefill(portal_raw)
+    grid_reader = _hook(hooks, "grid_only")
+    if grid_reader:
+        grid += grid_reader(values.get("_view") or {}, values, spec)
     grid += _no_history(spec, by_key, grid)
     fields += _met_flags(values)
-    hooks = carrier_prefill(portal_raw)
     reader = _hook(hooks, "form_only")
     if reader:
         try:
