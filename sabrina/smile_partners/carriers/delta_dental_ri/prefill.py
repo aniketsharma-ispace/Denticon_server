@@ -10,7 +10,8 @@ import re
 
 
 def form_only(view: dict, values: dict) -> list[dict]:
-    """Plan Type, Calendar/Fiscal Year, and Ortho Maximum Covered."""
+    """Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered, and the
+    "Frequency not available" cells (see _frequency_not_available)."""
     plan = view.get("plan_details") or {}
     financials = view.get("financials") or {}
     out = []
@@ -57,22 +58,41 @@ def form_only(view: dict, values: dict) -> list[dict]:
     add("insuranceDetails.calendarorfiscal", calendar_or_fiscal, "plan",
         "plan_details.plan_year_start", "Calendar/Fiscal Year")
 
-    ortho_categories = [
-        str(row.get("category") or "").lower()
-        for row in financials.get("maximums") or []
-        if isinstance(row, dict) and "ortho" in str(row.get("category") or "").lower()
-    ]
-    ortho_covered = None
-    if any(re.search(r"\b(?:annual|yearly|calendar|policy year)\b", category)
-           for category in ortho_categories):
-        ortho_covered = "Yearly"
-    elif any("lifetime" in category for category in ortho_categories):
-        ortho_covered = "Lifetime"
-    elif _orthodontic_benefit_covered(view):
-        ortho_covered = "Lifetime"
-    add("benefitsInfo.orthoMaximumCovered", ortho_covered, "appointment",
-        "financials.maximums", "Ortho Maximum Covered")
+    add("benefitsInfo.orthoMaximumCovered", _ortho_maximum_covered(financials),
+        "appointment", "financials.maximums", "Ortho Maximum Covered")
+
+    out += _frequency_not_available(view, values)
     return out
+
+
+def _amount_above_zero(value) -> bool:
+    """A stated money amount above $0 ("2,500.00", "$1,000"). "Not Covered", "N/A",
+    "Unlimited" and blanks are not amounts."""
+    found = re.search(r"\d[\d,]*(?:\.\d+)?", str(value or ""))
+    return bool(found) and float(found.group(0).replace(",", "")) > 0
+
+
+def _ortho_maximum_covered(financials: dict) -> str | None:
+    """
+    Yearly / Lifetime from an orthodontic maximum the portal states as an amount
+    above $0, as for MetLife.
+
+    Left blank when the ortho maximum says "Not Covered" (scrape 449: "Elective
+    Orthodontic Lifetime Maximum: Not Covered") or the export has no orthodontic
+    maximum at all: covered ortho codes alone do not say which kind of maximum
+    the plan has (scrape 376, no maximums table read).
+    """
+    for row in financials.get("maximums") or []:
+        if not isinstance(row, dict):
+            continue
+        category = str(row.get("category") or "").lower()
+        if "ortho" not in category or not _amount_above_zero(row.get("total")):
+            continue
+        if re.search(r"\b(?:annual|yearly|calendar|policy year)\b", category):
+            return "Yearly"
+        if "lifetime" in category:
+            return "Lifetime"
+    return None
 
 
 _UNAVAILABLE_FREQUENCIES = {
@@ -82,33 +102,16 @@ _UNAVAILABLE_FREQUENCIES = {
 }
 
 
-def _orthodontic_benefit_covered(view: dict) -> bool:
-    procedures = (view.get("benefit_coverage") or {}).get("procedures") or []
-    ortho_codes = {"D8010", "D8080", "D8090"}
-    if any(
-        str(row.get("procedure_code") or "").upper() in ortho_codes
-        and str(row.get("coverage_status") or "").strip().lower() == "covered"
-        for row in procedures if isinstance(row, dict)
-    ):
-        return True
-
-    unavailable = {"", "0", "0%", "n/a", "na", "not covered", "none", "unknown"}
-    return any(
-        "ortho" in str(category.get("category") or "").lower()
-        and any(
-            str(service.get("coverage") or "").strip().lower() not in unavailable
-            for service in category.get("services") or [] if isinstance(service, dict)
-        )
-        for category in view.get("_normalized_categories") or []
-        if isinstance(category, dict)
-    )
-
-
-def grid_only(view: dict, values: dict, spec: list[dict]) -> list[dict]:
+def _frequency_not_available(view: dict, values: dict) -> list[dict]:
     """
-    Fill an uncovered frequency cell as Frequency not available when a covered DD RI code
-    has no stated frequency. An absent procedure row remains blank.
+    "Frequency not available" for a covered DD RI code whose frequency the portal
+    does not state (D4355, BPO QA 11/30). An absent procedure row stays blank.
+
+    Each cell replaces the one the spec read for that code ("No Frequency" from
+    the audit's reading), so the form gets one frequency per code, not two.
     """
+    from .spec import _SPEC
+
     raw = view.get("_raw_export") or {}
     if raw.get("_ddri") is True and isinstance(raw.get("_raw_export"), dict):
         raw = raw["_raw_export"]
@@ -119,7 +122,7 @@ def grid_only(view: dict, values: dict, spec: list[dict]) -> list[dict]:
     }
 
     output = []
-    for field in spec:
+    for field in _SPEC:
         if field.get("aspect") != "freq":
             continue
         source = field.get("portal")
@@ -144,10 +147,12 @@ def grid_only(view: dict, values: dict, spec: list[dict]) -> list[dict]:
             "column": "frequency",
             "value": "Frequency not available",
             "level": "plan",
+            "replace": True,
             "source": field["key"],
             "label": field["label"],
         })
     return output
+
 
 # The codes each Fill Form waiting-period row is read from, first stated wins.
 # D2140 / D2331 stand in for Basic when the crawl did not look up D2160 / D2391.

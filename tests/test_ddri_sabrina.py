@@ -720,6 +720,18 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             },
         )
         self.assertNotIn("D6058", frequencies)
+        # One frequency cell per code: "Frequency not available" replaces the
+        # spec's "No Frequency" instead of being sent beside it (review, 12/01).
+        cells = [(row["code"], row["column"]) for row in result["grid"]]
+        self.assertEqual(
+            sorted(cell for cell in set(cells) if cells.count(cell) > 1), [],
+        )
+        self.assertEqual(
+            [row["value"] for row in result["grid"]
+             if (row["code"], row["column"]) == ("D2160", "frequency")],
+            ["Frequency not available"],
+        )
+        self.assertTrue(all("replace" not in row for row in result["grid"]))
         questions = {question["question"]: question["value"] for question in result["questions"]}
         self.assertEqual(
             questions["WhenIsFirstPerioMaintenanceAllowedAfterSRP?"],
@@ -731,28 +743,42 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         questions = {question["question"]: question["value"] for question in stated["questions"]}
         self.assertEqual(questions["WhenIsFirstPerioMaintenanceAllowedAfterSRP?"], "30 Days")
 
-    def test_calendar_end_date_and_covered_ortho_default(self):
+    def test_calendar_end_date_and_ortho_maximum_covered(self):
         from sabrina.smile_partners.carriers.delta_dental_ri.prefill import form_only
 
-        def form_value(plan, procedures=None):
+        def form_value(plan, procedures=None, maximums=None):
             fields = form_only({
                 "plan_details": plan,
-                "financials": {"maximums": []},
+                "financials": {"maximums": maximums or []},
                 "benefit_coverage": {"procedures": procedures or []},
             }, {})
-            return {field["name"]: field["value"] for field in fields}
+            return {field["name"]: field["value"] for field in fields if "name" in field}
 
         calendar_fields = form_value({"calendar_year": "07/01/2025 - 12/31/2026"})
         fiscal_fields = form_value({"calendar_year": "07/01/2025 - 06/30/2026"})
         self.assertEqual(calendar_fields["insuranceDetails.calendarorfiscal"], "Calendar")
         self.assertEqual(fiscal_fields["insuranceDetails.calendarorfiscal"], "Fiscal")
-        self.assertEqual(
-            form_value({}, [{
-                "procedure_code": "D8080",
-                "coverage_status": "COVERED",
-            }])["benefitsInfo.orthoMaximumCovered"],
-            "Lifetime",
-        )
+
+        ortho = "benefitsInfo.orthoMaximumCovered"
+        covered_codes = [{"procedure_code": "D8080", "coverage_status": "COVERED"}]
+        # Covered ortho codes with no orthodontic maximum stated: no answer
+        # (scrape 376, review 12/01), not a guessed Lifetime.
+        self.assertNotIn(ortho, form_value({}, covered_codes))
+        # "Not Covered" on the ortho maximum row: no answer (scrape 449).
+        self.assertNotIn(ortho, form_value({}, covered_codes, [{
+            "category": "Elective Orthodontic Lifetime Maximum",
+            "total": "Not Covered", "used": "N/A",
+        }]))
+        self.assertNotIn(ortho, form_value({}, covered_codes, [{
+            "category": "Elective Orthodontic Lifetime Maximum", "total": "0.00",
+        }]))
+        self.assertEqual(form_value({}, None, [{
+            "category": "Elective Orthodontic Lifetime Maximum",
+            "total": "2,500.00", "used": "2,500.00",
+        }])[ortho], "Lifetime")
+        self.assertEqual(form_value({}, None, [{
+            "category": "Orthodontic Annual Maximum", "total": "$1,000",
+        }])[ortho], "Yearly")
 
     def test_fill_form_prefill_reads_ddri_through_the_audit_resolver(self):
         # The prefill reads carriers through _portal_breakdown / _portal_value;
@@ -799,7 +825,9 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
         result = self._prefill()
         self.assertEqual(self._cell(result, "D0120", "frequency"), "2X1Year")
         self.assertEqual(self._cell(result, "D4341", "quads"), "4")
-        self.assertEqual(self._cell(result, "D2160", "frequency"), "No Frequency")
+        # The audit reads D2160 as No Frequency (above); the Fill Form says
+        # "Frequency not available" for a frequency the portal does not state (12/01).
+        self.assertEqual(self._cell(result, "D2160", "frequency"), "Frequency not available")
 
     def test_waiting_periods_per_code(self):
         portal = _portal()

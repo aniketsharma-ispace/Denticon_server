@@ -122,7 +122,6 @@ def carrier_prefill(portal_raw: dict):
     people working on different carriers never edit the same file:
 
       form_only(view, values) -> [field, …]   Relation, Plan Type, … (optional)
-      grid_only(view, values, spec) -> [cell, …] extra grid cells (optional)
                                               values["_raw"] is the export as sent.
                                               An item with "question" goes to the
                                               grid questions, one with "code" and
@@ -570,10 +569,6 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
-    hooks = carrier_prefill(portal_raw)
-    grid_reader = _hook(hooks, "grid_only")
-    if grid_reader:
-        grid += grid_reader(values.get("_view") or {}, values, spec)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
     fields += _met_flags(values)
