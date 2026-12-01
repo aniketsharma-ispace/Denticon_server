@@ -32,10 +32,72 @@
     }
     return null;
   };
-  const gridEl = (code, col) =>
-    firstByEnding([code, ...(GRID_ALIASES[code] || [])].map(c => `_${c}_${col}`));
-  const questionEl = q =>
-    firstByEnding([q, ...(QUESTION_ALIASES[q] || [])].map(x => `_${x}_covered`));
+  // `more`: other names the server sends for this client's form (Star Dental's
+  // "Diagnostic: XraysBitewings" row for D0274), tried last.
+  const gridEl = (code, col, more = []) =>
+    firstByEnding([code, ...(GRID_ALIASES[code] || []), ...more].map(c => `_${c}_${col}`));
+  const questionEl = (q, more = []) =>
+    firstByEnding([q, ...(QUESTION_ALIASES[q] || []), ...more].map(x => `_${x}_covered`));
+
+  // Whose Fill Form this is: Sabrina's ClientID (19 Star Dental, 26 Smile
+  // Partners), from the page address (…?clientId=19) or a field on the page.
+  // The server fills the form by that client's rules. "" when the page
+  // doesn't say: the client picked in Settings is used then.
+  const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners" };
+  // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
+  // by Smile's rules from Settings): each form is known by its own benefit rows.
+  // Star's grid has these rows and none of Smile's below, and the other way
+  // round. Seen once SPECIALITIES is open (Fill opens it before asking).
+  const FORM_ROWS = {
+    "19": ["D0230", "D0240", "D1120", "D0367", "D2331", "D2140", "D5511", "D5650",
+           "D9222", "D9239", "D9612", "D9946"],
+    "26": ["D1510", "D2160", "D2980", "D5899", "D5995", "D6750"],
+  };
+  // Rows on other clients' Fill Forms that neither Star's nor Smile's has
+  // (BPO's check of the live UAT forms, 30-Nov-2026: Jefferson, Plum, Beacon,
+  // KidsCare, Marquee). Those forms share some of Star's rows above (Beacon:
+  // D0367, D9222, D9612; KidsCare: D9222, D9612, …), so without these a form
+  // with no ClientID could be read as Star's and filled by Star's rules.
+  const OTHER_CLIENT_ROWS = [
+    "D0180", "D0364", "D0380", "D1354", "D2194", "D2520", "D2930", "D2933", "D2991", "D3320",
+    "D5940", "D7220", "D7241", "D7250", "D7251", "D7280", "D7282", "D7283", "D7285", "D7286",
+    "D7410", "D7411", "D7450", "D7451", "D7510", "D7921", "D7922", "D7952", "D7956", "D7961",
+    "D7963", "D7970", "D7971", "D8040", "D9311", "D9430", "D9910", "D9932", "D9934", "D9936"];
+  let otherRows = [];         // OTHER_CLIENT_ROWS seen on this form (another client's form)
+  function clientByRows() {
+    otherRows = [];
+    const has = code => !!document.querySelector(`[name$="_${code}_percentage" i]`);
+    const star = FORM_ROWS["19"].filter(has).length, smile = FORM_ROWS["26"].filter(has).length;
+    // Smile's form first: never refused, whatever else its grid holds.
+    if (smile >= 3 && !star) return "26";
+    // Any column: some of these rows have no Percentage cell ("D1354 Coverage").
+    const other = OTHER_CLIENT_ROWS.filter(code => document.querySelector(`[name*="_${code}_" i]`));
+    if (other.length >= 2) { otherRows = other; return ""; }
+    if (star >= 3 && !smile) return "19";
+    return "";
+  }
+  // "rows" when known by the form's rows (shown on the Client line); "other"
+  // when the rows say it is neither Star's nor Smile's form (nothing is filled).
+  let clientSeenBy = "";
+  function sabrinaClientId() {
+    clientSeenBy = "";
+    try {
+      for (const q of [location.search || "", String(location.hash || "").split("?")[1] || ""]) {
+        for (const [k, v] of new URLSearchParams(q)) {
+          if (/^client_?id$/i.test(k) && /^\d+$/.test(String(v).trim())) return String(v).trim();
+        }
+      }
+      const el = [...document.querySelectorAll("input[name], select[name]")]
+        .find(e => /(^|\.)client_?id$/i.test(e.name) && /^\d+$/.test(String(e.value).trim()));
+      if (el) return String(el.value).trim();
+      const id = clientByRows();
+      if (id) clientSeenBy = "rows";
+      else if (otherRows.length) clientSeenBy = "other";
+      return id;
+    } catch (_) {
+      return "";       // never block a fill: the Settings client is used
+    }
+  }
   const pageVal = n => (byName(n)?.value || "").trim();
   const normId = s => String(s || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
   // A DOB as MM/DD/YYYY. A DOB is in the past, so '02/03/90' is 1990 (the same
@@ -63,7 +125,10 @@
     { title: "DEMOGRAPHIC",       probe: () => byName("demographic.memberId") },
     { title: "INSURANCE DETAILS", probe: () => byName("insuranceDetails.network") },
     { title: "BENEFIT INFO",      probe: () => byName("benefitsInfo.yearlyMaxUsed") },
-    { title: "SPECIALITIES",      probe: () => document.querySelector('[name$="_D0120_percentage"],[name$="_frequency"]') },
+    // Any visible grid cell: the first match in the page may be a hidden one.
+    { title: "SPECIALITIES",      also: ["SPECIALTIES"],
+      probe: () => [...document.querySelectorAll('[name$="_D0120_percentage"],[name$="_frequency"]')]
+        .find(el => !el.closest("#iap-sabrina-panel") && visible(el)) || null },
     // Eligibility notes live here; nothing is filled in it, it is opened so
     // the Details list can see whether the notes are written. Not every form
     // has it, so a miss is not reported.
@@ -102,8 +167,8 @@
 
   // What to try clicking for one section, most likely first: the title, the
   // header row around it, and any arrow / toggle icon in that row.
-  function clickTargets(title) {
-    const t = sectionHeader(title);
+  function clickTargets(title, also = []) {
+    const t = [title, ...also].map(sectionHeader).find(Boolean);
     if (!t) return [];
     const out = [t];
     let p = t.parentElement;
@@ -133,25 +198,70 @@
   // one layout, so it is tried first on the next.
   let workedAt = 0;
 
+  // The page's own form fields (not the panel's).
+  const pageFields = () => [...document.querySelectorAll("input, select, textarea")]
+    .filter(el => !el.closest("#iap-sabrina-panel"));
+
+  // The box around a section's title, where a click on the right control
+  // shows at once (an arrow turned, aria-expanded set, a spinner, rows).
+  function sectionBox(header) {
+    let p = header;
+    for (let i = 0; i < 4 && p.parentElement && p.parentElement !== document.body; i++) {
+      p = p.parentElement;
+      if (/card|panel|accordion|section/i.test(p.className || "")) break;
+    }
+    return p;
+  }
+
   async function openSections() {
-    const opened = [], failed = [];
+    const opened = [], failed = [], why = {};
+    const names = list => list.map(el => el.name || el.id).filter(Boolean).slice(0, 3).join(", ");
     for (const s of SECTIONS) {
       if (visible(s.probe())) continue;
-      const targets = clickTargets(s.title);
-      if (!targets.length) { if (!s.optional) failed.push(s.title); continue; }
+      const targets = clickTargets(s.title, s.also);
+      if (!targets.length) {
+        if (!s.optional) { failed.push(s.title); why[s.title] = "its title was not found on the page"; }
+        continue;
+      }
       targets[0].scrollIntoView({ block: "center" });
+      const box = sectionBox(targets[0]);
       const order = targets.map((el, i) => i);
       if (workedAt < targets.length) order.unshift(...order.splice(workedAt, 1));
-      let ok = false;
+      let ok = false, reacted = false, drew = [], gone = [];
       for (const i of order) {
+        const before = pageFields(), seen = new Set(before), html = box.outerHTML;
         realClick(targets[i]);
         ok = await waitFor(() => visible(s.probe()), 1200);
         if (ok) { workedAt = i; break; }
+        const now = pageFields(), present = new Set(now);
+        drew = now.filter(el => !seen.has(el));
+        gone = before.filter(el => !present.has(el));
+        reacted = drew.length > 0 || gone.length > 0 || box.outerHTML !== html;
+        if (!reacted) continue;                  // not the section's control: try the next
+        // This was the control. SPECIALITIES draws ~100 rows and can take
+        // longer than 1.2 s (12/01: "Could not open: SPECIALITIES", every grid
+        // cell then "not on this form"), and clicking the next target closed
+        // it again. Wait for it instead, and click nothing else.
+        if (!gone.length) ok = await waitFor(() => visible(s.probe()), 8000);
+        if (ok) { workedAt = i; break; }
+        drew = pageFields().filter(el => !seen.has(el));
+        // It was open already (its fields named otherwise) and this closed it:
+        // open it again for the user.
+        if (gone.length) realClick(targets[i]);
+        break;
       }
       if (ok) opened.push(s.title);
-      else if (!s.optional) failed.push(s.title);
+      else if (!s.optional) {
+        failed.push(s.title);
+        // For the Details list: which of these it was.
+        why[s.title] =
+          gone.length ? `it was open, but none of its fields has the expected name (first ones: ${names(gone)})`
+          : drew.length ? `it opened, but none of its ${drew.length} fields has the expected name (first ones: ${names(drew)})`
+          : reacted ? "it reacted to the click but showed no fields within 9 seconds"
+          : "clicking its title opened nothing";
+      }
     }
-    return { opened, failed };
+    return { opened, failed, why };
   }
 
   // Reloading or updating the extension cuts this copy of the panel off from
@@ -275,23 +385,177 @@
     log.push({ status: "filled", label, value: el.value });
   }
 
+  // ── a cell by the label on its row ────────────────────────────────────────
+  // Star Dental's form names some rows its own way (11/30, Tyler Wright: the
+  // question rows, Coverage, "Is D8090 … a covered benefit?" were "not on this
+  // form" under the names the server knows). The server then also sends the
+  // row's label as the operator sees it (`form_labels`, as the Details list
+  // shows it, `*` = anything); a grid cell must also be in the item's column.
+  // Only grid cells (<GUID>_<row>_<column>) are looked at.
+  let labelIndex = null;                      // rebuilt whenever the page's rows change
+  const labelKey = s => String(s).toLowerCase().replace(/[^a-z0-9*]/g, "");
+  function byFormLabel(labels, column) {
+    if (!labels || !labels.length) return null;
+    if (!labelIndex) {
+      labelIndex = [...document.querySelectorAll("input[name], select[name], textarea[name]")]
+        .filter(el => !el.closest("#iap-sabrina-panel") && GRID_NAME.test(el.name) && visible(el))
+        .map(el => ({ el, row: rowLabel(el).toLowerCase().replace(/[^a-z0-9]/g, ""),
+                      col: el.name.match(GRID_NAME)[2].toLowerCase() }));
+    }
+    for (const label of labels) {
+      const want = new RegExp("^" + labelKey(label).split("*").join(".*") + "$");
+      const hits = labelIndex.filter(x => x.row && want.test(x.row) &&
+                                          (!column || x.col === column.toLowerCase()));
+      if (hits.length) return (hits.find(x => x.el.tagName === "SELECT") || hits[0]).el;
+    }
+    return null;
+  }
+
+  // Grid cells and questions not on the page at the first pass, to try again
+  // on each SPECIALITIES tab (fillOnTabs):
+  // { byName, byLabel, value, key, label, overwrite, at }.
+  let offPage = [];
+  const findCell = m => m.byName() || m.byLabel();
+
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
     const wanted = x => !existing || x.level === "appointment";
     const log = [];
+    offPage = [];
+    labelIndex = null;
+    const cell = (m) => {
+      const el = findCell(m);
+      if (!el) offPage.push(Object.assign(m, { at: log.length }));
+      fillOne(el, m.value, m.key, m.label, m.overwrite, log);
+    };
     const isSelect = n => byName(n)?.tagName === "SELECT";
     // Dropdowns first: changing one can reset the amounts after it.
     (prefill.fields || []).filter(wanted)
       .sort((a, b) => (isSelect(a.name) ? 0 : 1) - (isSelect(b.name) ? 0 : 1))
       .forEach(f => fillOne(byName(f.name), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
     (prefill.questions || []).filter(wanted)
-      .forEach(q => fillOne(questionEl(q.question), q.value, "q:" + q.question, q.label || q.question, false, log));
+      .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
+                           byLabel: () => byFormLabel(q.form_labels, null),
+                           value: q.value, key: "q:" + q.question, label: q.label || q.question,
+                           overwrite: false }));
     (prefill.grid || []).filter(wanted)
-      .forEach(g => fillOne(gridEl(g.code, g.column), g.value, `g:${g.code}:${g.column}`,
-                            `${g.code} ${g.column}`, existing && g.level === "appointment", log));
+      .forEach(g => cell({ byName: () => gridEl(g.code, g.column, g.aliases || []),
+                           byLabel: () => byFormLabel(g.form_labels, g.column),
+                           value: g.value, key: `g:${g.code}:${g.column}`, label: `${g.code} ${g.column}`,
+                           overwrite: existing && g.level === "appointment" }));
     // Boxes always ticked on a filled form (business team, 11/2026).
     ALWAYS_TICK.forEach(([name, label]) => tick(byName(name), label, log));
     return log;
+  }
+
+  // ── SPECIALITIES tabs (Star Dental's form) ────────────────────────────────
+  // Star's SPECIALITIES is split into tabs (General Breakdown, Endodontics,
+  // Periodontics, Oral Surgery, Orthodontics) and only the open tab's rows are
+  // on the page (UAT, 11/30: the four other tabs stayed blank). Each tab is
+  // opened in turn and the cells that were not on the page are filled there;
+  // then the tab that was open is shown again.
+  const SPECIALITY_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS"];
+  const tabText = el => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+
+  // The innermost element of a tab box that carries its whole title (a click
+  // there reaches the tab's own handler as it bubbles up).
+  function tabTarget(box) {
+    const title = tabText(box);
+    if (!title || title.length > 40) return null;
+    let el = box;
+    for (let next = el; next; ) {
+      el = next;
+      next = [...el.children].find(c => tabText(c) === title);
+    }
+    return el;
+  }
+
+  function specialityTabs() {
+    const named = [...document.querySelectorAll('[role="tab"]')]
+      .filter(t => !t.closest("#iap-sabrina-panel") && SPECIALITY_TABS.includes(tabText(t).toUpperCase()));
+    if (named.length) {
+      // The whole tab bar, so a tab this list doesn't name ("PERIODONTICS &
+      // …") is opened too: the tablist, else the box holding all named tabs.
+      let bar = named[0].closest('[role="tablist"]');
+      if (!bar) {
+        bar = named[0].parentElement;
+        while (bar && bar !== document.body && !named.every(t => bar.contains(t))) bar = bar.parentElement;
+      }
+      const all = bar && bar !== document.body ? [...bar.querySelectorAll('[role="tab"]')] : [];
+      return all.length >= named.length ? all : named;
+    }
+    // No role="tab" (11/30, Cigna: Periodontics and Oral Surgery were never
+    // opened): the box holding two of the known titles is the tab bar, and
+    // each of its children is a tab, whatever it is called.
+    const found = SPECIALITY_TABS.map(sectionHeader).filter(Boolean);
+    if (found.length >= 2) {
+      let bar = found[0].parentElement;
+      while (bar && bar !== document.body && !bar.contains(found[1])) bar = bar.parentElement;
+      if (bar && bar !== document.body) {
+        const tabs = [...bar.children].map(box => found.find(f => box.contains(f)) || tabTarget(box))
+                                      .filter(Boolean);
+        if (tabs.length >= found.length && tabs.length <= 12) return tabs;
+      }
+    }
+    return found;
+  }
+  // Open: aria-selected / an "active" or "selected" class on the tab or the
+  // two boxes around it.
+  const tabIsOpen = t => {
+    for (let el = t, i = 0; el && i < 3; el = el.parentElement, i++) {
+      if (el.getAttribute("aria-selected") === "true" ||
+          /\b(active|selected)\b/i.test(el.getAttribute("class") || "")) return true;
+    }
+    return false;
+  };
+  // Which grid cells are on the page: changes when another tab opens.
+  const gridOnPage = () => [...document.querySelectorAll("input[name], select[name]")]
+    .filter(el => GRID_NAME.test(el.name) && !el.closest("#iap-sabrina-panel") && visible(el));
+
+  async function fillOnTabs(log) {
+    const opened = [], seen = [];
+    const tabs = offPage.length ? specialityTabs() : [];
+    if (!tabs.length) return { opened, seen };
+    // The open tab's cells were tried in the first pass: General Breakdown
+    // when no tab says which is open.
+    const start = tabs.find(tabIsOpen) || tabs.find(t => tabText(t).toUpperCase() === "GENERAL BREAKDOWN");
+    const homeCell = [...document.querySelectorAll('[name$="_percentage"]')]
+      .find(el => !el.closest("#iap-sabrina-panel") && visible(el));
+    let clicked = false;
+    for (const tab of tabs) {
+      if (!offPage.length) break;
+      if (tab === start) continue;
+      const before = gridOnPage().map(el => el.name).join("|");
+      tab.scrollIntoView({ block: "center" });
+      realClick(tab);
+      clicked = true;
+      // The tab's rows appear a moment after the click: wait until the page's
+      // cells change (or one we want shows up), then a little more.
+      await waitFor(() => offPage.some(m => m.byName()) ||
+                          gridOnPage().map(el => el.name).join("|") !== before, 3000);
+      await sleep(300);
+      labelIndex = null;
+      const still = [];
+      for (const m of offPage) {
+        const el = findCell(m);
+        if (!el) { still.push(m); continue; }
+        const one = [];
+        fillOne(el, m.value, m.key, m.label, m.overwrite, one);
+        log[m.at] = one[0];
+      }
+      const filled = offPage.length - still.length;
+      seen.push(`${tabText(tab)} (${gridOnPage().length} cells, ${filled} filled)`);
+      if (filled) opened.push(tabText(tab));
+      offPage = still;
+    }
+    // Show the first tab again, unless its rows never left the page.
+    const home = start || tabs[0];
+    if (clicked && home && !visible(homeCell)) {
+      home.scrollIntoView({ block: "center" });
+      realClick(home);
+      await sleep(300);
+    }
+    return { opened, seen };
   }
 
   const ALWAYS_TICK = [
@@ -401,8 +665,8 @@
         details summary { cursor: pointer; color: #1f4e79; }
         ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
         li { margin: 2px 0; }
-        input[type=text] { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid #d0d5dd;
-                           border-radius: 6px; font: inherit; }
+        input[type=text], select { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid #d0d5dd;
+                                   border-radius: 6px; font: inherit; background: #fff; }
         label.chk { display: flex; gap: 6px; align-items: center; }
         .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
         .acts .go { display: grid; gap: 1px; background: #fff; color: #1f4e79; border: 1px solid #1f4e79; }
@@ -415,6 +679,7 @@
       <div class="box">
         <div class="head" id="head"><b>Insurance Auditor · Fill from portal</b><span id="caret">▾</span></div>
         <div class="body">
+          <div class="row"><span class="muted">Client</span><span id="client">—</span></div>
           <div class="row"><span class="muted">Patient</span><span id="patient">—</span></div>
           <div class="row"><span class="muted">Portal scrape</span><span id="scrape">—</span></div>
           <div class="row"><span class="muted">IN OR OON</span><span id="network">—</span></div>
@@ -428,6 +693,11 @@
             <div style="display:grid;gap:6px;margin-top:6px">
               <span class="muted">Server</span>
               <input type="text" id="server" spellcheck="false">
+              <span class="muted">Client, when the Fill Form doesn't state its ClientID</span>
+              <select id="clientPick">
+                <option value="smile_partners">Smile Partners</option>
+                <option value="star_dental">Star Dental</option>
+              </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
           </details>
@@ -446,7 +716,9 @@
     $("saveSettings").onclick = async () => {
       const r = await send({ type: "IAP_SET_SETTINGS", settings: {
         serverUrl: $("server").value.trim(),
+        client: $("clientPick").value,
       } });
+      if (r.ok) { settingsClient = r.settings.client; showClient(); }
       say(r.ok ? "Settings saved." : r.error, r.ok ? "ok" : "err");
     };
     setMode(detectMode());
@@ -483,8 +755,28 @@
       return say("The extension's background is not answering: " + r.error, "err");
     }
     ui.$("server").value = r.settings.serverUrl || "";
+    settingsClient = r.settings.client || "";
+    if (settingsClient) ui.$("clientPick").value = settingsClient;
+    showClient();
     showLastScrape(r.lastScrape || null);
   }
+
+  // The client whose rules fill this form: the page's ClientID, else Settings.
+  let settingsClient = "";
+  function showClient() {
+    if (!ui) return;
+    const id = sabrinaClientId();
+    const picked = ui.$("clientPick");
+    const pickedName = picked.options[picked.selectedIndex]?.text || settingsClient || "—";
+    ui.$("client").textContent = id
+      ? `${CLIENT_NAMES[id] || "ClientID " + id} (ClientID ${id}${clientSeenBy === "rows" ? ", known by the form's rows" : ""})`
+      : clientSeenBy === "other" ? `Another client's form (rows ${otherRows.slice(0, 3).join(", ")})`
+      : `${pickedName} (from Settings)`;
+  }
+  const OTHER_CLIENT_FORM = () =>
+    `This Fill Form is not Star Dental's or Smile Partners' (it has ${otherRows.slice(0, 3).join(", ")}, ` +
+    "which neither of their forms has). Fill from portal is set up for those two clients only, " +
+    "so nothing was filled.";
 
   // ── is the last scrape this patient? ──────────────────────────────────────
   // The panel fills only from the scrape this browser made last, and only when
@@ -560,25 +852,31 @@
   };
 
   // Never listed as blank (BPO, 11/2026): not the verifier's job on this form.
-  const NOT_CHECKED = new Set(["demographic.providerNpi", "benefitsInfo.expirationDate"]);
+  // Not required on the Fill Form, so never listed as "Still blank"
+  // (Provider Specialty: BPO feedback, 11/25).
+  const NOT_CHECKED = new Set(["demographic.providerNpi", "benefitsInfo.expirationDate",
+                               "demographic.speciality"]);
   // Labels that don't say where the field is.
   const LABEL_FOR = { "noteInfo.eligibilityResult": "Eligibility (NOTE INFO section, bottom of the form)" };
 
+  const GRID_NAME = /^[0-9a-f-]{20,}_(.+)_([A-Za-z]+)$/i;   // <GUID>_<CODE>_<column>
+  // A grid cell's row label: the first line of its row ("D5995 …", "Does
+  // Missing Tooth Clause Apply?"), "" when none is found.
+  function rowLabel(el) {
+    let row = el.parentElement;
+    for (let i = 0; i < 6 && row; i++, row = row.parentElement) {
+      const first = (row.innerText || "").split("\n").map(t => t.trim()).find(Boolean) || "";
+      if (first && !/^--select--$/i.test(first) && row.querySelectorAll("input,select").length <= 8) return first;
+    }
+    return "";
+  }
+
   function labelOf(el) {
     if (LABEL_FOR[el.name]) return LABEL_FOR[el.name];
-    const grid = el.name.match(/^[0-9a-f-]{20,}_(.+)_([A-Za-z]+)$/i);   // <GUID>_<CODE>_<column>
+    const grid = el.name.match(GRID_NAME);
     if (grid) {
-      // The row's own label (first line of the row: "D5995 …", "Does Missing Tooth Clause Apply?").
-      let row = el.parentElement, rowText = "";
-      for (let i = 0; i < 6 && row; i++, row = row.parentElement) {
-        const first = (row.innerText || "").split("\n").map(t => t.trim()).find(Boolean) || "";
-        if (first && !/^--select--$/i.test(first) && row.querySelectorAll("input,select").length <= 8) {
-          rowText = first;
-          break;
-        }
-      }
       const col = COLUMN_NAMES[grid[2]] ?? words(grid[2]);
-      return [rowText || words(grid[1]), col].filter(Boolean).join(" · ");
+      return [rowLabel(el) || words(grid[1]), col].filter(Boolean).join(" · ");
     }
     const byFor = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
     if (byFor) return byFor.textContent.replace("*", "").trim();
@@ -757,9 +1055,16 @@
     // here in Edge) for the same MEMBER# and DOB in the last 60 minutes, and
     // answers 404/409 with the reason when there is none.
 
+    // Another client's form, known by its rows (no ClientID on the page): the
+    // Settings client's rules must not fill it.
+    const clientId = sabrinaClientId();
+    showClient();
+    if (!clientId && clientSeenBy === "other") return say(OTHER_CLIENT_FORM(), "warn");
+
     setButtons(false);
     say("Fetching portal data…");
-    const r = await send({ type: "IAP_GET_PREFILL", member_id: memberId, dob, network });
+    const r = await send({ type: "IAP_GET_PREFILL", member_id: memberId, dob, network,
+                           client_id: clientId });
     setButtons(true);
     if (!r.ok && !network && /Choose In or Out/i.test(r.error || "")) {
       // This scrape holds both networks (Aetna, …): the user picks.
@@ -810,6 +1115,24 @@
       network = prefill.network;
     }
     const log = applyPrefill(prefill, mode);
+    // Star Dental's SPECIALITIES tabs: only the open one is on the page.
+    let tabsNote = "";
+    if (String(prefill.sabrina_client_id) === "19" && offPage.length) {
+      say("Filling the SPECIALITIES tabs…");
+      setButtons(false);
+      const { opened, seen } = await fillOnTabs(log);
+      setButtons(true);
+      if (opened.length) tabsNote = ` Also filled on the ${opened.join(", ")} tab${opened.length > 1 ? "s" : ""}.`;
+      // Cells still not found: which tabs were opened and what was on them,
+      // so a missed tab or a row named otherwise shows in the Details list.
+      if (offPage.length) {
+        log.push({ status: "tabs opened", label: "SPECIALITIES",
+                   value: seen.length ? seen.join("; ") : "no tabs found on this form" });
+      }
+    }
+    // A section that would not open, and why, at the top of the Details list.
+    sections.failed.forEach(title => log.unshift({ status: "could not open", label: title,
+                                                    value: sections.why[title] || "unknown" }));
     // Plan-level rows: new plans only (an existing plan already has its own).
     if (mode !== "existing") await fillWaitingPeriods(prefill.waiting_periods, log);
     // ELIGIBILITY "New Plan" is set last (below): Sabrina clears it while the
@@ -819,12 +1142,14 @@
     appliedNetwork = network;
     const n = s => log.filter(x => x.status === s).length;
     const notOnForm = n("not on this form");
-    let text = `Filled ${n("filled")} from the ${prefill.carrier} portal (${network}-network, ${mode} plan).`;
+    const whose = prefill.client_label ? `, ${prefill.client_label} form` : "";
+    let text = `Filled ${n("filled")} from the ${prefill.carrier} portal (${network}-network, ${mode} plan${whose}).`;
     const extra = [];
     if (n("kept existing")) extra.push(`${n("kept existing")} kept as entered`);
     if (n("no matching option")) extra.push(`${n("no matching option")} with no matching option`);
     if (notOnForm) extra.push(`${notOnForm} not on this form`);
     if (extra.length) text += " " + extra.join(", ") + ".";
+    text += tabsNote;
     text += netNote;
     if (!memberSame) text += ` Note: member ID differs (portal ${c.member_id}), DOB matches.`;
     if (sections.failed.length) {

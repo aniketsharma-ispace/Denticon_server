@@ -62,6 +62,14 @@
     // "1 TIME IN 10 CALENDAR YEARS" at 50%, D2980 "1 TIME IN 12 MONTHS" at
     // 50%, D5899 and D5995 as uncovered).
     const BATCH_8 = ["D2160", "D2980", "D5212", "D5899", "D5995"];
+    // Star Dental's sheet codes no batch above requests (11/30: 28 Star rows could
+    // never fill from MetLife). Searched in chunks of their own after the others,
+    // so the codes above keep exactly the chunks they had.
+    const STAR_DENTAL_CODES = [
+        "D0367", "D1516", "D2391", "D2610", "D2642", "D2750", "D5511", "D5650", "D5810", "D5821",
+        "D5912", "D6104", "D6190", "D6057", "D6058", "D6240", "D9612", "D9630", "D9946", "D9947",
+        "D3221", "D3346", "D3348", "D4921", "D7230", "D7310", "D8220", "D8680"
+    ];
 
     async function scrapeSubscriberFromDropdown() {
         try {
@@ -538,6 +546,31 @@
             .map(sel => clean(document.querySelector(sel)?.textContent)).join("|");
     }
 
+    // Whether the Annual / Individual / Family cards show an amount yet.
+    function financialsShown() {
+        return ["Annual", "Individual", "Family"].some(label =>
+            Object.values(parseCardAmounts(findCardByLabel(label))).some(v => v !== "N/A"));
+    }
+
+    // The cards load after the tab opens and load again after the network
+    // filter changes; the provisions below them do not. Read too early, every
+    // maximum and deductible comes back "N/A" while the provisions are there
+    // (30-Nov-2026: three out-of-network patients read N/A on the first crawl
+    // and in full on the second). Waits for an amount, then a moment more for
+    // the rest of the cards. A plan that shows none is read after `timeout`.
+    async function waitForFinancials(timeout = 10000) {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+            if (financialsShown()) {
+                await sleep(600);
+                return true;
+            }
+            await sleep(300);
+        }
+        console.warn("[Audit] Maximums & deductibles still show no amounts; reading them as they are.");
+        return false;
+    }
+
     // Switch the filter to `wanted`; true once it shows that network.
     async function selectFinancialsNetwork(wanted) {
         if (financialsNetwork() === wanted) return true;
@@ -611,6 +644,7 @@
             console.warn(`[Audit] Could not switch maximums & deductibles to ${benefitStatus}; ` +
                          `they are shown for ${financialsNetwork()}.`);
         }
+        await waitForFinancials();
 
         const data = buildPlanOverviewPayload();
         if (providerKnown) {
@@ -827,16 +861,20 @@
             ? extraCodes.split(",").map(c => c.trim().toUpperCase()).filter(Boolean)
             : [];
 
-        const allCodes = [...new Set([
+        const baseCodes = [...new Set([
             ...BATCH_1, ...BATCH_2, ...BATCH_3,
             ...BATCH_4, ...BATCH_5, ...BATCH_6,
             ...BATCH_7, ...BATCH_8, ...extraList
         ])];
+        const starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
+        const allCodes = [...baseCodes, ...starCodes];
 
         const CHUNK_SIZE = 10;
         const chunks = [];
-        for (let i = 0; i < allCodes.length; i += CHUNK_SIZE) {
-            chunks.push(allCodes.slice(i, i + CHUNK_SIZE));
+        for (const part of [baseCodes, starCodes]) {
+            for (let i = 0; i < part.length; i += CHUNK_SIZE) {
+                chunks.push(part.slice(i, i + CHUNK_SIZE));
+            }
         }
 
         const seen = new Set();

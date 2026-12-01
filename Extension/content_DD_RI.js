@@ -225,6 +225,10 @@ const PROCEDURE_CODES = [
   "D2332",
   "D9245",
   "D9246",
+  // Star Dental's sheet codes the list did not have (11/30: Star now audits and fills
+  // from DD RI; Michael Durand's D6240 had no lookup). Appended, so nothing else moves.
+  "D6240",
+  "D7953",
 ];
 
 // Exact portal benefit labels whose scope clearly covers these CDT codes.
@@ -823,7 +827,7 @@ function collectFinancials() {
   // 3x-individual figure for a stated one -- the guess that was removed from
   // the matcher on 2026-07-15 because it rejected correct plans. The Smile
   // Partners DD RI audit applies its 3x rule itself, in
-  // smile_partners/sabrina/carriers/delta_dental_ri/portal.py.
+  // sabrina/smile_partners/carriers/delta_dental_ri/portal.py.
   return financials;
 }
 
@@ -1990,9 +1994,9 @@ async function startCrawl() {
       ),
     );
 
-    broadcastState("DOWNLOADING", "Downloading DD RI Audit...");
-    await downloadJSON(finalJson);
-    broadcastState("COMPLETE", "Download Complete", "DD RI audit JSON saved.");
+    broadcastState("DOWNLOADING", "Sending DD RI audit to the server...");
+    chrome.runtime.sendMessage({ type: "SCRAPE_DONE", carrier: "delta_ri", data: finalJson });
+    broadcastState("COMPLETE", "Crawl Complete", "Sent to the server. The popup's Download JSON button saves it.");
 
     logState("CLEANUP");
     await clearPreviousSession(false); // Keep cached_patient_notes for subsequent manual download

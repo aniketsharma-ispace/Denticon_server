@@ -1,5 +1,5 @@
 """
-Sabrina Fill Form prefill (smile_partners/sabrina/prefill.py) and the scrape
+Sabrina Fill Form prefill (sabrina/smile_partners/prefill.py) and the scrape
 store behind /api/scrapes and /api/prefill.
 
 Run:  python tests/test_sabrina_prefill.py
@@ -12,7 +12,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["SCRAPE_DB"] = os.path.join(tempfile.mkdtemp(), "scrapes.db")
 
-from smile_partners.sabrina.prefill import build_prefill, member_key   # noqa: E402
+from sabrina.smile_partners.prefill import build_prefill, member_key   # noqa: E402
 from shared import scrape_store                                         # noqa: E402
 
 _failed = 0
@@ -93,7 +93,7 @@ check("carrier", r_in["carrier"], "aetna")
 check("network echoed", (r_in["network"], r_out["network"]), ("In", "Out"))
 check("yearly max: plain number, no commas or .00", field(r_in, "insuranceDetails.yearlyMaxAmount"), "1500")
 check("yearly max used = max − remaining", field(r_in, "benefitsInfo.yearlyMaxUsed"), "300")
-from smile_partners.sabrina.prefill import _money                      # noqa: E402
+from sabrina.smile_partners.prefill import _money                      # noqa: E402
 check("money formats", [_money("$1,250.00"), _money("154.37"), _money("0.00"), _money("$37.5")],
       ["1250", "154.37", "0", "37.50"])
 check("plan start month", field(r_in, "insuranceDetails.planMonth"), "January")
@@ -112,14 +112,40 @@ check("history is appointment-level",
 check("missing tooth clause question",
       next((q["value"] for q in r_in["questions"]
             if q["question"] == "DoesMissingToothClauseApply?"), None), "Yes")
-check("COB is left to the user",
-      field(r_in, "insuranceDetails.coordinationOfBenefits"), None)
+check("COB from the plan remarks: Standard COB → Standard (rule 11/26)",
+      field(r_in, "insuranceDetails.coordinationOfBenefits"), "Standard")
 check("relation: Employee → Self", field(r_in, "demographic.relationToInsured"), "Self")
 check("plan type PPO", field(r_in, "insuranceDetails.planType"), "PPO")
 check("calendar year", field(r_in, "insuranceDetails.calendarorfiscal"), "Calendar")
 check("ortho maximum Lifetime", field(r_in, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
 spouse = dict(EXPORT, payer=dict(EXPORT["payer"], coverage="Spouse"))
 check("relation: Spouse", field(build_prefill(spouse, "In"), "demographic.relationToInsured"), "Spouse")
+
+print("── AETNA: BPO DATA CHECK 11/27 (Relation, COB) ──")
+# A spouse on an "Employee and Spouse" plan was filled as Self: the Coverage
+# tier says who is covered, not who the patient is. COB was never filled.
+_rel = lambda export: field(build_prefill(export, "In"), "demographic.relationToInsured")
+tier = dict(EXPORT, payer=dict(EXPORT["payer"], coverage="Employee and Spouse"))
+check("a tier covering several people does not decide (was Self)", _rel(tier), None)
+check("…nor does Family", _rel(dict(tier, payer=dict(tier["payer"], coverage="Family"))), None)
+check("the member picked on the eligibility page decides: Spouse",
+      _rel(dict(tier, selected_member={"name": "TEST PATIENT", "relationship": "Spouse"})), "Spouse")
+check("…the patient's row in the member list",
+      _rel(dict(tier, eligibility_members=[{"name": "SOMEONE ELSE", "relationship": "Self"},
+                                          {"name": "Test Patient", "relationship": "Child"}])), "Dependent")
+check("…the patient is the subscriber (same name and DOB) → Self",
+      _rel(dict(tier, subscriber={"name": "TEST PATIENT", "date_of_birth": "02/03/1990"})), "Self")
+check("…another subscriber, no relationship stated → left blank",
+      _rel(dict(tier, subscriber={"name": "OTHER PERSON", "date_of_birth": "09/13/1970"})), None)
+check("a one-person tier: Individual → Self",
+      _rel(dict(tier, payer=dict(tier["payer"], coverage="Individual"))), "Self")
+nondup = dict(EXPORT, plan_level_remarks=["MISSING TOOTH CLAUSE DOES NOT APPLY",
+                                          "Self Funded,CHLD TO 26 OR 26 IF FT STUDENT,Non-duplicating COB"])
+check("COB: Non-duplicating COB → Non-Duplicate",
+      field(build_prefill(nondup, "In"), "insuranceDetails.coordinationOfBenefits"), "Non-Duplicate")
+check("COB: no COB remark → left blank",
+      field(build_prefill(dict(EXPORT, plan_level_remarks=[]), "In"),
+            "insuranceDetails.coordinationOfBenefits"), None)
 no_ortho = dict(EXPORT, in_network=dict(EXPORT["in_network"],
                                          maximums=EXPORT["in_network"]["maximums"][:1]))
 check("no ortho maximum row → left for the user",
@@ -195,7 +221,7 @@ check("Cigna: IN OR OON not left for the user", "IN OR OON" in r_cg["left_for_us
 check("Cigna frequency in Sabrina's words",
       [cell(r_cg, c, "frequency") for c in ("D0120", "D1208", "D1351")], ["2X1Year", "1X1Year", "1X3Year"])
 check("Cigna 'Exclude after age 18' → 18", cell(r_cg, "D1208", "ageLimit"), "18")
-from smile_partners.sabrina.prefill import _frequency                  # noqa: E402
+from sabrina.smile_partners.prefill import _frequency                  # noqa: E402
 check("frequency wordings",
       [_frequency(t) for t in ("Once Per 6 Consecutive Months", "Four Times Per Calendar Year",
                                "No benefits for this service", "Not Applicable", "2X1Year")],
@@ -207,7 +233,7 @@ print("── DELTA DENTAL / TOOLKIT: NETWORK FROM THE SCRAPE ──")
 # that network only: PPO and Premier are In, Out of Network is Out. A pick on
 # the form against it is refused, as for Cigna, instead of filling the scraped
 # network's figures under the other one.
-from smile_partners.sabrina.prefill import scrape_network                # noqa: E402
+from sabrina.smile_partners.prefill import scrape_network                # noqa: E402
 
 
 def _refused(export, network):
@@ -260,6 +286,598 @@ check("Toolkit: In picked on a Nonparticipating scrape is refused",
 check("Toolkit before the pop-up (no network_choice) still takes the pick",
       scrape_network(_tk(None, "PPO Dentist")), None)
 
+print("── PREFILL: TOOLKIT FORM-ONLY CELLS (11/25) ──")
+from sabrina.smile_partners import prefill as _pf                        # noqa: E402
+from sabrina.smile_partners.carriers.delta_toolkit import prefill as _tkpf  # noqa: E402
+check("Not Covered % → 0 (grid option and Insurance Details number)",
+      (_pf._pct_option("Not Covered"), _pf._pct_number("Not Covered"), _pf._pct_option("80%")),
+      ("0", "0", "80%"))
+check("the Toolkit's major_payment_timing fills the Prep or Seat question",
+      _pf.GRID_QUESTIONS.get("major_payment_timing"), "AreMajorServicesPaidonPreporSeatdate?")
+check("Toolkit form-only rows: D0120/D2160/D2740 %, D4381, D4260 freq, D1510 age, ortho age",
+      sorted(f["key"] for f in _tkpf.FORM_ONLY_SPEC),
+      sorted(["pct_prev", "pct_basic", "pct_major", "d4381", "d4381__freq", "d4260__freq",
+              "d1510__age", "ortho_coverage__age"]))
+_tk_raw = {
+    "more_information": {"client_benefit_information": {"display_fields": {
+        "product": "Delta Dental PPO (Point-of-Service)"}}},
+    "maximums_and_deductibles": {"accumulationPeriodType": "Calendar Year", "rows": [
+        {"type": "Maximum", "category": "General", "isLifetime": False},
+        {"type": "Maximum", "category": "Orthodontic", "isLifetime": True}]},
+    "ortho_information": {"orthoPaymentSchedule": {"paymentFrequencyType": {"code": "M", "value": "Monthly"}}},
+}
+_extras = _tkpf.form_only({}, {"_raw": _tk_raw, "ortho_coverage": "60%"})
+check("Toolkit Plan Type / Calendar / Ortho Max Covered",
+      {f["name"]: f["value"] for f in _extras if "name" in f},
+      {"insuranceDetails.planType": "PPO", "insuranceDetails.calendarorfiscal": "Calendar",
+       "benefitsInfo.orthoMaximumCovered": "Lifetime"})
+check("Toolkit Ortho Payment Timing is a grid question",
+      [(q["question"], q["value"]) for q in _extras if "question" in q],
+      [("OrthoPaymentTiming", "Monthly"),
+       ("WhenIsFirstPerioMaintenanceAllowedAfterSRP?", "Not available in website")])
+_tk_raw["maximums_and_deductibles"]["accumulationPeriodType"] = "Contract Year"
+_tk_raw["maximums_and_deductibles"]["rows"][1]["isLifetime"] = False
+_extras = _tkpf.form_only({}, {"_raw": _tk_raw, "ortho_coverage": "Not Covered"})
+check("Contract Year → Fiscal, yearly ortho max → Yearly, no timing when ortho is not covered",
+      ({f.get("name"): f["value"] for f in _extras}.get("insuranceDetails.calendarorfiscal"),
+       {f.get("name"): f["value"] for f in _extras}.get("benefitsInfo.orthoMaximumCovered"),
+       [q for q in _extras if q.get("question") == "OrthoPaymentTiming"]),
+      ("Fiscal", "Yearly", []))
+
+# AI Automation QA 1 (12/01): an unstated Toolkit frequency fills the form's
+# "Frequency not available" option; an explicit no-limit stays "No Frequency".
+check("Toolkit unstated frequency → Frequency not available",
+      (_tkpf.form_frequency("Frequency not available"), _tkpf.form_frequency("No Frequency")),
+      ("Frequency not available", None))
+from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # noqa: E402
+check("Star Toolkit unstated frequency → Frequency not available",
+      (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
+      ("Frequency not available", None))
+# 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
+check("Star Toolkit D8090 covered follows its %",
+      [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
+        if i.get("code") == "D8090"] for v in ("50%", "0%", "Not Covered", "")],
+      [[("D8090", "covered", "Yes")], [("D8090", "covered", "No")], [("D8090", "covered", "No")], []])
+
+print("── BPO FEEDBACK 11/25 ──")
+import copy as _c25                                                       # noqa: E402
+fb = _c25.deepcopy(EXPORT)
+fb["in_network"]["service_level_benefits"] += [
+    _row("D1351", message="Not Covered", age="Maximum Age: 99"),
+    _row("D1510", message="Not Covered"),
+    _row("D4355", "100% / 0%", "1 Unit, per 999 Months PER FULL MOUTH."),
+    _row("D1208", "0% / 100%", "1 Unit, for 1 Calendar Year PER FULL MOUTH.", age="Maximum Age: 14"),
+]
+r_fb = build_prefill(fb, "In")
+check("not covered → Age 0, replacing the printed age", cell(r_fb, "D1351", "ageLimit"), "0")
+check("not covered with no age printed → Age 0", cell(r_fb, "D1510", "ageLimit"), "0")
+check("D1206 (Not Covered in the sample) → Age 0", cell(r_fb, "D1206", "ageLimit"), "0")
+check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
+check("D4341's age column is Quads, not touched", cell(r_fb, "D4341", "quads"), "4")
+check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime")
+from sabrina.smile_partners.prefill import _frequency as _f25              # noqa: E402
+check("other spans untouched", [_f25("1X36Months"), _f25("1X5Year"), _f25("1X84Year")],
+      ["1X36Months", "1X5Year", "1XLifetime"])
+for rel, want in (("Child", "Dependent"), ("Spouse", "Spouse"), ("Self", "Self"), ("", None)):
+    cg_rel = _c25.deepcopy(cg_total)
+    cg_rel.setdefault("patient", {})["relationship"] = rel
+    check(f"Cigna relation {rel or '(none)'!r} → {want}",
+          field(build_prefill(cg_rel, ""), "demographic.relationToInsured"), want)
+
+print("── METLIFE: BPO QA 11/25 ──")
+# A made-up MetLife export — no real patient. The QA sheet found codes left
+# blank (FISCAL YEAR limits), months filled as years, no-deductible plans left
+# blank, a $0 ortho maximum the portal never stated, and Relation / Plan Type /
+# Calendar-Fiscal / Ortho Payment Timing not filled.
+
+
+def _ml_proc(code, freq, lvl="80%", age="0-99"):
+    return {"procedure_code": code, "description": code, "frequency_limit": freq,
+            "benefit_level": lvl, "age_limit": age, "deductible": "NO",
+            "late_date_of_service": "—", "network_fee": "N/A", "patient_responsibility": "20%"}
+
+
+_NO_CARD = {"total": "N/A", "used": "N/A", "remaining": "N/A"}
+ML = {
+    "subscriber_info": {"name": "Test Subscriber", "dob": "01/01/1970", "relation": "Subscriber"},
+    "metlife_data": {
+        "source": "MetLife Portal - Plan Overview",
+        "patient": {"name": "Test Spouse", "dob": "02/03/1972", "gender": "Female",
+                    "relationship": "Spouse"},
+        "plan_details": {"network": "PDP PLUS", "group_number": "123456", "employer_group": "TEST CO",
+                         "start_date": "07/01/2026", "end_date": "N/A",
+                         "subscriber_id": "XXXXXXX0000"},
+        "provider_info": {"provider_network_status": "In-Network"},
+        "financials_network": "In-Network",
+        "financials": {
+            "annual_max": {"description": "for Diagnostic, Preventive, Restorative",
+                           "total": "$ 1500.00 total", "used": "$ 0.00 used to date",
+                           "remaining": "$ 1500.00 remaining"},
+            "deductible_ind": dict(_NO_CARD), "deductible_fam": dict(_NO_CARD),
+            # The scraper's stand-in for "no Lifetime card found".
+            "ortho_lifetime": {"category": "N/A", "total": "0.0", "used": "0.0", "remaining": "0.0"},
+        },
+        "deductible_notes": [],
+        "covered_services": [
+            {"category": "DIAGNOSTIC", "services": "Oral Exams",
+             "in_network": "100% Deductible Applies : No", "out_of_network": "100% Deductible Applies : No"},
+            {"category": "RESTORATIVE", "services": "Amalgams/ Fillings",
+             "in_network": "80% Deductible Applies : No", "out_of_network": "80% Deductible Applies : No"},
+        ],
+        "provisions": [
+            {"rule": "Benefit Period", "value": "FISCAL YEAR Start Date: 07/01/2026 End Date: 06/30/2027"},
+            {"rule": "Orthodontic Coverage",
+             "value": "Orthodontics is covered under this plan Percentage considered at initial ortho placement: 20%"},
+            {"rule": "Ortho payment method", "value": "End of quarter"},
+        ],
+    },
+    "benefit_coverage": {
+        "source": "MetLife Portal - Benefit & Coverage Details",
+        "provider_network_status": "In-Network", "procedure_categories": [], "codes_not_returned": [],
+        "procedures": [
+            _ml_proc("D0120", "2 TIMES IN 1 FISCAL YEAR", "100%"),
+            _ml_proc("D0210", "1 TIME IN 60 MONTHS", "100%"),
+            _ml_proc("D1351", "1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM TEETH", "100%", "0-14"),
+            _ml_proc("D1510", "ONCE PER LIFETIME", "80%", "0-14"),
+            _ml_proc("D2160", "No Limitations"),
+            _ml_proc("D2740", "1 TIME IN 5 FISCAL YEARS", "50%"),
+            _ml_proc("D4910", "4 TIMES IN 1 CALENDAR YEAR"),
+            _ml_proc("D9944", "*NOT COVERED", "N/A", ""),
+        ],
+    },
+}
+r_ml = build_prefill(ML, "In")
+check("MetLife export read by the MetLife folder", r_ml["carrier"], "metlife")
+check("FISCAL YEAR limits fill (were left blank)",
+      [cell(r_ml, "D0120", "frequency"), cell(r_ml, "D2740", "frequency")], ["2X1Year", "1X5Years"])
+check("months stay months, as the website states them",
+      [cell(r_ml, "D0210", "frequency"), cell(r_ml, "D1351", "frequency")], ["1X60Months", "1X60Months"])
+check("years, lifetime, no limit and not covered as before",
+      [cell(r_ml, c, "frequency") for c in ("D4910", "D1510", "D2160", "D9944")],
+      ["4X1Year", "1XLifetime", "No Frequency", "NC"])
+check("no-deductible plan → both deductibles 0",
+      [field(r_ml, "insuranceDetails.individualDeductible"), field(r_ml, "insuranceDetails.familyDeductible")],
+      ["0", "0"])
+check("ortho covered but no Lifetime card read → ortho max / used left blank, not 0",
+      [field(r_ml, "benefitsInfo.orthoMaximumAmount"), field(r_ml, "benefitsInfo.orthoUsedAmount"),
+       field(r_ml, "benefitsInfo.orthoMaximumCovered")], [None, None, None])
+check("Relation, Plan Type, Calendar/Fiscal from the export",
+      [field(r_ml, "demographic.relationToInsured"), field(r_ml, "insuranceDetails.planType"),
+       field(r_ml, "insuranceDetails.calendarorfiscal")], ["Spouse", "PPO", "Fiscal"])
+check("Ortho Payment Timing: End of quarter → Quarterly",
+      next((q["value"] for q in r_ml["questions"] if q["question"] == "OrthoPaymentTiming"), None), "Quarterly")
+
+ml2 = _c25.deepcopy(ML)
+ml2["metlife_data"]["financials"]["ortho_lifetime"] = {
+    "category": "Orthodontics", "total": "$ 1000.00 total", "used": "$ 250.00 used to date",
+    "remaining": "$ 750.00 remaining"}
+ml2["metlife_data"]["financials"]["deductible_ind"] = {
+    "total": "$ 50.00 total", "used": "$ 0.00 paid to date", "remaining": "$ 50.00 remaining"}
+ml2["metlife_data"]["patient"]["relationship"] = "Subscriber"
+ml2["metlife_data"]["provisions"][0]["value"] = "CALENDAR YEAR Start Date: 01/01/2026 End Date: 12/31/2026"
+ml2["metlife_data"]["provisions"][2]["value"] = "Monthly Repetitive"
+r_ml2 = build_prefill(ml2, "In")
+check("an Orthodontics Lifetime card fills max, used and Lifetime",
+      [field(r_ml2, "benefitsInfo.orthoMaximumAmount"), field(r_ml2, "benefitsInfo.orthoUsedAmount"),
+       field(r_ml2, "benefitsInfo.orthoMaximumCovered")], ["1000", "250", "Lifetime"])
+check("a stated deductible is kept", field(r_ml2, "insuranceDetails.individualDeductible"), "50")
+check("Subscriber → Self, CALENDAR YEAR → Calendar, Monthly Repetitive → Monthly",
+      [field(r_ml2, "demographic.relationToInsured"), field(r_ml2, "insuranceDetails.calendarorfiscal"),
+       next((q["value"] for q in r_ml2["questions"] if q["question"] == "OrthoPaymentTiming"), None)],
+      ["Self", "Calendar", "Monthly"])
+
+ml3 = _c25.deepcopy(ML)
+ml3["metlife_data"]["covered_services"][1]["in_network"] = "80% Deductible Applies : Yes"
+ml3["metlife_data"]["provisions"][1]["value"] = "Orthodontics is not covered under this plan"
+r_ml3 = build_prefill(ml3, "In")
+check("deductible applies somewhere but no card read → left blank, not 0",
+      field(r_ml3, "insuranceDetails.individualDeductible"), None)
+check("ortho not covered → max 0 as before; no Payment Timing",
+      [field(r_ml3, "benefitsInfo.orthoMaximumAmount"),
+       [q for q in r_ml3["questions"] if q["question"] == "OrthoPaymentTiming"]], ["0", []])
+ml4 = _c25.deepcopy(ML)
+ml4["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
+check("Maximums not read at all → deductibles not guessed as 0",
+      field(build_prefill(ml4, "In"), "insuranceDetails.individualDeductible"), None)
+
+# BPO 11/30: D4910 shares its frequency with D1110 (the plan combines them, "The
+# combined limit is 0"), so D4910's History is D1110's 11/19/26, which a fill of
+# an existing plan had overwritten with NH. And D5899 "We cannot currently
+# provide coverage information …" is left blank. Fill Form only: the audit keeps
+# the team's rules (shared above 0 only, 11/20; Not Covered, 11/10).
+ml5 = _c25.deepcopy(ML)
+ml5["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits. "
+    "The combined limit is 0"})
+ml5["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="11/19/26"),
+    _ml_proc("D5899", "We cannot currently provide coverage information on the details shared.", "N/A", "")]
+r_ml5 = build_prefill(ml5, "In")
+check("MetLife: cleanings and perio combined (limit 0) → D4910 History is D1110's date",
+      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+check("MetLife: 'cannot currently provide coverage information' → D5899 left blank",
+      [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], [None, None])
+check("MetLife: a stated *NOT COVERED is still 0 / NC",
+      [cell(r_ml5, "D9944", "percentage"), cell(r_ml5, "D9944", "frequency")], ["0", "NC"])
+ml6 = _c25.deepcopy(ml5)
+ml6["metlife_data"]["provisions"] = ml6["metlife_data"]["provisions"][:3]
+check("MetLife: no combined provision → each code keeps its own history",
+      cell(build_prefill(ml6, "In"), "D4910", "history"), "NH")
+from sabrina.smile_partners.carriers.metlife.portal import _portal_for_sheet as _ml_sheet   # noqa: E402
+_audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]["procedures"]}
+check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
+      (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
+
+# BPO 11/30 (out-of-network 324069 / 326698 / 325271): the scrape read every
+# Maximums card as N/A, and the Fill Form still wrote 0 met for both deductibles.
+r_ml4 = build_prefill(ml4, "In")
+check("MetLife: deductible cards not read → amounts met left blank, not 0",
+      [field(r_ml4, "benefitsInfo.individualMetAmount"), field(r_ml4, "benefitsInfo.familyMetAmount")],
+      [None, None])
+check("MetLife: a plan with no deductible still reads 0 met",
+      [field(r_ml, "benefitsInfo.individualMetAmount"), field(r_ml, "benefitsInfo.familyMetAmount")],
+      ["0", "0"])
+check("MetLife: a deductible card that was read keeps its amount met",
+      field(r_ml2, "benefitsInfo.individualMetAmount"), "0")
+
+print("── GUARDIAN: BPO QA 11/30 ──")
+# A made-up Guardian export (no real patient) in the shape content_guardian.js
+# sends. BPO QA 11/30: Relation to Insured and Calendar/Fiscal not filled;
+# "No Frequency" where Guardian gives no frequency (should be "Frequency not
+# available"); and an answer with no benefits in it filled 33 fields.
+
+
+def _gd_row(service, in_pct, messages=()):
+    return {"service": service, "category": None, "message": list(messages), "last_visit_date": None,
+            "ehb_plan_indicator": "N",
+            "coinsurance": [{"network": "DG Preferred", "amount": in_pct},
+                            {"network": "Out-Network", "amount": in_pct}] if in_pct else []}
+
+
+def _gd_rec(code, covered, service, frequency, pct="", messages=(), status="Derived from Guardian Plan Options"):
+    return {"code": code, "covered": covered, "coverage_status": {True: "Covered", False: "Not Covered"}.get(
+                covered, "Not Determined"),
+            "dental_service": service, "frequency": frequency, "age_limit": None, "age_eligible": None,
+            "last_visit_date": None, "message": list(messages), "lookup_status": status,
+            "coinsurance": [{"network": "DG Preferred", "amount": pct},
+                            {"network": "Out-Network", "amount": pct}] if pct else []}
+
+
+_GD_XRAY = ["Intraoral periapical and occlusal x-rays (D0220, D0230, D0240) are covered up to a maximum "
+            "allowable amount of a full mouth series of x-rays (D0210)."]
+_GD_PALL = ["Palliative (emergency) treatment (D9110) is covered with no frequency limitation."]
+GD = {
+    "source": "Guardian", "scraped_at": "2026-11-30T18:00:00.000Z", "patient_name": "TEST SPOUSE",
+    "relation_to_member": "W",
+    "plan_information": {"benefit_period": "January 01 - December 31", "date_of_birth": "02/03/1972",
+                         "dependent_age_limit": "26", "orthodontics_age_limit": "99",
+                         "group_name": "TEST CO", "group_number": "00012345",
+                         "plan_type": "Dentalguard Preferred", "missing_tooth_exclusion_applies": False},
+    "effective_dates_of_coverage": [
+        {"service_category": c, "effective_date": "01/01/25", "in_network_deductible_waived": w,
+         "out_network_deductible_waived": w} for c, w in (("Preventive", "Y"), ("Basic", "N"), ("Major", "N"))],
+    "deductibles": [
+        {"coverage": "Individual Dental", "network": "DG Preferred", "deductible": "$50.00",
+         "met_to_date": "$0.00", "remaining_deductible": "$50.00"}],
+    "plan_allowance": [
+        {"coverage": "Dental", "network": "DG Preferred", "yearly_plan_limit": "$2000.00",
+         "year_met_to_date": "$623.00", "remaining_individual_maximum": "$1377.00"}],
+    "plan_options": [
+        _gd_row("Exams/Oral Evaluations", "100%"), _gd_row("X-Rays", "100%", _GD_XRAY),
+        _gd_row("Palliative Emergency Treatment", "100%", _GD_PALL),
+        _gd_row("Repair/Reline/Rebase", "50%"), _gd_row("Other Basic", None, ["(D4381) is not covered."]),
+    ],
+    "procedure_codes": [
+        _gd_rec("D0120", True, "Exams/Oral Evaluations", "twice in any 12 consecutive month period", "100%"),
+        _gd_rec("D0140", True, "Exams/Oral Evaluations", "Frequency not available", "100%"),
+        _gd_rec("D0220", True, "X-Rays", "Frequency not available", "100%", _GD_XRAY),
+        _gd_rec("D9110", True, "Palliative Emergency Treatment", "Frequency not available", "100%", _GD_PALL),
+        _gd_rec("D2980", True, "Repair/Reline/Rebase", "Frequency not available", "50%",
+                status="Guardian CDT code search"),
+        _gd_rec("D4381", False, "Other Basic", "Frequency not available"),
+        _gd_rec("D5899", None, None, "Frequency not available", status="No matching Guardian Plan Options row"),
+    ],
+}
+r_gd = build_prefill(GD, "In")
+check("Guardian export read by the Guardian folder", r_gd["carrier"], "guardian")
+check("Guardian: relation W → Spouse, January benefit period → Calendar",
+      [field(r_gd, "demographic.relationToInsured"), field(r_gd, "insuranceDetails.calendarorfiscal")],
+      ["Spouse", "Calendar"])
+from sabrina.smile_partners.carriers.guardian.prefill import _relation as _gd_relation   # noqa: E402
+check("Guardian: relation codes and words",
+      [_gd_relation(v) for v in ("M", "W", "H", "Husband", "Son", "D", "S", "")],
+      ["Self", "Spouse", "Spouse", "Spouse", "Dependent", "Dependent", None, None])
+gd_fy = _c25.deepcopy(GD)
+gd_fy["plan_information"]["benefit_period"] = "July 01 - June 30"
+check("Guardian: a benefit period starting in July → Fiscal",
+      field(build_prefill(gd_fy, "In"), "insuranceDetails.calendarorfiscal"), "Fiscal")
+check("Guardian: a stated frequency is kept", cell(r_gd, "D0120", "frequency"), "2X12Months")
+check("Guardian: no frequency stated → Frequency not available (was blank, or No Frequency)",
+      [cell(r_gd, c, "frequency") for c in ("D0140", "D0220", "D2980")],
+      ["Frequency not available"] * 3)
+check("Guardian: 'with no frequency limitation' stays No Frequency",
+      cell(r_gd, "D9110", "frequency"), "No Frequency")
+check("Guardian: Not Covered stays NC; a code Guardian did not answer stays blank",
+      [cell(r_gd, "D4381", "frequency"), cell(r_gd, "D5899", "frequency"), cell(r_gd, "D5899", "percentage")],
+      ["NC", None, None])
+check("Guardian: one Frequency cell per code",
+      sum(1 for g in r_gd["grid"] if g["code"] == "D2980" and g["column"] == "frequency"), 1)
+from sabrina.smile_partners.portals.guardian import _normalize_guardian_portal as _gd_norm   # noqa: E402
+_gd_audit = {p["procedure_code"]: p["frequency_limit"] for p in _gd_norm(GD)["benefit_coverage"]["procedures"]
+             if p["procedure_code"] in ("D0140", "D0220", "D2980")}
+check("Guardian audit unchanged: D0220 / D2980 No Frequency, D0140 unstated",
+      _gd_audit, {"D0140": "", "D0220": "No Frequency", "D2980": "No Frequency"})
+gd_empty = _c25.deepcopy(GD)
+for _row_ in gd_empty["plan_options"]:
+    _row_["coinsurance"], _row_["message"] = [], []
+try:
+    build_prefill(gd_empty, "In")
+    _gd_refusal = ""
+except ValueError as _e:
+    _gd_refusal = str(_e)
+check("Guardian: an answer with no percentage on any Plan Options row is refused",
+      "came without its benefits" in _gd_refusal, True)
+check("…and the scrape can still be matched to its patient", member_key(gd_empty)[1], "02/03/1972")
+
+print("── STAR DENTAL: ITS OWN FILL FORM (ClientID 19, 11/26) ──")
+# sabrina/star_dental/prefill.py: Star's own copy, run on Star's carrier
+# readers, with the rows of Star's Insurance Plan Breakdown.
+from sabrina.star_dental.prefill import build_prefill as star_prefill   # noqa: E402
+from sabrina.star_dental.prefill import scrape_network as star_network  # noqa: E402
+from sabrina.star_dental import prefill as star_pf                       # noqa: E402
+r_star = star_prefill(EXPORT, "In")
+check("Star: plan amounts under Sabrina's usual names",
+      [field(r_star, "insuranceDetails.yearlyMaxAmount"), field(r_star, "benefitsInfo.orthoMaximumAmount")],
+      ["1500", "2500"])
+check("Star: Preventive / Basic / Major % (on the form, not in Star's audit list)",
+      [field(r_star, f"insuranceDetails.{k}") for k in ("preventive", "basic", "major")], ["100", "80", "50"])
+check("Star: its own question names",
+      sorted(q["question"] for q in r_star["questions"]),
+      ["Aremajorpaidatpreporseatdate?", "DoesMissingToothClauseApply?"])
+check("Star: Ortho Maximum Covered is a form field, not a grid question (11/30)",
+      field(r_star, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
+check("Star: Seat Date in Star's words (Seat)",
+      next(q["value"] for q in r_star["questions"] if q["question"] == "Aremajorpaidatpreporseatdate?"), "Seat")
+check("Star: Orthodontics' Dependent Age Limit? row", cell(r_star, "DependentAgeLimit?", "ageLimit"), "26")
+check("Star: no Quads column (Smile's D4341 quads)", cell(r_star, "D4341", "quads"), None)
+check("Star: bitewings row also tried by its label",
+      next(g.get("aliases") for g in r_star["grid"] if g["code"] == "D0274"),
+      ["Xray_Bitewings", "Diagnostic:XraysBitewings"])
+# The live form's row labels (BPO's check against the All Clients Excel, 30-Nov-2026).
+check("Star: rows labelled without 'D' + code (Xray_Bitewings, Implant Crown 6104, Implant 6190)",
+      [star_pf._form_labels({"code": c}) for c in ("D0274", "D6104", "D6190")],
+      [["*D0274", "Xray_Bitewings*"], ["*D6104", "*6104"], ["*D6190", "*6190"]])
+check("Star: insurance phone offered as a hint", r_star["hints"].get("Insurance phone"), "8004517715")
+r_star_cg = star_prefill(cg_total, "")
+check("Star Cigna: network from the scrape",
+      (r_star_cg["carrier"], r_star_cg["network"], r_star_cg["network_from_scrape"]), ("cigna", "In", True))
+check("Star Cigna: D4341 quads go to SRP Quads per day?",
+      next((q["value"] for q in r_star_cg["questions"] if q["question"] == "SRPQuadsperday?"), None), "4")
+check("Star Delta Dental: network from the pop-up pick",
+      [star_network(_dd(s)) for s in ("ppo", "premier", "oon", "")], ["In", "In", "Out", None])
+check("Star Toolkit: network from the export",
+      [star_network(_tk(c, n)) for c, n in (("ppo", "PPO Dentist"), ("oon", "Nonparticipating Dentist"),
+                                            (None, "PPO Dentist"))], ["In", "Out", None])
+r_star_tk = star_prefill(_tk("ppo", "PPO Dentist"), "")
+check("Star ortho: the Coverage row and Orthodontics Child D8080 both get the ortho %",
+      sorted((g["code"], g["value"]) for g in r_star_tk["grid"]
+             if g["code"] in ("Coverage", "D8080") and g["column"] == "percentage"),
+      [("Coverage", "0"), ("D8080", "0")])
+print("── STAR DENTAL: TOOLKIT FORM-ONLY CELLS (11/30) ──")
+# Star's Toolkit had no form_only: these cells stayed blank on Star's form.
+_tk_pp = _tk("ppo", "PPO Dentist")
+_tk_pp["more_information"] = {"client_benefit_information": {"display_fields": {
+    "product": "Delta Dental PPO (Point-of-Service) *"}}}
+r_star_pp = star_prefill(_tk_pp, "")
+_tk_trio = lambda r: [field(r, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                            "benefitsInfo.orthoMaximumCovered")]
+check("Star Toolkit: Plan Type, Calendar/Fiscal, Ortho Maximum Covered as Smile's form gets them",
+      _tk_trio(r_star_pp), _tk_trio(build_prefill(_tk_pp, "")))
+check("Star Toolkit: PPO product → Plan Type PPO; Calendar Year → Calendar",
+      _tk_trio(r_star_pp)[:2], ["PPO", "Calendar"])
+check("Star Toolkit: no Ortho Payment Timing question (Star's form has no such row)",
+      [q for q in r_star_pp["questions"] if q["question"] == "OrthoPaymentTiming"], [])
+check("Star Toolkit: plan year Day from the benefit period's start (01/01 → 1)",
+      field(r_star_pp, "insuranceDetails.planDay"), "1")
+check("Star Toolkit: Family Preventative / Diagnostic? from the one deductible's exemptions",
+      [field(r_star_pp, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(r_star_pp, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star Toolkit: Family Preventative? answered (not blank)",
+      field(r_star_pp, "insuranceDetails.familyDeductibleAppliesPrev"), "No")
+
+
+def _tk_rel(rel):
+    export = _tk("ppo", "PPO Dentist")
+    export["member_details"] = {"selectedMember": {"relationship": rel, "selected": True}}
+    return field(star_prefill(export, ""), "demographic.relationToInsured")
+
+
+check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
+      [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
+      ["Self", "Spouse", "Child", "Child", None, None])
+check("Smile Toolkit is not given Star's Day / family / relation fields",
+      [field(build_prefill(_tk_pp, ""), n) for n in
+       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
+        "demographic.relationToInsured")], [None, None, None])
+
+# BPO data check 11/30 (Janice Dempster, Star's form): D1351's Age Limit stayed
+# blank — the Toolkit words it "to age 16", which the reader did not know.
+_tk_seal = _tk("ppo", "PPO Dentist")
+_tk_seal["coverages"]["procedure_code_search"]["results"].append(_ns["_tk_result"](
+    "D1351", "100%", ["Sealants are payable for permanent molars to age 16. Sealants are payable "
+                      "once per tooth per three-year period."], category="Sealants"))
+_seal_age = lambda r: next((g["value"] for g in r["grid"]
+                            if g["code"] == "D1351" and g["column"] == "ageLimit"), None)
+check("Star Toolkit: D1351 'to age 16' → Age Limit 16", _seal_age(star_prefill(_tk_seal, "")), "16")
+check("Star Toolkit: 'age 18 and under' still reads 18 (D1206)",
+      next((g["value"] for g in star_prefill(_tk("ppo", "PPO Dentist") | {"coverages": {
+          "coverage_rows": [], "procedure_code_search": {"results": [_ns["_tk_result"](
+              "D1206", "100%", ["Fluoride treatments are payable twice per calendar year for age 18 "
+                                "and under."], category="Fluoride")]}}}, "")["grid"]
+            if g["code"] == "D1206" and g["column"] == "ageLimit"), None), "18")
+
+print("── STAR DENTAL: CIGNA DATA CHECK 11/30 ──")
+# Tyler Wright on Star's form: Plan Type, Calendar/Fiscal, Day, Family
+# Preventative / Diagnostic?, Ortho Maximum Covered and the share questions
+# stayed blank; Dependent Age Limit? was given the plan's 26 for the ortho age.
+st_cg = _c25.deepcopy(cg_total)
+st_cg["plan_details"]["plan_renews"] = "Every Calendar Year"
+st_cg["financials"]["deductible_records"] = [
+    {"desc": f"{who} Calendar Year Deductible", "amount": amt, "met": "$50.00", "covers": covers,
+     "classCode": "2,3", "classDesc": "Basic Restorative,Major Restorative",
+     "networkName": "TOTAL", "networkId": "P0010"}
+    for who, covers, amt in (("Individual", "IND", "$50.00"), ("Family", "FAM", "$150.00"))]
+st_cg["financials"]["maximum_records"].append(
+    {"desc": "Individual Lifetime Maximum", "amount": "$2,000.00", "met": "$0.00", "covers": "IND",
+     "planPeriodCode": "LFT", "classCode": "4", "classDesc": "Orthodontics",
+     "networkName": "TOTAL", "networkId": "P0010"})
+st_cg["age_limits"] = [{"network": "TOTAL", "type": "Dependent Age Limitation **", "age": "26"},
+                       {"network": "TOTAL", "type": "Ortho Age Limitation **", "age": "19"}]
+
+
+def _grouped(code, group):
+    result = _ns["_cigna_proc"](code, True, "0%", "Twice Per Calendar Year")
+    result["api_details"] = {"procedure_group": group}
+    return result
+
+
+st_cg["procedures"]["results"] = [r for r in st_cg["procedures"]["results"] if r["procedure_code"] != "D0120"] + [
+    _grouped("D0120", ["D0150", "D0140", "D0120"]), _grouped("D0140", ["D0150", "D0140", "D0120"]),
+    _grouped("D0210", ["D0330", "D0210"]), _grouped("D0330", ["D0330", "D0210"]),
+    _grouped("D1110", []), _grouped("D4910", [])]
+_qv = lambda r, name: next((q["value"] for q in r["questions"] if q["question"] == name), None)
+r_st_cg = star_prefill(st_cg, "")
+check("Star Cigna: Plan Type / Calendar-Fiscal / Day / Ortho Maximum Covered / Relation",
+      [field(r_st_cg, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                   "insuranceDetails.planDay", "benefitsInfo.orthoMaximumCovered",
+                                   "demographic.relationToInsured")],
+      ["PPO", "Calendar", "1", "Lifetime", "Self"])
+check("Star Cigna: Family Preventative / Diagnostic? from the family deductible's classes (2,3 → No)",
+      [field(r_st_cg, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")], ["No", "No"])
+check("Star Cigna: share questions from Cigna's frequency groups",
+      [_qv(r_st_cg, q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?",
+                                "ProphyandPeriomaintenancesharefreq?")], ["Yes", "Yes", "No"])
+check("Star Cigna: no frequency groups in the export → no share answers",
+      [_qv(star_prefill(cg_total, ""), q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?")],
+      [None, None])
+check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
+      [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
+check("Star Cigna: Ortho Age Limitation 'None' → Dependent Age Limit? blank, not the plan's 26",
+      cell(star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
+                                                     "age": "None"}]}, ""), "DependentAgeLimit?", "ageLimit"),
+      None)
+check("Star: no D1208 History cell (Star's form has none)", cell(r_st_cg, "D1208", "history"), None)
+check("Star: rows carry the label the panel can match when the name differs",
+      (next(q.get("form_labels") for q in r_st_cg["questions"] if q["question"] == "DoesMissingToothClauseApply?"),
+       next(g.get("form_labels") for g in r_st_cg["grid"] if g["code"] == "D0120" and g["column"] == "percentage")),
+      (["Does Missing Tooth Clause Apply?*"], ["*D0120"]))
+r_sm_cg = build_prefill(st_cg, "")
+check("Smile Cigna is not given Star's Day / share questions / form labels",
+      (field(r_sm_cg, "insuranceDetails.planDay"), _qv(r_sm_cg, "D0120andD0140sharefreq?"),
+       any("form_labels" in x for x in r_sm_cg["grid"] + r_sm_cg["questions"])), (None, None, False))
+print("── STAR DENTAL: FORM-ONLY CELLS ON EVERY CARRIER (11/30) ──")
+# Plan Type, Calendar/Fiscal, Day, Family Prev/Diag, Ortho Maximum Covered and
+# Relation were blank on every Star fill from Aetna, Delta Dental and MetLife,
+# while Star's Toolkit, Cigna, DD MO and DD RI filled them.
+_st_dd = _dd("ppo")
+_st_dd["primary_patient"]["static_fields"] = {"Member type": "Subscriber"}
+_st_dd["tabs"]["overview"] = {
+    "maximums": [
+        {"type": "Calendar Individual Maximum Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Orthodontics", "Preventive"], "amount": "$1,000.00"},
+        {"type": "Lifetime Individual Maximum", "treatment_types": ["Orthodontics"], "amount": "$1,500.00"}],
+    "deductibles": [
+        {"type": "Calendar Individual Deductible Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Restorative"], "amount": "$50.00"},
+        {"type": "Calendar Family Deductible Accumulation period for this program (1/1/2026 - 12/31/2026)",
+         "treatment_types": ["Diagnostic", "Restorative"], "amount": "$150.00"}]}
+_r_st_dd = star_prefill(_st_dd, "")
+check("Star Delta Dental: Plan Type, Calendar, Day, Relation, Ortho Maximum Covered",
+      [field(_r_st_dd, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                     "insuranceDetails.planDay", "demographic.relationToInsured",
+                                     "benefitsInfo.orthoMaximumCovered")],
+      ["PPO", "Calendar", "1", "Self", "Lifetime"])
+check("Star Delta Dental: family answers are the individual ones, not the deductible's treatment list",
+      [field(_r_st_dd, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_st_dd, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+_st_dd["primary_patient"]["static_fields"] = {"Member type": "Dependent"}
+check("Star Delta Dental: Member type Dependent (a spouse too, on Delta) is left to the user",
+      field(star_prefill(_st_dd, ""), "demographic.relationToInsured"), None)
+_st_ml = _c25.deepcopy(ML)
+_st_ml["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits."})
+_st_ml["metlife_data"]["financials"]["deductible_fam"] = {"total": "$ 150.00 total", "used": "$ 0.00 paid to date",
+                                                         "remaining": "$ 150.00 remaining"}
+_r_st_ml = star_prefill(_st_ml, "In")
+check("Star MetLife: Relation (Star's options), Plan Type, Fiscal, Day from the Benefit Period",
+      [field(_r_st_ml, n) for n in ("demographic.relationToInsured", "insuranceDetails.planType",
+                                     "insuranceDetails.calendarorfiscal", "insuranceDetails.planDay")],
+      ["Spouse", "PPO", "Fiscal", "1"])
+check("Star MetLife: cleanings and perio maintenance combined → Prophy/Perio share Yes",
+      next((q["value"] for q in _r_st_ml["questions"] if q["question"] == "ProphyandPeriomaintenancesharefreq?"), None),
+      "Yes")
+check("Star MetLife: family answers with a family deductible",
+      [field(_r_st_ml, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_st_ml, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star MetLife: no Ortho Payment Timing row (Star's form has none)",
+      [q for q in _r_st_ml["questions"] if q["question"] == "OrthoPaymentTiming"], [])
+print("── STAR DENTAL: AETNA DATA CHECK 11/27 ──")
+# Stephen Shearin on Star's form: Relation, COB and the share-freq questions
+# were blank although the export states them in its own words.
+st_ae = _c25.deepcopy(EXPORT)
+st_ae["payer"]["coverage"] = "Employee and Spouse"
+st_ae["selected_member"] = {"name": "TEST PATIENT", "relationship": "Spouse"}
+for _net in ("in_network", "out_of_network"):
+    st_ae[_net]["service_level_benefits"] += [
+        dict(_row("D0140", "0% / 100%"), message="Alternate benefit D0120"),
+        dict(_row("D0210", "0% / 100%"), shares_frequency_with="D0330,D0372,DEDUCTIBLE DOES NOT APPLY"),
+        _row("D0330", "0% / 100%"),
+        dict(_row("D1110", "0% / 100%"), message="Shares frequency with D1120,D4346,DEDUCTIBLE DOES NOT APPLY"),
+        _row("D4910", "0% / 100%"),
+    ]
+r_st_ae = star_prefill(st_ae, "In")
+_q = lambda r, name: next((q["value"] for q in r["questions"] if q["question"] == name), None)
+check("Star Aetna: Relation to Subscriber from the picked member (Spouse)",
+      field(r_st_ae, "demographic.relationToInsured"), "Spouse")
+check("Star Aetna: COB from the plan remarks (Standard COB → Standard)",
+      field(r_st_ae, "insuranceDetails.coordinationOfBenefits"), "Standard")
+check("Star Aetna: FMX and Pano share freq? Yes (D0210 lists D0330)",
+      _q(r_st_ae, "FMXandPanosharefreq?"), "Yes")
+check("Star Aetna: Prophy and Perio maintenance share freq? No (D1110 lists D1120, D4346)",
+      _q(r_st_ae, "ProphyandPeriomaintenancesharefreq?"), "No")
+check("Star Aetna: D0120 and D0140 share freq? No (an alternate-benefit mention is not a share)",
+      _q(r_st_ae, "D0120andD0140sharefreq?"), "No")
+check("Star Aetna: Ortho Maximum Covered from the ortho maximum (Lifetime)",
+      field(r_st_ae, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
+check("Star Aetna: Plan Type, Calendar/Fiscal, Day, Family Prev/Diag (11/30)",
+      [field(r_st_ae, n) for n in ("insuranceDetails.planType", "insuranceDetails.calendarorfiscal",
+                                    "insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
+                                    "insuranceDetails.familyDeductibleAppliesDiag")],
+      [field(r_st_ae, "insuranceDetails.planType") or "PPO", "Calendar", "1", None, None])
+_st_fam = _c25.deepcopy(st_ae)
+for _net in ("in_network", "out_of_network"):
+    _st_fam.setdefault(_net, {}).setdefault("deductibles", []).append(
+        {"type": "Dental", "coverage": "Family", "amount": "$150.00", "remaining": "$150.00",
+         "message": "Calendar Year"})
+_r_fam = star_prefill(_st_fam, "In")
+check("Star Aetna: with a family deductible, the family answers are the individual ones",
+      [field(_r_fam, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")],
+      [field(_r_fam, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
+check("Star Aetna: ... and they are answered", field(_r_fam, "insuranceDetails.familyDeductibleAppliesPrev") is not None,
+      True)
+check("Star Aetna: a child is Child in Star's options, not Dependent",
+      field(star_prefill(dict(st_ae, selected_member={"name": "TEST PATIENT", "relationship": "Child"}), "In"),
+            "demographic.relationToInsured"), "Child")
+check("Star Aetna: an export stating no shared frequency answers none of them",
+      [_q(r_star, q) for q in ("FMXandPanosharefreq?", "D0120andD0140sharefreq?")], [None, None])
+check("Star: COB wording mapped to the dropdown", star_pf._cob_option("Non-duplicating COB"), "Non-Duplicate")
+check("Smile Aetna is not given Star's questions",
+      _q(build_prefill(st_ae, "In"), "FMXandPanosharefreq?"), None)
+check("Smile unchanged: no Star rows, questions or hints",
+      [cell(r_in, "DependentAgeLimit?", "ageLimit"), "Insurance phone" in r_in["hints"],
+       any(q["question"] == "Aremajorpaidatpreporseatdate?" for q in r_in["questions"])],
+      [None, False, False])
+
 print("── SCRAPE STORE ──")
 sid = scrape_store.save("smile_partners", "aetna", "w000-111 222", "2/3/1990", EXPORT)
 check("found by member ID, any format",
@@ -271,6 +889,9 @@ check("other client cannot see it",
 check("the user's own scrape by id",
       (scrape_store.get_pending("smile_partners", sid) or {}).get("member_id"), "W000111222")
 check("own scrape id is per client", scrape_store.get_pending("star_dental", sid), None)
+check("ANY_CLIENT finds it whoever saved it (the form decides the client)",
+      [(scrape_store.find_pending(scrape_store.ANY_CLIENT, "W000111222") or {}).get("id"),
+       (scrape_store.get_pending(scrape_store.ANY_CLIENT, sid) or {}).get("id")], [sid, sid])
 check("mark used", scrape_store.mark_used(sid), True)
 check("used scrape not returned by id", scrape_store.get_pending("smile_partners", sid), None)
 check("used scrape is not returned again",
@@ -367,6 +988,33 @@ fx2 = api.post("/api/scrapes", json={"client": "smile_partners", "portal_data": 
 api.post(f"/api/scrapes/{fx2}/used")
 check("a used scrape is not used across browsers",
       edge(member_id="W999000111", dob="07/04/1985").status_code, 404)
+
+print("── ENDPOINTS: WHOSE FORM — SABRINA CLIENTID (11/26) ──")
+# The Fill Form states its Sabrina ClientID; that client's prefill fills it.
+# The scrape was saved before anyone knew whose form it would fill (the
+# extension's setting, Smile Partners by default), so any client's form finds it.
+sm = api.post("/api/scrapes", json={"client": "smile_partners", "portal_data": EXPORT}).json()["id"]
+form = lambda **q: api.get("/api/prefill", params=dict(network="In", member_id="W000111222", dob="02/03/1990",
+                                                        scrape_id=sm, only_own="true", **q))
+got = form(client="smile_partners", sabrina_client_id="19")
+check("ClientID 19 → Star Dental's form, from a scrape saved as Smile Partners",
+      (got.status_code, got.json().get("client"), got.json().get("client_label"), got.json().get("scrape_id")),
+      (200, "star_dental", "Star Dental", sm))
+check("…filled with Star's own questions",
+      any(q["question"] == "Aremajorpaidatpreporseatdate?" for q in got.json().get("questions", [])), True)
+got = form(client="star_dental", sabrina_client_id="26")
+check("ClientID 26 → Smile Partners, whatever the setting says",
+      (got.status_code, got.json().get("client"), got.json().get("sabrina_client_id")),
+      (200, "smile_partners", 26))
+check("no ClientID on the form → the extension's setting",
+      form(client="smile_partners").json().get("client"), "smile_partners")
+check("no ClientID and no setting → refused (400)", form().status_code, 400)
+got = form(client="smile_partners", sabrina_client_id="3")
+check("a known client not set up yet is named (400)",
+      (got.status_code, "Kidscare Dental" in str(got.json().get("detail"))), (400, True))
+check("an unknown ClientID is refused (400)", form(sabrina_client_id="999").status_code, 400)
+check("an old extension (client only) is served as before",
+      form(client="smile_partners").json().get("scrape_id"), sm)
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
 sys.exit(1 if _failed else 0)

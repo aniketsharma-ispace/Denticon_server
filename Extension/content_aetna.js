@@ -8,13 +8,57 @@ const clean = (s) => (s || "").trim().replace(/\s+/g, ' ');
 // Existing extraction/output behavior below is intentionally kept intact.
 // ══════════════════════════════════════════════════════════════════════════
 
+// Every code a Sabrina client's sheet reads: the portal is scraped before
+// anyone knows whose Fill Form it will fill, so one search asks for all of them
+// (each client's fill reads only its own rows).
 const PROCEDURE_CODES = [
+    // Smile Partners
     "D0220","D0120","D0140","D0150","D0210","D0330","D0274","D1110","D1206",
     "D1208","D1351","D1510","D2160","D2391","D2740","D2950","D2980","D3310",
     "D4260","D4341","D4346","D4355","D4381","D4910","D5110","D5212","D5899",
     "D6010","D6750","D7140","D7210","D9110","D9230","D9243","D9944","D5995",
-    "D6057","D6058","D9310","D8080","D8090"
+    "D6057","D6058","D9310","D8080","D8090",
+    // Star Dental's sheet rows not above (BPO data check 11/27: 37 of its 72
+    // code rows were never requested, so half its grid stayed blank)
+    "D0230","D0240","D1120","D0367","D1516","D2331","D2140","D2610","D2642",
+    "D2750","D5511","D5650","D5810","D5821","D5912","D6104","D6190","D6056",
+    "D6240","D6245","D9222","D9239","D9612","D9630","D9946","D9947","D3221",
+    "D3330","D3346","D3348","D4921","D7230","D7240","D7310","D7953","D8220",
+    "D8680",
+    // Every other client code row (full list 11/30). D2194 and D2959 are left
+    // out: ClaimConnect rejects them as "Invalid codes" and the search fails.
+    "D2791","D0180","D0603","D3331","D3320","D3332","D3347","D3351","D3353",
+    "D3410","D3421","D3430","D4240","D4249","D4261","D4263","D4264","D4266",
+    "D4274","D4320","D6100","D7250","D7220","D7280","D7283","D7285","D7286",
+    "D7311","D7320","D7510","D7511","D7951","D7960","D7963","D7970","D9223",
+    "D9610","D8020","D8050","D8060","D8070","D4342","D5211","D2954","D2392",
+    "D2393","D2394","D6740","D3110","D3220","D3240","D4273","D4275","D4277",
+    "D4321","D6013","D6065","D7241","D7961","D0380","D7251","D7921","D7952",
+    "D7956","D9945","D2150","D2161","D2961","D4267","D5925","D0272","D1330",
+    "D1354","D1575","D2330","D2335","D2929","D2930","D2933","D2934","D2952",
+    "D7962","D9244","D9247","D9420","D9920","D0364","D0365","D0366","D0368",
+    "D0801","D1352","D5911","D2991","D3425","D7410","D7411","D7450","D7451",
+    "D5730","D2920","D6106","D9910","D9911","D0277","D2751","D2931","D5120",
+    "D5130","D5140","D5750","D5751","D5225","D5226","D5731","D7111","D6061",
+    "D0350","D8670","D0160","D6110","D3120","D2520","D5940","D9311","D8040",
+    "D9932","D5510","D7950","D7971","D2620","D5860","D5740","D5982","D6194",
+    "D7259","D9430","D8010","D2332","D9245","D9246"
 ];
+
+// ClaimConnect takes at most 55 codes per search (its box says "including up
+// to 55 codes"; more ends in "No Response received - Transaction Terminated"),
+// so the codes are searched in batches of at most CODE_BATCH_SIZE. After each batch's benefits
+// page is read, the crawl clicks "View Patient", searches the next batch, and
+// adds that page's Service Level Benefits rows to the first page's scrape.
+const CODE_BATCH_SIZE = 55;
+
+function _codeBatches() {
+    var n = Math.ceil(PROCEDURE_CODES.length / CODE_BATCH_SIZE);
+    var size = Math.ceil(PROCEDURE_CODES.length / n);   // even batches (219 -> 55, 55, 55, 54)
+    var out = [];
+    for (var i = 0; i < PROCEDURE_CODES.length; i += size) out.push(PROCEDURE_CODES.slice(i, i + size));
+    return out;
+}
 
 const CLAIMCONNECT_CRAWL_KEY = "__claimconnect_aetna_crawl_state_v1";
 
@@ -268,8 +312,12 @@ async function _submitProcedureCodeSearch() {
 
     if (!radio.checked) radio.click();
 
+    var batches = _codeBatches();
+    var batchIndex = _getCrawlState().code_batch || 0;
+    var codes = batches[batchIndex] || PROCEDURE_CODES;
+
     var input = await _waitFor('input[name="selectContainer:procedureSelect:procedureCode"]', 15000);
-    _setNativeValue(input, PROCEDURE_CODES.join(", "));
+    _setNativeValue(input, codes.join(", "));
     await _activateProcedureInput(input);
 
     var form = input.closest("form");
@@ -281,6 +329,8 @@ async function _submitProcedureCodeSearch() {
 
     var state = _getCrawlState();
     state.requested_procedure_codes = PROCEDURE_CODES.slice();
+    state.code_batch = batchIndex;
+    state.code_batch_count = batches.length;
     state.stage = "submitted_procedure_codes";
     _saveCrawlState(state);
 
@@ -288,32 +338,8 @@ async function _submitProcedureCodeSearch() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// SUBSCRIBER DOB — for a dependent, the subscriber's date of birth is only
-// shown on the subscriber's own Plan Benefits page. After the dependent's
-// benefits are scraped, the crawl holds that JSON, goes back to the results,
-// opens the Self row, clicks View Benefits (General Benefits), reads the DOB,
-// adds it to the held JSON and downloads it.
-//   stage sub_view_patient      -> clicked "View Patient" on dependent's benefits
-//   stage sub_back_to_results   -> clicked "Back to Search Results"
-//   stage sub_pick              -> clicked the Self row
-//   stage sub_view_benefits     -> clicked "View Benefits" on subscriber details
-// Any step that cannot be done downloads the held JSON without the DOB.
+// FINISH
 // ══════════════════════════════════════════════════════════════════════════
-
-const SUBSCRIBER_MAX_STEPS = 6;
-
-function _isSelfRelationship(text) {
-    return /^(self|subscriber|employee)$/i.test(clean(text));
-}
-
-function _needsSubscriberDob(state) {
-    var selected = state.selected_member || {};
-    if (!selected.relationship || _isSelfRelationship(selected.relationship)) return false;
-    var members = state.eligibility_members || [];
-    var self = members.find(function(m) { return _isSelfRelationship(m.relationship); });
-    if (!self) return false;
-    return !clean(self.date_of_birth);
-}
 
 function _clickByText(text) {
     var wanted = text.toLowerCase();
@@ -331,43 +357,87 @@ function _finishCrawl(payload) {
     _clearCrawlState();
 }
 
-function _subscriberStep(state, nextStage) {
-    state.stage = nextStage;
-    state.subscriber_steps = (state.subscriber_steps || 0) + 1;
-    _saveCrawlState(state);
-    return state.subscriber_steps <= SUBSCRIBER_MAX_STEPS;
+// ══════════════════════════════════════════════════════════════════════════
+// NETWORK CHOICE — once the patient's benefits page is open, the operator
+// picks In or Out network here. The JSON keeps both networks' tables (the
+// audit needs them) plus network_choice, so the Sabrina fill sets IN OR OON
+// by itself. "Decide in Sabrina" leaves it unset, as before.
+// ══════════════════════════════════════════════════════════════════════════
+
+function _askNetworkChoice() {
+    var box = document.createElement("div");
+    box.id = "iap-network-choice";
+    box.style.cssText = "position:fixed;top:16px;right:16px;z-index:2147483647;" +
+        "background:#fff;border:2px solid #1f6fb2;border-radius:8px;padding:14px 16px;" +
+        "box-shadow:0 4px 16px rgba(0,0,0,.25);font:14px Arial,sans-serif;color:#222;max-width:300px";
+    box.innerHTML =
+        '<div style="font-weight:bold;margin-bottom:6px">Insurance Auditor</div>' +
+        '<div style="margin-bottom:10px">Is this office <b>In</b> or <b>Out</b> of network for this patient?</div>' +
+        '<button data-net="In" style="margin-right:8px;padding:6px 14px;cursor:pointer">In Network</button>' +
+        '<button data-net="Out" style="padding:6px 14px;cursor:pointer">Out of Network</button>' +
+        '<div style="margin-top:10px"><a href="#" data-net="" style="font-size:12px;color:#555">Decide in Sabrina</a></div>';
+    box.addEventListener("click", function(e) {
+        var t = e.target.closest("[data-net]");
+        if (!t) return;
+        e.preventDefault();
+        box.remove();
+        _networkChosen(t.getAttribute("data-net") || null);
+    });
+    (document.body || document.documentElement).appendChild(box);
 }
 
-// After each detour click the next page should open within this time. If it
-// does not (an error shown on the same page, nothing happening), the crawl
-// stops and downloads the dependent's JSON. When the next page does open,
-// this page and its timer are gone, so the timer only fires when stuck.
-const SUBSCRIBER_STEP_TIMEOUT_MS = 15000;
-
-function _armSubscriberStepTimeout(stage, reason) {
-    var wait = window.__aetnaStepTimeoutMs || SUBSCRIBER_STEP_TIMEOUT_MS;
-    setTimeout(function() {
-        var state = _getCrawlState();
-        if (state.running && state.stage === stage) _giveUpOnSubscriberDob(reason);
-    }, wait);
-}
-
-function _giveUpOnSubscriberDob(reason) {
+function _networkChosen(choice) {
     var state = _getCrawlState();
-    console.warn("[Aetna] Subscriber DOB not captured: " + reason);
-    if (state.pending_payload) {
-        state.pending_payload.subscriber_dob_note = "not captured: " + reason;
-        _finishCrawl(state.pending_payload);
-    } else {
-        _clearCrawlState();
-    }
+    var data = state.pending_payload;
+    if (!data) { _clearCrawlState(); return; }
+    data.network_choice = (choice === "In" || choice === "Out") ? choice : null;
+    _finishCrawl(data);
 }
 
-function _selectGeneralBenefits() {
-    var labels = Array.from(document.querySelectorAll("label"));
-    var label = labels.find(function(el) { return clean(el.textContent) === "General Benefits"; });
-    var radio = label && label.htmlFor ? document.getElementById(label.htmlFor) : null;
-    if (radio && !radio.checked) radio.click();
+// ══════════════════════════════════════════════════════════════════════════
+// CODE BATCHES — helpers
+// ══════════════════════════════════════════════════════════════════════════
+
+function _searchErrorText() {
+    var text = document.body ? document.body.innerText : "";
+    var m = text.match(/No Response received[^\n]*/i) || text.match(/Invalid codes?[^\n]*/i);
+    return m ? clean(m[0]) : "the search failed";
+}
+
+function _searchFailedOnPage() {
+    var text = document.body ? document.body.innerText : "";
+    return /Please fix the following errors/i.test(text);
+}
+
+// Later batches add only their Service Level Benefits rows (and the legends
+// they came from); maximums, deductibles, co-insurance, remarks and the
+// patient blocks are the same on every page, so the first page's are kept.
+function _mergeBatchPayload(held, page) {
+    ["in_network", "out_of_network"].forEach(function(bucket) {
+        var a = held[bucket] || (held[bucket] = {});
+        var b = (page[bucket] || {}).service_level_benefits || [];
+        var seen = {};
+        (a.service_level_benefits || []).forEach(function(r) { seen[r.procedure_code + "|" + r.source] = true; });
+        a.service_level_benefits = (a.service_level_benefits || []).concat(b.filter(function(r) {
+            return !seen[r.procedure_code + "|" + r.source];
+        }));
+        ["maximums", "deductibles", "co_insurance"].forEach(function(kind) {
+            if (!(a[kind] || []).length && ((page[bucket] || {})[kind] || []).length) a[kind] = page[bucket][kind];
+        });
+    });
+    held.sections_found = (held.sections_found || []).concat((page.sections_found || []).map(function(s) {
+        return Object.assign({ batch: true }, s);
+    }));
+    held.code_batches_read = (held.code_batches_read || 1) + 1;
+    return held;
+}
+
+// A batch could not be searched: nothing is sent (a scrape missing some
+// codes would fill those rows as "not on the portal"); the operator reruns.
+function _stopBatchCrawl(state, reason) {
+    console.warn("[Aetna] Crawl stopped: " + reason);
+    _clearCrawlState();
+    try { window.alert("Insurance Auditor: Aetna crawl stopped. " + reason + ". Please run it again."); } catch (e) {}
 }
 
 async function continueAetnaCrawl() {
@@ -375,19 +445,6 @@ async function continueAetnaCrawl() {
     window.__aetnaCrawlBusy = true;
 
     try {
-        if (_isEligibilityResultsPage() && _getCrawlState().stage === "sub_back_to_results") {
-            // Back on the results to fetch the subscriber's DOB: open the Self row.
-            var back = _getCrawlState();
-            var self = _extractStartPage().members.find(function(m) {
-                return _isSelfRelationship(m.relationship) && m._link;
-            });
-            if (!self) { _giveUpOnSubscriberDob("no Self row on the results page"); return; }
-            if (!_subscriberStep(back, "sub_pick")) { _giveUpOnSubscriberDob("too many steps"); return; }
-            self._link.click();
-            _armSubscriberStepTimeout("sub_pick", "the subscriber's page did not open");
-            return;
-        }
-
         if (_isEligibilityResultsPage()) {
             var start = _extractStartPage();
             var existingState = _getCrawlState();
@@ -411,23 +468,25 @@ async function continueAetnaCrawl() {
             return;
         }
 
-        if (_isPatientDetailsPage() && _getCrawlState().stage === "sub_view_patient") {
-            // Dependent's details page: go back to the results.
-            var vp = _getCrawlState();
-            if (!_subscriberStep(vp, "sub_back_to_results")) { _giveUpOnSubscriberDob("too many steps"); return; }
-            if (!_clickByText("Back to Search Results")) { _giveUpOnSubscriberDob("Back to Search Results not found"); return; }
-            _armSubscriberStepTimeout("sub_back_to_results", "the search results did not open");
-            return;
+        if (_isPatientDetailsPage() && _searchFailedOnPage()) {
+            var failed = _getCrawlState();
+            if (failed.stage === "submitted_procedure_codes" || failed.stage === "next_batch") {
+                // Aetna did not answer this batch. Try it once more, then stop.
+                failed.batch_retries = (failed.batch_retries || 0) + 1;
+                if (failed.batch_retries > 1) {
+                    _stopBatchCrawl(failed, "ClaimConnect: " + _searchErrorText());
+                    return;
+                }
+                console.warn("[Aetna] Batch " + ((failed.code_batch || 0) + 1) + " got no response; retrying once.");
+                _saveCrawlState(failed);
+                await _sleep(1500);
+                await _submitProcedureCodeSearch();
+                return;
+            }
         }
 
-        if (_isPatientDetailsPage() && _getCrawlState().stage === "sub_pick") {
-            // Subscriber's details page: open General Benefits.
-            var sp = _getCrawlState();
-            if (!_subscriberStep(sp, "sub_view_benefits")) { _giveUpOnSubscriberDob("too many steps"); return; }
-            _selectGeneralBenefits();
-            await _sleep(300);
-            if (!_clickByText("View Benefits")) { _giveUpOnSubscriberDob("View Benefits not found"); return; }
-            _armSubscriberStepTimeout("sub_view_benefits", "the subscriber's benefits page could not be opened");
+        if (_isPatientDetailsPage() && _getCrawlState().stage === "next_batch") {
+            await _submitProcedureCodeSearch();
             return;
         }
 
@@ -441,45 +500,35 @@ async function continueAetnaCrawl() {
             return;
         }
 
-        if (_isPlanBenefitsPage() && _getCrawlState().stage === "sub_view_benefits") {
-            // Subscriber's Plan Benefits: read the DOB into the held JSON.
-            var sb = _getCrawlState();
-            var held = sb.pending_payload;
-            if (!held) { _clearCrawlState(); return; }
-            var subPatient = getMultiTabValues("Member ID or SSN:");
-            var dob = clean(subPatient.date_of_birth);
-            held.subscriber = Object.assign({}, held.subscriber || {});
-            if (dob && dob !== "N/A") {
-                held.subscriber.date_of_birth = dob;
-                held.subscriber_dob_note = "read from the subscriber's Plan Benefits page";
-            } else {
-                held.subscriber_dob_note = "not shown on the subscriber's Plan Benefits page";
-            }
-            _finishCrawl(held);
-            return;
-        }
-
         if (isBenefitsPage()) {
-            var data = buildAetnaPayload();
             var bs = _getCrawlState();
-            if (_needsSubscriberDob(bs)) {
-                // Dependent: hold this JSON and go fetch the subscriber's DOB.
-                bs.pending_payload = data;
-                bs.subscriber_steps = 0;
-                _subscriberStep(bs, "sub_view_patient");
-                if (!_clickByText("View Patient")) { _giveUpOnSubscriberDob("View Patient not found"); return; }
-                _armSubscriberStepTimeout("sub_view_patient", "the patient page did not open");
+            if (bs.stage === "awaiting_network_choice") {
+                // Already asked on this page (the crawl was re-triggered).
+                if (!document.getElementById("iap-network-choice")) _askNetworkChoice();
                 return;
             }
-            _finishCrawl(data);
+            // Read this batch; if more batches are left, go search the next one.
+            var pagePayload = buildAetnaPayload();
+            bs.pending_payload = bs.pending_payload ? _mergeBatchPayload(bs.pending_payload, pagePayload) : pagePayload;
+            var nextBatch = (bs.code_batch || 0) + 1;
+            if (nextBatch < (bs.code_batch_count || 1)) {
+                bs.code_batch = nextBatch;
+                bs.batch_retries = 0;
+                bs.stage = "next_batch";
+                _saveCrawlState(bs);
+                if (!_clickByText("View Patient")) {
+                    _stopBatchCrawl(bs, "View Patient not found for the next code batch");
+                }
+                return;
+            }
+            // Hold the scrape and ask the operator In or Out on this page.
+            bs.stage = "awaiting_network_choice";
+            _saveCrawlState(bs);
+            _askNetworkChoice();
             return;
         }
 
         var lost = _getCrawlState();
-        if (String(lost.stage || "").indexOf("sub_") === 0) {
-            _giveUpOnSubscriberDob("the subscriber's page did not open as expected");
-            return;
-        }
         if (lost.running) {
             console.warn("[Aetna] Crawl stopped: not a ClaimConnect crawl page.");
             _clearCrawlState();
@@ -495,13 +544,6 @@ async function continueAetnaCrawl() {
 // ══════════════════════════════════════════════════════════════════════════
 // GUARD
 // ══════════════════════════════════════════════════════════════════════════
-
-// Any Plan Benefits page, including a General Benefits one that has no
-// Service Level Benefits table (the subscriber's, opened for the DOB).
-function _isPlanBenefitsPage() {
-    var text = document.body ? document.body.innerText : "";
-    return text.includes("Plan Benefits") && text.includes("Member ID or SSN:") && text.includes("Plan Begin:");
-}
 
 function isBenefitsPage() {
     return document.body?.innerText?.includes("Service Level Benefits");
@@ -868,14 +910,15 @@ window.__claimConnectCrawl = window.__aetnaDownload;
 window.__claimConnectProcedureCodes = PROCEDURE_CODES.slice();
 
 // Stop a crawl that should not continue: the page was reloaded by the user,
-// or the crawl has made no progress for CRAWL_IDLE_LIMIT_MS. A dependent's
-// JSON held for the subscriber detour is downloaded so it is not lost.
+// or the crawl has made no progress for CRAWL_IDLE_LIMIT_MS. A scrape that
+// was complete and only waiting for the In/Out pick is still sent (with no
+// network picked); one stopped mid-batches is not, as it misses codes.
 function _stopCrawl(reason) {
     var state = _getCrawlState();
     if (!state.running) return;
     console.warn("[Aetna] Crawl stopped: " + reason);
-    if (state.pending_payload) {
-        state.pending_payload.subscriber_dob_note = "not captured: " + reason;
+    if (state.pending_payload && state.stage === "awaiting_network_choice") {
+        state.pending_payload.network_choice = null;
         _finishCrawl(state.pending_payload);
     } else {
         _clearCrawlState();
@@ -903,9 +946,9 @@ setTimeout(function() {
         _stopCrawl("no progress for 2 minutes");
         return;
     }
-    // Keep going on every crawl page; on the results page only when the
-    // crawl came back there to fetch the subscriber's DOB.
-    if (state.running && (!_isEligibilityResultsPage() || state.stage === "sub_back_to_results")) {
+    // Keep going on every crawl page except the results page (the operator
+    // picks the patient there).
+    if (state.running && !_isEligibilityResultsPage()) {
         continueAetnaCrawl().catch(function(error) {
             console.error("[Aetna] Automatic crawl continuation failed:", error);
             window.__aetnaCrawlBusy = false;

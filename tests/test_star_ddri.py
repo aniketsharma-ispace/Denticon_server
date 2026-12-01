@@ -1,0 +1,230 @@
+"""
+Star Dental: Delta Dental of Rhode Island exports are audited and fill Star's
+Fill Form (11/30, Michael Durand). Synthetic data only.
+
+Star's DD RI folder is Star's own Delta Dental folder reading this portal's
+export. Only what the portal states is read (user decision, 11/30: portal-
+reading rules only); the scraper's own defaults (preventive in max "Yes",
+D4341 quads "4", ortho deductible "0") and Smile Partners' DD RI defaults
+(family deductible 3×, COB Standard, LOOKUP UNAVAILABLE as Not Covered) are
+checked here to stay out.
+
+Run:  python tests/test_star_ddri.py
+"""
+
+import copy
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from sabrina.star_dental.carriers import carrier_rules
+from sabrina.star_dental.carriers.delta_dental_ri import audit
+from sabrina.star_dental.carriers.delta_dental_ri import portal as ri_portal
+from sabrina.star_dental.portals.delta_dental_ri import _normalize_ddri_portal
+from sabrina.star_dental.prefill import build_prefill as star_prefill
+from sabrina.smile_partners.prefill import build_prefill as smile_prefill
+
+
+def _proc(code, status="COVERED", pct="100 %", freq="N/A", age="N/A", line=None, details=None,
+          history=(), waiting="None", alt="No"):
+    row = {"procedure_code": code, "description": code, "coverage_status": status,
+           "coverage_percentage": pct, "deductible_applies": "No", "waiting_period": waiting,
+           "alternate_benefit": alt, "frequency": freq, "age_limit": age,
+           "history": [{"service_date": d} for d in history]}
+    if line:
+        row["frequency_source"] = line
+        row["frequency_details"] = details or ""
+    return row
+
+
+def _export():
+    return {
+        "ddri_data": True,
+        "patient": {"name": "TEST PATIENT", "subscriber_name": "TEST PATIENT", "member_id": "0001234500",
+                    "dob": "N/A", "relationship": "N/A"},
+        "plan_details": {
+            "insurance_name": "Delta Dental of Rhode Island", "payor_id": "05029",
+            "insurance_address": "P.O. Box 1517, Providence, RI 02901-1517", "insurance_phone": "N/A",
+            "employer_group": "TEST GROUP", "group_number": "1234 - 0001", "effective_date": "N/A",
+            "termination_date": "N/A", "network_status": "Delta Dental PPO Plus PremierTM",
+            "benefit_network_scope": "In Network", "plan_type": "National Coverage",
+            "calendar_year": "01/01/2026 - 12/31/2026", "plan_year_start": "January",
+            "orthodontic_deductible_amount": "0", "orthodontic_deductible_met_amount": "0",
+            "coordination_of_benefits": "N/A", "preventive_in_yearly_max": "Yes",
+            "major_services_paid_on": "Seat Date", "perio_maintenance_after_srp": "N/A",
+            "d4341_quadrants": "4", "deductible_applies_to_preventive": "No",
+            "deductible_applies_to_diagnostic": "No", "waiting_period": "No",
+            "orthodontic_age_limit": "dependent children under the age of 19",
+            "posterior_composite_downgrade": "Yes", "porcelain_posterior_downgrade": "No",
+        },
+        "financials": {"maximums": [], "deductibles": [
+            {"category": "Individual Deductible", "total": "$50.00", "used": "N/A", "remaining": "N/A"}]},
+        "missing_tooth_clause": "No",
+        "dependent_age_limit": "Dependent children are covered under these benefits up until the end of "
+                               "the month that they turn 26.",
+        "benefit_categories": [{"category": "ORTHODONTICS", "services": [
+            {"procedure": "Elective braces and related services", "covered_at": "50%", "waiting_period": "None",
+             "frequency_limitations": "For dependent children under the age of 19. Subject to a lifetime "
+                                      "maximum. No pre-approval required.", "deductible_applies": "No"}]}],
+        "benefit_coverage": {"procedures": [
+            _proc("D0120", freq="2X1Year", line="Oral exam", details="Twice per calendar year"),
+            _proc("D0140", freq="2X1Year", line="Oral exam", details="Twice per calendar year"),
+            _proc("D0150", freq="2X1Year", line="Oral exam", details="Twice per calendar year"),
+            _proc("D0210", freq="1X60Months", line="Complete x-ray series or panoramic film",
+                  history=("05/11/2026",)),
+            _proc("D0330", freq="1X60Months", line="Complete x-ray series or panoramic film"),
+            _proc("D1110", freq="2X1Year", line="Cleaning", history=("05/11/2026",)),
+            _proc("D4910", pct="80 %", freq="2X1Year", line="Periodontal maintenance following active therapy"),
+            _proc("D1206", freq="2X1Year", age="children under age 19", line="Fluoride treatment"),
+            _proc("D2391", pct="80 %", freq="No Frequency", alt="* Yes", waiting="6 Months"),
+            _proc("D2740", pct="50 %", freq="1X60Months", waiting="12 Months"),
+            _proc("D4341", pct="80 %", freq="1X24Months"),
+            _proc("D8080", pct="50 %", age="dependent children under the age of 19"),
+            _proc("D8090", pct="50 %", age="dependent children under the age of 19"),
+            _proc("D9944", status="NOT COVERED", pct="N/A", freq="NC"),
+            _proc("D9230", status="LOOKUP UNAVAILABLE", pct="N/A", freq="NC"),
+        ]},
+    }
+
+
+def _cell(result, code, column):
+    return next((g["value"] for g in result["grid"] if g["code"] == code and g["column"] == column), None)
+
+
+def _field(result, name):
+    return next((f["value"] for f in result["fields"] if f["name"] == name), None)
+
+
+def _question(result, name):
+    return next((q["value"] for q in result["questions"] if q["question"] == name), None)
+
+
+def _audit_rows(sheet_fields, raw):
+    parsed = {"fields": sheet_fields, "benefit_rows": {}, "fee_schedule": "", "marker_count": 99}
+    result = audit.compare_sabrina_to_portal(parsed, raw)
+    return {row["key"]: row for s in result["sections"] for row in s["rows"]}
+
+
+class RecognisedForStar(unittest.TestCase):
+    def test_goes_to_star_delta_dental_ri(self):
+        self.assertEqual(carrier_rules(_export())[0], "delta_dental_ri")
+        self.assertEqual(carrier_rules({"portal_data": _export()})[0], "delta_dental_ri")
+
+
+class PortalReading(unittest.TestCase):
+    def setUp(self):
+        self.procs = {p["procedure_code"]: p for p in
+                      _normalize_ddri_portal(_export())["benefit_coverage"]["procedures"]}
+
+    def test_frequency_percent_and_age(self):
+        p = self.procs
+        self.assertEqual((p["D0120"]["frequency_limit"], p["D0120"]["benefit_level"]), ("2X1Year", "100%"))
+        self.assertEqual(p["D1206"]["age_limit"], "19")
+
+    def test_not_covered_is_nc(self):
+        self.assertEqual((self.procs["D9944"]["benefit_level"], self.procs["D9944"]["frequency_limit"]),
+                         ("Not Covered", "NC"))
+
+    def test_lookup_unavailable_states_nothing(self):
+        # The scraper writes NC on a code it could not look up; that is not the plan's answer.
+        self.assertEqual((self.procs["D9230"]["benefit_level"], self.procs["D9230"]["frequency_limit"]), ("", ""))
+        self.assertIsNone(_cell(star_prefill(_export(), "In"), "D9230", "frequency"))
+
+
+class DefaultsStayOut(unittest.TestCase):
+    """Values the scraper or Smile's DD RI supply without the portal stating them."""
+
+    def setUp(self):
+        self.result = star_prefill(_export(), "In")
+        self.bd = ri_portal._portal_breakdown(_export())
+
+    def test_no_four_quads_and_no_preventive_in_max(self):
+        self.assertIsNone(_question(self.result, "SRPQuadsperday?"))
+        self.assertNotEqual(self.bd.get("prev_in_max"), "Yes")
+
+    def test_no_ortho_deductible_zero_without_a_listed_one(self):
+        self.assertIsNone(_field(self.result, "benefitsInfo.orthoDedAmount"))
+
+    def test_no_family_deductible_derived(self):
+        self.assertIsNone(_field(self.result, "insuranceDetails.familyDeductible"))
+
+    def test_no_cob_default(self):
+        self.assertIsNone(_field(self.result, "insuranceDetails.coordinationOfBenefits"))
+
+    def test_deductible_used_na_is_unknown(self):
+        self.assertIsNone(_field(self.result, "benefitsInfo.individualMetAmount"))
+        self.assertIsNone(_field(self.result, "benefitsInfo.individualDeductibleMet"))
+        self.assertEqual(_field(self.result, "insuranceDetails.individualDeductible"), "50")
+
+    def test_smile_still_reads_its_own_way(self):
+        self.assertEqual(smile_prefill(_export(), "In")["carrier"], "delta_dental_ri")
+
+
+class StarConventions(unittest.TestCase):
+    def setUp(self):
+        self.result = star_prefill(_export(), "In")
+
+    def test_share_questions_from_the_benefit_line(self):
+        self.assertEqual([_question(self.result, q) for q in (
+            "D0120andD0140sharefreq?", "FMXandPanosharefreq?", "ProphyandPeriomaintenancesharefreq?")],
+            ["Yes", "Yes", "No"])
+
+    def test_ortho_age_ceilings(self):
+        self.assertEqual(_cell(self.result, "DependentAgeLimit?", "ageLimit"), "19")
+        self.assertIsNone(_cell(self.result, "SubscriberAgeLimit?", "ageLimit"))
+
+    def test_history_window(self):
+        rows = _audit_rows({"d0210__hist": "NH", "d0330__hist": "NH", "in_network": "In"}, _export())
+        self.assertEqual((rows["d0210__hist"]["status"], rows["d0330__hist"]["status"]), ("mismatch", "match"))
+
+    def test_no_d0150_per_provider_from_a_plain_frequency(self):
+        self.assertIsNone(_cell(self.result, "D0150freqperprovider?", "frequency"))
+
+
+class FillForm(unittest.TestCase):
+    def test_network_from_the_benefit_scope(self):
+        result = star_prefill(_export(), "")
+        self.assertEqual((result["network"], result["network_from_scrape"]), ("In", True))
+        with self.assertRaises(ValueError):
+            star_prefill(_export(), "Out")
+        raw = _export()
+        raw["plan_details"]["benefit_network_scope"] = "N/A"
+        with self.assertRaises(ValueError):
+            star_prefill(raw, "")                     # not stated: the user picks
+
+    def test_form_cells(self):
+        result = star_prefill(_export(), "")
+        self.assertEqual([_field(result, n) for n in (
+            "insuranceDetails.planType", "insuranceDetails.calendarorfiscal", "insuranceDetails.planDay",
+            "benefitsInfo.orthoMaximumCovered", "insuranceDetails.individualDeductibleAppliesPrev",
+            "insuranceDetails.waitingPeriodFlag", "insuranceDetails.preventive", "insuranceDetails.basic",
+            "insuranceDetails.major", "insuranceDetails.planMonth")],
+            ["PPO", "Calendar", "1", "Lifetime", "No", "Yes", "100", "80", "50", "January"])
+
+    def test_questions(self):
+        result = star_prefill(_export(), "")
+        self.assertEqual([_question(result, q) for q in (
+            "DoesMissingToothClauseApply?", "Aremajorpaidatpreporseatdate?",
+            "Posteriorcompositedowngrade?", "CrownDowngradebasedonmaterial?")], ["No", "Seat", "Yes", "No"])
+
+    def test_waiting_periods_per_code(self):
+        rows = star_prefill(_export(), "")["waiting_periods"]
+        self.assertEqual([(r["applies_to"], r["period"], r["unit"]) for r in rows],
+                         [("Basic", "6", "Months"), ("Major", "12", "Months")])
+
+    def test_family_answers_only_with_a_family_deductible(self):
+        self.assertIsNone(_field(star_prefill(_export(), ""), "insuranceDetails.familyDeductibleAppliesPrev"))
+        raw = _export()
+        raw["financials"]["deductibles"].append(
+            {"category": "Family Deductible", "total": "$150.00", "used": "$0.00", "remaining": "$150.00"})
+        result = star_prefill(raw, "")
+        self.assertEqual((_field(result, "insuranceDetails.familyDeductible"),
+                          _field(result, "insuranceDetails.familyDeductibleAppliesPrev")), ("150", "No"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
