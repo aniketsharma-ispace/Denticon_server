@@ -491,6 +491,117 @@ _audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]
 check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
       (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
 
+# BPO 11/30 (out-of-network 324069 / 326698 / 325271): the scrape read every
+# Maximums card as N/A, and the Fill Form still wrote 0 met for both deductibles.
+r_ml4 = build_prefill(ml4, "In")
+check("MetLife: deductible cards not read → amounts met left blank, not 0",
+      [field(r_ml4, "benefitsInfo.individualMetAmount"), field(r_ml4, "benefitsInfo.familyMetAmount")],
+      [None, None])
+check("MetLife: a plan with no deductible still reads 0 met",
+      [field(r_ml, "benefitsInfo.individualMetAmount"), field(r_ml, "benefitsInfo.familyMetAmount")],
+      ["0", "0"])
+check("MetLife: a deductible card that was read keeps its amount met",
+      field(r_ml2, "benefitsInfo.individualMetAmount"), "0")
+
+print("── GUARDIAN: BPO QA 11/30 ──")
+# A made-up Guardian export (no real patient) in the shape content_guardian.js
+# sends. BPO QA 11/30: Relation to Insured and Calendar/Fiscal not filled;
+# "No Frequency" where Guardian gives no frequency (should be "Frequency not
+# available"); and an answer with no benefits in it filled 33 fields.
+
+
+def _gd_row(service, in_pct, messages=()):
+    return {"service": service, "category": None, "message": list(messages), "last_visit_date": None,
+            "ehb_plan_indicator": "N",
+            "coinsurance": [{"network": "DG Preferred", "amount": in_pct},
+                            {"network": "Out-Network", "amount": in_pct}] if in_pct else []}
+
+
+def _gd_rec(code, covered, service, frequency, pct="", messages=(), status="Derived from Guardian Plan Options"):
+    return {"code": code, "covered": covered, "coverage_status": {True: "Covered", False: "Not Covered"}.get(
+                covered, "Not Determined"),
+            "dental_service": service, "frequency": frequency, "age_limit": None, "age_eligible": None,
+            "last_visit_date": None, "message": list(messages), "lookup_status": status,
+            "coinsurance": [{"network": "DG Preferred", "amount": pct},
+                            {"network": "Out-Network", "amount": pct}] if pct else []}
+
+
+_GD_XRAY = ["Intraoral periapical and occlusal x-rays (D0220, D0230, D0240) are covered up to a maximum "
+            "allowable amount of a full mouth series of x-rays (D0210)."]
+_GD_PALL = ["Palliative (emergency) treatment (D9110) is covered with no frequency limitation."]
+GD = {
+    "source": "Guardian", "scraped_at": "2026-11-30T18:00:00.000Z", "patient_name": "TEST SPOUSE",
+    "relation_to_member": "W",
+    "plan_information": {"benefit_period": "January 01 - December 31", "date_of_birth": "02/03/1972",
+                         "dependent_age_limit": "26", "orthodontics_age_limit": "99",
+                         "group_name": "TEST CO", "group_number": "00012345",
+                         "plan_type": "Dentalguard Preferred", "missing_tooth_exclusion_applies": False},
+    "effective_dates_of_coverage": [
+        {"service_category": c, "effective_date": "01/01/25", "in_network_deductible_waived": w,
+         "out_network_deductible_waived": w} for c, w in (("Preventive", "Y"), ("Basic", "N"), ("Major", "N"))],
+    "deductibles": [
+        {"coverage": "Individual Dental", "network": "DG Preferred", "deductible": "$50.00",
+         "met_to_date": "$0.00", "remaining_deductible": "$50.00"}],
+    "plan_allowance": [
+        {"coverage": "Dental", "network": "DG Preferred", "yearly_plan_limit": "$2000.00",
+         "year_met_to_date": "$623.00", "remaining_individual_maximum": "$1377.00"}],
+    "plan_options": [
+        _gd_row("Exams/Oral Evaluations", "100%"), _gd_row("X-Rays", "100%", _GD_XRAY),
+        _gd_row("Palliative Emergency Treatment", "100%", _GD_PALL),
+        _gd_row("Repair/Reline/Rebase", "50%"), _gd_row("Other Basic", None, ["(D4381) is not covered."]),
+    ],
+    "procedure_codes": [
+        _gd_rec("D0120", True, "Exams/Oral Evaluations", "twice in any 12 consecutive month period", "100%"),
+        _gd_rec("D0140", True, "Exams/Oral Evaluations", "Frequency not available", "100%"),
+        _gd_rec("D0220", True, "X-Rays", "Frequency not available", "100%", _GD_XRAY),
+        _gd_rec("D9110", True, "Palliative Emergency Treatment", "Frequency not available", "100%", _GD_PALL),
+        _gd_rec("D2980", True, "Repair/Reline/Rebase", "Frequency not available", "50%",
+                status="Guardian CDT code search"),
+        _gd_rec("D4381", False, "Other Basic", "Frequency not available"),
+        _gd_rec("D5899", None, None, "Frequency not available", status="No matching Guardian Plan Options row"),
+    ],
+}
+r_gd = build_prefill(GD, "In")
+check("Guardian export read by the Guardian folder", r_gd["carrier"], "guardian")
+check("Guardian: relation W → Spouse, January benefit period → Calendar",
+      [field(r_gd, "demographic.relationToInsured"), field(r_gd, "insuranceDetails.calendarorfiscal")],
+      ["Spouse", "Calendar"])
+from sabrina.smile_partners.carriers.guardian.prefill import _relation as _gd_relation   # noqa: E402
+check("Guardian: relation codes and words",
+      [_gd_relation(v) for v in ("M", "W", "H", "Husband", "Son", "D", "S", "")],
+      ["Self", "Spouse", "Spouse", "Spouse", "Dependent", "Dependent", None, None])
+gd_fy = _c25.deepcopy(GD)
+gd_fy["plan_information"]["benefit_period"] = "July 01 - June 30"
+check("Guardian: a benefit period starting in July → Fiscal",
+      field(build_prefill(gd_fy, "In"), "insuranceDetails.calendarorfiscal"), "Fiscal")
+check("Guardian: a stated frequency is kept", cell(r_gd, "D0120", "frequency"), "2X12Months")
+check("Guardian: no frequency stated → Frequency not available (was blank, or No Frequency)",
+      [cell(r_gd, c, "frequency") for c in ("D0140", "D0220", "D2980")],
+      ["Frequency not available"] * 3)
+check("Guardian: 'with no frequency limitation' stays No Frequency",
+      cell(r_gd, "D9110", "frequency"), "No Frequency")
+check("Guardian: Not Covered stays NC; a code Guardian did not answer stays blank",
+      [cell(r_gd, "D4381", "frequency"), cell(r_gd, "D5899", "frequency"), cell(r_gd, "D5899", "percentage")],
+      ["NC", None, None])
+check("Guardian: one Frequency cell per code",
+      sum(1 for g in r_gd["grid"] if g["code"] == "D2980" and g["column"] == "frequency"), 1)
+from sabrina.smile_partners.portals.guardian import _normalize_guardian_portal as _gd_norm   # noqa: E402
+_gd_audit = {p["procedure_code"]: p["frequency_limit"] for p in _gd_norm(GD)["benefit_coverage"]["procedures"]
+             if p["procedure_code"] in ("D0140", "D0220", "D2980")}
+check("Guardian audit unchanged: D0220 / D2980 No Frequency, D0140 unstated",
+      _gd_audit, {"D0140": "", "D0220": "No Frequency", "D2980": "No Frequency"})
+gd_empty = _c25.deepcopy(GD)
+for _row_ in gd_empty["plan_options"]:
+    _row_["coinsurance"], _row_["message"] = [], []
+try:
+    build_prefill(gd_empty, "In")
+    _gd_refusal = ""
+except ValueError as _e:
+    _gd_refusal = str(_e)
+check("Guardian: an answer with no percentage on any Plan Options row is refused",
+      "came without its benefits" in _gd_refusal, True)
+check("…and the scrape can still be matched to its patient", member_key(gd_empty)[1], "02/03/1972")
+
 print("── STAR DENTAL: ITS OWN FILL FORM (ClientID 19, 11/26) ──")
 # sabrina/star_dental/prefill.py: Star's own copy, run on Star's carrier
 # readers, with the rows of Star's Insurance Plan Breakdown.

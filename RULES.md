@@ -331,6 +331,24 @@ BPO feedback; Fill Form only (`carriers/metlife/prefill.py`, `prefill_export`). 
 - **D4910 History = D1110's date** whenever the plan combines the frequency limitation for cleanings and periodontal maintenance, whatever combined limit it states, "The combined limit is 0" included. Both codes get every date either carries: D1110 11/19/26 and D4910 "—" fill D4910 11/19/2026. Before, a limit of 0 filled D4910 NH, which on an existing plan overwrote the date already on the form. The audit still shares them only when the limit is above 0 (team rule, 11/20).
 - **"We cannot currently provide coverage information on the details shared."** leaves the code blank, so the panel lists it to check. It has only ever been seen on D5899. A stated "*NOT COVERED" is still 0 / NC. The audit still reads the message as Not Covered (team rule, 11/10).
 
+# Sabrina Fill Form: MetLife and Guardian QA (Smile Partners) [12/01]
+
+From the BPO's 11/30 rows in `AI Automation QA.xlsx`, reproduced on the scrapes in `data/scrapes.db`.
+
+**MetLife**
+- **D5899 blank, D4910 history = D1110's:** fixed by the 11/30 change above, which the server was not yet running when the BPO tested.
+- **Out-of-network maximums and deductibles blank (extension 1.76):** the scraper read the Maximums tab before its cards had loaded, after it switched them to Out-of-Network. Every card came back "N/A", while the provisions below them were read. Three patients were each scraped twice: N/A the first time, in full the second. The crawl now waits up to 10 s for a card to show an amount before reading them. "Preventative Included in Yearly Max?" and Ortho Maximum Covered were blank for the same reason.
+- **Amount met with no deductible read:** when a deductible card came back N/A, its amount met was filled as 0 (the shared breakdown turns an unread amount met into 0.00). Now it is left unstated, for both the Fill Form and the audit (`carriers/metlife/portal.py`, `_breakdown_for_sheet`, the same guard Guardian already had). A plan with no deductible still reads 0 met.
+
+**Guardian** (new `carriers/guardian/prefill.py`; the audit reads as before)
+- **Relation to Insured:** from Guardian's relation code: M → Self; W / H → Spouse; C / D → Dependent. The printout's words are read too (Husband, Son). "S" is left blank, since it could mean spouse or son.
+- **Calendar/Fiscal:** a benefit period starting in January → Calendar, any other month → Fiscal.
+- **Frequency not available:** a covered code Guardian gives no frequency for is filled "Frequency not available", for all codes. This covers codes that were blank (D0140, D4346) and codes that were "No Frequency" because their CDT code search answer named no limit (D2980, D4260) or a sentence of their own covered them without one (D0220). "No Frequency" stays only where Guardian says "with no frequency limitation". Codes Guardian did not answer stay blank. The audit still reads those silences as before.
+- **An answer with no benefits in it is refused:** Guardian sometimes answers with every service listed but no percentage on any Plan Options row. Every code then reads Not Determined; the form got 33 fields and no benefits, and the amounts disagreed with the full answer given a minute earlier. Fill from portal now refuses such a scrape and asks for the patient to be reloaded on Guardian and crawled again.
+- **Still blank, by the 11/02 rule:** D7140 / D7210 / D9944 come only from Guardian's CDT code search, and on those crawls the search failed (HTTP 403, or "We're updating our system"). D5899 / D5995 have no Plan Options row. D6057 / D6058's Implants row has no percentage. Crawl offers the missing searches again.
+
+The Smile prefill engine gained two optional hooks for this: `unusable(raw)`, which refuses the fill with a message, and `"replace": True` on a `form_only` grid item, so the carrier's reading replaces the spec's cell. Star's engine already had `replace`.
+
 # Sabrina Fill Form: field names checked against the live forms [11/30]
 
 The BPO compared each client's Fill Form on UAT with its tab of the All Clients Excel (`Material/Sabrinaa Int/Sabrina field name mismatches - Smile Star Jefferson (30-Nov-2026).txt`). It agrees with what the Fill Form had already shown (Tyler Wright's Cigna Details list): Star's question rows carry the Excel wording, its code rows end with the code ("Restorative Onlay / Inlay D2610"), and it has a "Coverage" row and "Is D8090 … a covered benefit?". Smile's spec already uses its form's names (D1510, D4381, Ortho Coverage).
