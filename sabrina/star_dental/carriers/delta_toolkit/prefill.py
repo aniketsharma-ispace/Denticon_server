@@ -55,6 +55,19 @@ _RELATIONS = (
 )
 
 
+def form_frequency(value) -> str | None:
+    """
+    A covered code whose frequency the Toolkit doesn't state is read as
+    "Frequency not available", and the form has that option: fill it as is,
+    not as "No Frequency" (AI Automation QA 1, 12/01; same as Smile Partners).
+    "No Frequency" stays for a code the Toolkit says has no limit. None hands
+    every other value to the shared reading.
+    """
+    if str(value or "").strip().lower() == "frequency not available":
+        return "Frequency not available"
+    return None
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Star's Fill Form cells the Toolkit export states but Star's sheet doesn't

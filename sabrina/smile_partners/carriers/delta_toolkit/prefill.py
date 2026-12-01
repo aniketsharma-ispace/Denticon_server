@@ -32,6 +32,19 @@ def scrape_network(portal_raw: dict) -> str | None:
     return None
 
 
+def form_frequency(value) -> str | None:
+    """
+    A covered code whose frequency the Toolkit doesn't state is read as
+    "Frequency not available", and the form has that option: fill it as is,
+    not as "No Frequency" (AI Automation QA 1, 12/01). "No Frequency" stays for
+    a code the Toolkit says has no limit ("no time limitation"). None hands
+    every other value to the shared reading.
+    """
+    if str(value or "").strip().lower() == "frequency not available":
+        return "Frequency not available"
+    return None
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  FILL FORM CELLS THE SHEET DOESN'T PRINT (11/25 review)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -85,7 +98,8 @@ _ORTHO_TIMING = {
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment
-    Timing, from the Toolkit export itself (11/25).
+    Timing, from the Toolkit export itself (11/25), and the perio maintenance
+    after SRP default (12/01).
     """
     raw = values.get("_raw") or {}
     out = []
@@ -133,4 +147,10 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "ortho_information.orthoPaymentSchedule",
                         "label": "Ortho Payment Timing"})
+
+    # When Is First Perio Maintenance Allowed After SRP? — the Toolkit never
+    # states it: "Not available in website" by default (AI Automation QA 1, 12/01).
+    out.append({"question": "WhenIsFirstPerioMaintenanceAllowedAfterSRP?",
+                "value": "Not available in website", "level": "plan",
+                "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
     return out
