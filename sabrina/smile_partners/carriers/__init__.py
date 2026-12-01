@@ -33,6 +33,7 @@ CARRIERS = {
     "aetna":        "Aetna",
     "cigna":        "Cigna",
     "delta_dental": "Delta Dental",
+    "delta_dental_nj": "Delta Dental New Jersey",
     "delta_dental_ri": "Delta Dental of Rhode Island",
     "delta_mo":     "Delta Dental of Missouri",
     "delta_toolkit": "Delta Dental Office Toolkit",
@@ -48,6 +49,7 @@ _SOURCE_INSURER = {
     "aetna":           "aetna",
     "cigna":           "cigna",
     "delta dental":    "delta_dental",
+    "delta dental nj": "delta_dental_nj",
     "delta dental mo": "delta_mo",
     "guardian":        "guardian",
     "united concordia": "ucci",
@@ -107,6 +109,7 @@ def detect_carrier(portal_raw) -> str | None:
     from ..portals.aetna import _is_aetna_portal
     from ..portals.cigna import _is_cigna_portal
     from ..portals.delta_dental import _is_dd_portal
+    from ..portals.delta_dental_nj import _is_dd_nj_portal
     from ..portals.delta_mo import _is_dd_mo_portal
     from ..portals.delta_toolkit import _is_dd_toolkit_portal
     from ..portals.guardian import _is_guardian_portal
@@ -115,6 +118,8 @@ def detect_carrier(portal_raw) -> str | None:
     candidates = [portal_raw] + [portal_raw[key] for key in _WRAPPERS
                                  if isinstance(portal_raw.get(key), dict)]
     for candidate in candidates:
+        if _is_dd_nj_portal(candidate):
+            return "delta_dental_nj"
         if _is_aetna_portal(candidate):
             return "aetna"
         if _is_cigna_portal(candidate):

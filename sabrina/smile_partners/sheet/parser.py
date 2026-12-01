@@ -224,6 +224,21 @@ def _any_label_at(words: list[str], i: int) -> bool:
     return False
 
 
+def _inside_known_label(words: list[str], position: int, target: str) -> bool:
+    """Prevent a short field label from matching inside a longer printed label."""
+    for start in range(position):
+        first = _norm_label(words[start]).split()
+        if not first:
+            continue
+        for label in _LABELS_BY_FIRST.get(first[0], ()):
+            if label == target:
+                continue
+            span = _label_span(words, start, label)
+            if span and position < start + span:
+                return True
+    return False
+
+
 def _refine_inline(kind: str, inline: str) -> str | None:
     """
     Validate an inline (same-line) value against the kind of cell expected.
@@ -408,7 +423,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not span:
+                if not span or _inside_known_label(words, p, target):
                     continue
 
                 # (a) value on the label's own line, up to the next label

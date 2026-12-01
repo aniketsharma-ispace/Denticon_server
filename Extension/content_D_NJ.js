@@ -1,0 +1,888 @@
+// content_D_NJ.js - Delta Dental NJ (deltadentalnj.com Provider Portal) Scraper
+
+const clean = (s) => (s || "").trim().replace(/\s+/g, ' ');
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// CDT codes — grouped into batches of 10
+// Portal only allows 5 codes per search, so each batch is further split below
+const BATCH_1 = ["D0120", "D0180", "D0140", "D0150", "D0274", "D0210", "D0330", "D0220", "D0364", "D0431"];
+const BATCH_2 = ["D1110", "D1120", "D1206", "D1351", "D1510", "D2391", "D2740", "D2950", "D2962", "D6750"];
+const BATCH_3 = ["D5110", "D9110", "D9222", "D9230", "D9243", "D9310", "D9944", "D4341", "D4355", "D4346"];
+const BATCH_4 = ["D4910", "D4381", "D4260", "D4249", "D3310", "D3330", "D7140", "D7210", "D7240", "D7953"];
+const BATCH_5 = ["D6010", "D6056", "D2160", "D2791", "D0603", "D3331", "D3320", "D3332", "D3346", "D3347"];
+const BATCH_6 = ["D3348", "D3351", "D3353", "D3410", "D3421", "D3430", "D4240", "D4261", "D4263", "D4264"];
+const BATCH_7 = ["D4266", "D4274", "D4320", "D6100", "D7250", "D7220", "D7230", "D7280", "D7283", "D7285"];
+const BATCH_8 = ["D7286", "D7310", "D7311", "D7320", "D7510", "D7511", "D7951", "D7960", "D7963", "D7970"];
+const BATCH_9 = ["D9223", "D9610", "D9612", "D8020", "D8050", "D8060", "D8070", "D8080", "D8090", "D4342"];
+const BATCH_10 = ["D6240", "D5211", "D2954", "D2392", "D2393", "D2394", "D6740", "D6245", "D3110", "D3220"];
+const BATCH_11 = ["D3240", "D4273", "D4275", "D4277", "D4321", "D6013", "D6057", "D6065", "D7241", "D7961"];
+const BATCH_12 = ["D0367", "D0380", "D7251", "D6104", "D7921", "D7952", "D7956", "D0230", "D1208", "D9945"];
+const BATCH_13 = ["D2140", "D2150", "D2161", "D2961", "D4267", "D5810", "D5925", "D5511", "D6058", "D0240"];
+const BATCH_14 = ["D0272", "D1330", "D1354", "D1516", "D1575", "D2330", "D2335", "D2929", "D2930", "D2933"];
+const BATCH_15 = ["D2934", "D2952", "D7962", "D9244", "D9247", "D9420", "D9920", "D0365", "D0366", "D0368"];
+const BATCH_16 = ["D0801", "D1352", "D2331", "D3221", "D5911", "D9239", "D2991", "D3425", "D7410", "D7411"];
+const BATCH_17 = ["D7450", "D7451", "D5730", "D2920", "D6106", "D9910", "D9911", "D0277", "D2751", "D2931"];
+const BATCH_18 = ["D5120", "D5130", "D5140", "D5212", "D5750", "D5751", "D5225", "D5226", "D5731", "D7111"];
+const BATCH_19 = ["D6061", "D0350", "D8670", "D0160", "D6110", "D6190", "D3120", "D2610", "D2642", "D2750"];
+const BATCH_20 = ["D5650", "D5821", "D5912", "D9630", "D9946", "D9947", "D4921", "D8220", "D8680", "D5995"];
+const BATCH_21 = ["D5899", "D2980", "D2520", "D2194", "D5940", "D9311", "D8040", "D9932", "D5510", "D7950"];
+const BATCH_22 = ["D7971", "D2959", "D2620", "D5860", "D5740", "D5982", "D6194", "D7259", "D9430", "D8010"];
+const BATCH_23 = ["D2332", "D9245", "D9246"];
+
+const MAX_PER_SEARCH = 5; // portal hard limit
+const NJ_NETWORK_CLASS_BY_CODE = {
+    D2160: "Amalgam",
+    D2391: "Amalgam",
+    D2740: "Dental Crowns",
+    D2950: "Dental Crowns",
+    D2980: "Dental Crowns",
+    D3310: "Endodontics",
+    D4260: "Surgical Perio",
+    D4341: "Root Plane/Scale",
+    D5110: "Dentures and Partials",
+    D5212: "Dentures and Partials",
+    D6010: "Implants",
+    D6057: "Implants",
+    D6058: "Implants",
+    D6750: "Fixed Partial Dentures",
+    D7140: "Simple Extractions",
+    D7210: "Amalgam",
+    D9243: "IV Sedation",
+    D9944: "Occlusal Guard",
+};
+
+console.log("Delta Dental NJ scraper initialized");
+
+// ══════════════════════════════════════════════════════════════════════════
+// STATE DETECTION — this script is shared across NJ/MA/WA/AR (and any other
+// state on the same Smile/Provider Portal platform). Every hostname follows
+// the same pattern: deltadental<state>.com (e.g. deltadentalma.com,
+// deltadentalnj.com). Extract the 2-letter code from the CURRENT page's own
+// hostname rather than hardcoding one state, so the same script produces the
+// correct filename/source label on whichever site it's actually running on.
+// ══════════════════════════════════════════════════════════════════════════
+
+function getStateCode() {
+    const m = window.location.hostname.match(/deltadental([a-z]{2})\.com/i);
+    if (m) return m[1].toUpperCase();
+    console.warn(`[DeltaDentalState] Could not detect state code from hostname "${window.location.hostname}" — falling back to "NJ".`);
+    return "NJ"; // this build targets deltadentalnj.com
+}
+
+const STATE_CODE = getStateCode();
+console.log(`Delta Dental scraper running on state: ${STATE_CODE}`);
+
+// ══════════════════════════════════════════════════════════════════════════
+// SECTION 1: PATIENT INFO
+// ══════════════════════════════════════════════════════════════════════════
+
+function scrapePatientInfo() {
+    const info = {};
+    const readSummaryValue = (labelText) => {
+        const label = labelText.toLowerCase();
+        const labelElement = Array.from(document.querySelectorAll(
+            'label, span, strong, b, td, th, p, div'
+        )).find(el =>
+            clean(el.innerText).replace(/:$/, '').toLowerCase() === label
+        );
+
+        let current = labelElement;
+        for (let depth = 0; depth < 5 && current; depth++, current = current.parentElement) {
+            const rowText = clean(current.innerText);
+            if (rowText.length > 250) continue;
+            const value = rowText.replace(
+                new RegExp(`^${labelText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:?\\s*`, 'i'),
+                ''
+            ).trim();
+            if (value && value.length < rowText.length) return value;
+        }
+
+        // Some portal summary rows render the label and value as adjacent
+        // text without a label-only element. Fall back to the rendered page
+        // text so those rows are still captured.
+        const escapedLabel = labelText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const pageText = document.body?.innerText || '';
+        const match = pageText.match(new RegExp(
+            `(?:^|\\n)\\s*${escapedLabel}\\s*:?\\s*([^\\r\\n]+)`,
+            'i'
+        ));
+        return match ? clean(match[1]) : '';
+    };
+
+    // Page title: "Benefits for [Name]"
+    document.querySelectorAll('h1, h2, h3').forEach(el => {
+        const m = clean(el.innerText).match(/Benefits for (.+)/i);
+        if (m && !info.patient_name) info.patient_name = m[1].trim();
+    });
+
+    // ── Left panel: div[data-js="providerPatientSubscriptionDetails"] ──
+    // Each row: .cpbResultsRow → .cpbDetailLabel1 (label) + .cpbDetailResult1 (value)
+    const leftPanel = document.querySelector('[data-js="providerPatientSubscriptionDetails"]');
+    if (leftPanel) {
+        leftPanel.querySelectorAll('.cpbResultsRow').forEach(row => {
+            const label = clean(row.querySelector('.cpbDetailLabel1')?.innerText || '').replace(/:$/, '').toLowerCase();
+            const valueEl = row.querySelector('.cpbDetailResult1');
+            if (!label || !valueEl) return;
+            const value = clean(valueEl.innerText);
+
+            if (label.includes('request date'))                             info.request_date = value;
+            else if (label.includes('subscriber name'))                     info.subscriber_name = value;
+            else if (
+                label.includes('member id') ||
+                label.includes('member #') ||
+                label === 'member number' ||
+                label.includes('subscriber #') ||
+                label === 'subscriber number'
+            ) info.subscriber_number = value;
+            else if (label.includes('date of birth')) {
+                // Value contains date + optional "Age: 58" span
+                const ageMatch = value.match(/Age:\s*(\d+)/);
+                if (ageMatch) {
+                    info.age = ageMatch[1];
+                    info.date_of_birth = value.replace(/\s*Age:\s*\d+/, '').trim();
+                } else {
+                    info.date_of_birth = value;
+                }
+            }
+            else if (label.includes('coverage is'))                        info.coverage_status = value;
+            else if (label.includes('effective date'))                      info.effective_date = value;
+            else if (label.includes('eligible through'))                    info.eligible_through = value;
+            else if (label.includes('coverage level'))                      info.coverage_level = value;
+            else if (label.includes('payment level'))                       info.payment_level = value;
+            else if (label.includes('cob coverage type'))                   info.cob_coverage_type = value;
+            else if (label.includes('plan type'))                           info.plan_type = value;
+            else if (label.includes('group #') || label === 'group number') info.group_number = value;
+            else if (label.includes('group name'))                          info.group_name = value;
+            else if (label.includes('claim submit'))                        info.claim_submit_time_limit_days = value;
+        });
+    }
+
+    // ── Right panel: div[data-js="patientBenefitDeductibles"] ──
+    // Rows: .cpbResultsRowRight3 → .cpbDetailLabel + .cpbDetailResult / .cpbDetailResultRight
+    const rightPanel = document.querySelector('[data-js="patientBenefitDeductibles"]');
+    if (rightPanel) {
+        rightPanel.querySelectorAll('.cpbResultsRowRight3').forEach(row => {
+            const labelEl = row.querySelector('.cpbDetailLabel');
+            const valueEl = row.querySelector('.cpbDetailResultRight, .cpbDetailResult');
+            if (!labelEl || !valueEl) return;
+            const label = clean(labelEl.innerText).replace(/:$/, '').toLowerCase();
+            const value = clean(valueEl.innerText);
+
+            if (label.includes('benefit period'))             info.benefit_period = value;
+            else if (label.includes('annual maximum'))        info.individual_annual_maximum = value;
+            else if (label.includes('family') && label.includes('deductible'))
+                info.family_deductible = value;
+            else if (label.includes('deductible'))            info.individual_deductible = value;
+            else if (label.includes('dependent eligibility')) info.dependent_eligibility = value;
+            else if (label.includes('student eligibility'))   info.student_eligibility = value;
+        });
+    }
+
+    // The benefit-year range is printed above the maximums, outside the
+    // deductible panel. Read it from its own result row rather than guessing
+    // the plan year from the member's effective date.
+    info.service_year = readSummaryValue('Service year');
+    info.individual_annual_maximum = readSummaryValue('Plan Maximum')
+        || info.individual_annual_maximum;
+    info.orthodontic_maximum = readSummaryValue('Orthodontic Maximum');
+
+    return info;
+}
+
+function askDeltaDentalNetwork() {
+    return new Promise(resolve => {
+        document.getElementById("dd-nj-network-choice")?.remove();
+
+        const overlay = document.createElement("div");
+        overlay.id = "dd-nj-network-choice";
+        overlay.style.cssText = [
+            "position:fixed", "inset:0", "z-index:2147483647", "display:flex",
+            "align-items:center", "justify-content:center", "background:rgba(15,23,42,.55)",
+            "font:14px/1.45 Arial,sans-serif"
+        ].join(";");
+
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.style.cssText = [
+            "width:380px", "max-width:calc(100vw - 32px)", "background:#fff",
+            "color:#172033", "border-radius:10px", "box-shadow:0 12px 36px rgba(0,0,0,.28)",
+            "padding:20px"
+        ].join(";");
+
+        const title = document.createElement("div");
+        title.textContent = "Select provider network";
+        title.style.cssText = "font-weight:700;font-size:18px;margin-bottom:8px;color:#087c32";
+        const description = document.createElement("div");
+        description.textContent =
+            "Choose the network to use for procedure benefit comparisons. " +
+            "All network values will also be saved in the export.";
+        description.style.cssText = "margin-bottom:16px;color:#475569";
+        dialog.append(title, description);
+
+        const options = [
+            { key: "ppo", label: "PPO" },
+            { key: "premier", label: "Premier" },
+            { key: "out_of_network", label: "Out of Network" },
+        ];
+        options.forEach(option => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = option.label;
+            button.style.cssText = [
+                "display:block", "width:100%", "margin:0 0 9px", "padding:11px 12px",
+                "border:1px solid #9db3c7", "border-radius:7px", "background:#f8fafc",
+                "color:#172033", "cursor:pointer", "font:inherit", "text-align:left"
+            ].join(";");
+            button.addEventListener("click", () => {
+                overlay.remove();
+                resolve(option.key);
+            });
+            dialog.appendChild(button);
+        });
+
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+        dialog.querySelector("button")?.focus();
+    });
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// SECTION 2: ELIGIBLE BENEFITS
+// ══════════════════════════════════════════════════════════════════════════
+
+function scrapeEligibleBenefits() {
+    const categories = [];
+
+    document.querySelectorAll('.eligible-benefits-category').forEach(catEl => {
+        const categoryName = clean(
+            catEl.querySelector('.eligible-benefits-category-name')?.innerText ||
+            catEl.querySelector('h3')?.innerText ||
+            "Unknown"
+        );
+
+        const rows = [];
+        const standardRows = catEl.querySelectorAll('.rowResults');
+        const rowElements = standardRows.length
+            ? standardRows
+            : catEl.querySelectorAll('tbody tr, [role="row"]');
+        rowElements.forEach(rowEl => {
+            const cells = rowEl.querySelectorAll('.cell, td, [role="cell"]');
+            if (cells.length < 4) return;
+
+            const benefit_class = clean(
+                cells[0].querySelector('.benefitClassName')?.innerText ||
+                cells[0].innerText
+            );
+
+            // % Plan Pays — first cell after benefit class
+            const plan_pays = clean(cells[1]?.innerText) || "N/A";
+
+            // Deductible
+            const deductible = clean(cells[2]?.innerText) || "N/A";
+
+            // Waiting Period
+            const waiting_period = clean(cells[3]?.innerText) || "N/A";
+
+            // Services and Usage — join multiple <span> lines with newlines
+            let services_and_usage = "N/A";
+            if (cells[4]) {
+                const lines = [];
+                const spans = cells[4].querySelectorAll('span[data-bind*="$data"]');
+                (spans.length ? spans : cells[4].querySelectorAll('span')).forEach(span => {
+                    const t = clean(span.innerText);
+                    if (t && !lines.includes(t)) lines.push(t);
+                });
+                if (lines.length > 0) {
+                    services_and_usage = lines.join('\n');
+                } else {
+                    services_and_usage = clean(cells[4].innerText) || "N/A";
+                }
+            }
+
+            if (benefit_class) {
+                rows.push({ benefit_class, plan_pays, deductible, waiting_period, services_and_usage });
+            }
+        });
+
+        if (rows.length > 0) {
+            categories.push({ category: categoryName, rows });
+        }
+    });
+
+    return categories;
+}
+
+function parseAllNetworkBenefitRows(rows) {
+    const benefits = [];
+    const seen = new Set();
+    const networkPattern =
+        /(?:Delta Dental\s+)?(PPO|Premier|Out of Network)\s*:\s*([\s\S]*?)(?=(?:Delta Dental\s+)?(?:PPO|Premier|Out of Network)\s*:|$)/gi;
+
+    rows.forEach(row => {
+        const cells = Array.from(row.querySelectorAll('td, th, [role="cell"]'));
+        const rowText = row.innerText || '';
+        const benefit_class = clean(cells[0]?.innerText || rowText.split(/\r?\n/)[0]);
+        if (!benefit_class || /^benefit class$/i.test(benefit_class)) return;
+
+        const networks = {};
+        const networkText = cells.length > 1
+            ? cells.slice(1).map(cell => cell.innerText || '').join('\n')
+            : rowText;
+        networkPattern.lastIndex = 0;
+        let match;
+        while ((match = networkPattern.exec(networkText))) {
+            const network = match[1].toLowerCase().replace(/\s+/g, '_');
+            networks[network] = clean(match[2]);
+        }
+
+        const key = benefit_class.toLowerCase();
+        if (Object.keys(networks).length > 0 && !seen.has(key)) {
+            seen.add(key);
+            benefits.push({ benefit_class, networks });
+        }
+    });
+
+    return benefits;
+}
+
+function parseAllNetworkBenefitText(text) {
+    const benefits = [];
+    let benefitClass = '';
+    let networks = {};
+    const finishRow = () => {
+        if (benefitClass && Object.keys(networks).length) {
+            benefits.push({ benefit_class: benefitClass, networks });
+        }
+        networks = {};
+    };
+
+    String(text || '').split(/\r?\n/).forEach(line => {
+        const value = clean(line);
+        if (!value) return;
+        if (/^benefit class$/i.test(value) ||
+            /^%?\s*plan pays per network participation$/i.test(value) ||
+            /^all networks$/i.test(value)) return;
+
+        const networkPattern =
+            /(?:Delta Dental\s+)?(PPO|Premier|Out of Network)\s*:\s*([\s\S]*?)(?=(?:Delta Dental\s+)?(?:PPO|Premier|Out of Network)\s*:|$)/gi;
+        let match;
+        let foundNetwork = false;
+        while ((match = networkPattern.exec(value))) {
+            foundNetwork = true;
+            networks[match[1].toLowerCase().replace(/\s+/g, '_')] = clean(match[2]);
+        }
+        if (foundNetwork) return;
+
+        finishRow();
+        benefitClass = value;
+    });
+    finishRow();
+    return benefits;
+}
+
+async function scrapeAllNetworkBenefits() {
+    const link = Array.from(document.querySelectorAll('a, button, [role="button"]'))
+        .find(el => /benefit coverage levels for all networks/i.test(clean(el.innerText)));
+
+    const visible = el => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    const findNetworkModal = () => {
+        const candidates = Array.from(document.querySelectorAll(
+            '[role="dialog"], [class*="modal"], [class*="Modal"], section, main, div'
+        )).filter(el => {
+            if (!visible(el)) return false;
+            const text = clean(el.innerText);
+            return /all networks/i.test(text)
+                && /benefit class/i.test(text)
+                && /network participation/i.test(text)
+                && /Delta Dental PPO:/i.test(text);
+        });
+        return candidates.sort(
+            (a, b) => clean(a.innerText).length - clean(b.innerText).length
+        )[0] || null;
+    };
+
+    // Reuse an already-open dialog. Clicking its link again can toggle or
+    // reload the portal modal and may trigger the portal's generic error.
+    let modal = findNetworkModal();
+    if (!modal) {
+        if (!link) {
+            throw new Error("NJ: couldn't find the All Networks benefits link. No network-specific data was exported.");
+        }
+        link.click();
+        for (let attempt = 0; attempt < 20 && !modal; attempt++) {
+            await sleep(250);
+            modal = findNetworkModal();
+        }
+    }
+    const modalText = modal?.innerText || '';
+
+    if (!modalText) {
+        throw new Error("NJ: the All Networks dialog opened, but its benefit rows couldn't be read. No procedure comparison was exported.");
+    }
+
+    const benefits = parseAllNetworkBenefitText(modalText);
+    const close = modal && modal.querySelector(
+        'button[aria-label*="close" i], button[title*="close" i], ' +
+        '[data-dismiss="modal"], .close'
+    );
+    if (close && visible(close)) close.click();
+    if (!benefits.length) {
+        throw new Error("NJ: the All Networks table was found but contained no readable network values. No procedure comparison was exported.");
+    }
+    return benefits;
+}
+
+function applySelectedNetwork(auditData) {
+    const network = auditData.selected_network;
+    if (!["ppo", "premier", "out_of_network"].includes(network)) {
+        throw new Error(`NJ: unsupported selected network "${network || "(blank)"}".`);
+    }
+
+    const benefitsByClass = new Map(
+        (auditData.eligible_benefits_all_networks || [])
+            .map(row => [clean(row.benefit_class).toLowerCase(), row.networks || {}])
+    );
+    const missing = [];
+    (auditData.procedure_lookup || []).forEach(row => {
+        const benefitClass = NJ_NETWORK_CLASS_BY_CODE[row.code];
+        if (!benefitClass) return;
+        const networkValues = benefitsByClass.get(benefitClass.toLowerCase());
+        const selectedValue = networkValues?.[network];
+        if (!selectedValue) {
+            missing.push(`${row.code} (${benefitClass})`);
+            row.plan_pays_default_network = row.plan_pays;
+            row.plan_pays = "";
+            row.selected_network = network;
+            row.network_data_missing = true;
+            return;
+        }
+        row.plan_pays_default_network = row.plan_pays;
+        row.plan_pays = selectedValue;
+        row.selected_network = network;
+    });
+    if (missing.length) {
+        const warning =
+            `NJ: ${network} values are missing from the All Networks table for: ${missing.join(", ")}. ` +
+            "Those procedure values were left blank; PPO values were not used.";
+        auditData.data_warnings = auditData.data_warnings || [];
+        auditData.data_warnings.push(warning);
+        console.warn(warning);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// SECTION 3: PROCEDURE CODE LOOKUP
+// ══════════════════════════════════════════════════════════════════════════
+
+class PortalLookupError extends Error {
+    constructor(details) {
+        super(details.message);
+        this.name = "PortalLookupError";
+        this.details = details;
+    }
+}
+
+function findPortalLookupError() {
+    const marker = "an error has occurred. please try again.";
+    const isVisible = el => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+    };
+    const dialogs = Array.from(document.querySelectorAll(
+        '[role="dialog"], [class*="modal"], [class*="Modal"], div'
+    )).filter(el => isVisible(el) && clean(el.innerText).toLowerCase().includes(marker));
+    const withOkButton = dialogs.filter(el =>
+        Array.from(el.querySelectorAll("button, [role='button']"))
+            .some(button => /^ok$/i.test(clean(button.innerText || button.textContent)))
+    );
+    const dialog = (withOkButton.length ? withOkButton : dialogs).sort(
+        (a, b) => clean(a.innerText).length - clean(b.innerText).length
+    )[0];
+    if (!dialog) return null;
+
+    const text = dialog.innerText || "";
+    const id = text.match(/\bId:\s*([0-9a-f-]{20,})/i)?.[1] || "";
+    const date = text.match(/\bDate:\s*([^\r\n]+)/i)?.[1]?.trim() || "";
+    const okButton = Array.from(dialog.querySelectorAll("button, [role='button']"))
+        .find(button => /^ok$/i.test(clean(button.innerText || button.textContent)));
+    if (okButton) okButton.click();
+
+    return {
+        message: "Delta Dental portal returned an application error during procedure lookup.",
+        id,
+        date,
+    };
+}
+
+async function clearProcedureChips() {
+    const closeButtons = document.querySelectorAll(
+        '[data-js="procedure-lookup-control"] .chip .close, ' +
+        '[data-js="procedure-lookup-control"] .chip i'
+    );
+    for (const btn of Array.from(closeButtons)) {
+        btn.click();
+        await sleep(150);
+    }
+    await sleep(200);
+}
+
+async function addProcedureChip(code) {
+    const input = document.querySelector('[data-test-id="proceduresCodeInput"]');
+    if (!input) return false;
+
+    input.focus();
+    input.value = code;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(150);
+
+    // Press Enter to commit the chip (Knockout listens on keydown/keyup)
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+        input.dispatchEvent(new KeyboardEvent(type, {
+            key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
+        }));
+    }
+    await sleep(250);
+    return true;
+}
+
+function parseProcedurePane(paneEl) {
+    const code = clean(paneEl.id || paneEl.querySelector('.procedureCode')?.innerText || "");
+    if (!code) return null;
+
+    // Error states — Knockout sets display:none on hidden divs
+const isVisible = el => {
+    if (!el) return false;
+    const s = window.getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden';
+};    if (isVisible(paneEl.querySelector('[data-test-id="ErrorNotCovered"]')))
+        return { code, status: "Not covered under plan" };
+    if (isVisible(paneEl.querySelector('[data-test-id="ErrorNotFound"]')))
+        return { code, status: "No procedure code found" };
+    if (isVisible(paneEl.querySelector('[data-test-id="ErrorInvalid"]')))
+        return { code, status: "Invalid procedure code" };
+    if (isVisible(paneEl.querySelector('[data-test-id="ProviderNotSupported"]')))
+        return { code, status: "Not supported for out-of-state providers" };
+
+    const bg = paneEl.querySelector('.procedureCodeBackground');
+    if (!bg) return { code, status: "No data" };
+
+    const cols = bg.querySelectorAll('.colHeader');
+    if (cols.length < 4) return { code, status: "No data" };
+
+    // ── Column 0: Benefit class + Description ──
+    const col0Divs = Array.from(cols[0].querySelectorAll('div'));
+    const benefit_class  = clean(col0Divs[0]?.innerText || "");
+    const description    = clean(col0Divs[1]?.innerText || "");
+
+    // Optional tooth type (only visible if set)
+ const toothTypeEl = cols[0].querySelector('[data-bind*="ToothType"]');
+const tooth_type = isVisible(toothTypeEl)
+    ? clean(toothTypeEl.innerText).replace(/^Tooth Type:\s*/i, '')
+    : null;
+    // ── Column 1: Coverage details ──
+    // innerText naturally excludes display:none elements
+const col1Text = cols[1].innerText;
+
+const coverage_type = clean(cols[1].querySelector('.font-weight-bold, b, strong')?.innerText || "");
+
+// BUG-001: Target the Plan Pays element directly to avoid capturing
+const planPaysEl = Array.from(cols[1].querySelectorAll('div, span')).find(el =>
+    isVisible(el) && /^\s*Plan Pays\s+/i.test(el.innerText)
+);
+const planPaysMatch = planPaysEl
+    ? clean(planPaysEl.innerText).match(/Plan Pays\s+(.+)/i)
+    : col1Text.match(/Plan Pays\s+([^\n]+)/i);
+const plan_pays = planPaysMatch ? clean(planPaysMatch[1]) : "N/A";
+
+    // Deductible — visible div containing "Deductible"
+    const deductible_el = Array.from(cols[1].querySelectorAll('div')).find(d =>
+        /deductible/i.test(d.innerText) && d.style.display !== 'none'
+    );
+    const deductible = deductible_el ? clean(deductible_el.innerText) : "N/A";
+
+    // Frequency + Remaining — last visible non-header line
+    // Spans inside the frequency div
+const freqDiv = Array.from(cols[1].querySelectorAll('div')).find(d =>
+    isVisible(d) &&
+    /\bper\b|time limits|remaining/i.test(d.innerText) &&
+    !/plan pays|allowed amount|deductible/i.test(d.innerText)
+);
+const frequency = freqDiv ? clean(freqDiv.innerText) : "N/A";
+
+// ── Column 2: Variations ──
+const variationsSeen = new Set();
+const variations = [];
+Array.from(cols[2].querySelectorAll('div')).forEach(d => {
+    if (!isVisible(d)) return;                          // BUG-008
+    if (d.querySelector('div')) return;                 // skip non-leaf
+    const t = clean(d.innerText);
+    if (!t || /^Variations$/i.test(t)) return;
+    if (variationsSeen.has(t)) return;                  // BUG-003 dedupe
+    variationsSeen.add(t);
+    variations.push(t);
+});
+
+    // ── Column 3: Treatment History ──
+const histSeen = new Set();
+const histLines = [];
+Array.from(cols[3].querySelectorAll('div')).forEach(d => {
+    if (!isVisible(d)) return;                          // BUG-008
+    if (d.querySelector('div')) return;                 // skip non-leaf
+    const t = clean(d.innerText);
+    if (!t || /^Treatment History$/i.test(t)) return;
+    if (histSeen.has(t)) return;                        // BUG-005 dedupe
+    histSeen.add(t);
+    histLines.push(t);
+});
+const treatment_history = histLines.length > 0 ? histLines.join('; ') : "N/A";
+
+    const result = {
+        code,
+        benefit_class,
+        description,
+        coverage_type,
+        plan_pays,
+        deductible,
+        frequency,
+        variations: variations.length > 0 ? variations : ["N/A"],
+        treatment_history,
+    };
+    if (tooth_type) result.tooth_type = tooth_type;
+    return result;
+}
+
+async function searchProcedureBatch(codes) {
+    await clearProcedureChips();
+
+    for (const code of codes) {
+        const ok = await addProcedureChip(code);
+        if (!ok) {
+            throw new Error(`NJ: could not add procedure chip for ${code}.`);
+        }
+    }
+
+    const submitBtn = document.querySelector(
+        '[data-test-id="ProcedureLookupButton"], [data-js="submit"]'
+    );
+    if (!submitBtn) {
+        throw new Error("NJ: procedure lookup submit button was not found.");
+    }
+    submitBtn.click();
+
+    // Wait for results (~500ms per code + 2s base)
+    await sleep(2000 + codes.length * 500);
+
+    const portalError = findPortalLookupError();
+    if (portalError) throw new PortalLookupError(portalError);
+
+    const resultsContainer = document.querySelector('[data-js="procedure-lookup-results-display"]');
+    if (!resultsContainer) return [];
+
+    const results = [];
+    resultsContainer.querySelectorAll('.tab-pane').forEach(pane => {
+        const parsed = parseProcedurePane(pane);
+        if (parsed) results.push(parsed);
+    });
+    return results;
+}
+
+async function scrapeAllProcedureCodes() {
+    const allCodes = [
+        ...BATCH_1, ...BATCH_2, ...BATCH_3, ...BATCH_4, ...BATCH_5,
+        ...BATCH_6, ...BATCH_7, ...BATCH_8, ...BATCH_9, ...BATCH_10,
+        ...BATCH_11, ...BATCH_12, ...BATCH_13, ...BATCH_14, ...BATCH_15,
+        ...BATCH_16, ...BATCH_17, ...BATCH_18, ...BATCH_19, ...BATCH_20,
+        ...BATCH_21, ...BATCH_22, ...BATCH_23,
+    ];
+
+    // Split into sub-batches of MAX_PER_SEARCH
+    const batches = [];
+    for (let i = 0; i < allCodes.length; i += MAX_PER_SEARCH) {
+        batches.push(allCodes.slice(i, i + MAX_PER_SEARCH));
+    }
+
+    const allResults = [];
+    const lookupErrors = [];
+    for (let i = 0; i < batches.length; i++) {
+        const batch = batches[i];
+        console.log(`NJ Procedure lookup ${i + 1}/${batches.length}: ${batch.join(', ')}`);
+        try {
+            allResults.push(...await searchProcedureBatch(batch));
+        } catch (error) {
+            if (!(error instanceof PortalLookupError)) throw error;
+
+            console.error(
+                `NJ portal error for batch ${batch.join(", ")}; retrying individually.`,
+                error.details
+            );
+            for (const code of batch) {
+                try {
+                    allResults.push(...await searchProcedureBatch([code]));
+                } catch (singleError) {
+                    if (!(singleError instanceof PortalLookupError)) throw singleError;
+                    lookupErrors.push({
+                        code,
+                        attempted_batch: batch,
+                        message: singleError.details.message,
+                        portal_error_id: singleError.details.id,
+                        portal_error_date: singleError.details.date,
+                    });
+                    allResults.push({
+                        code,
+                        status: "Portal lookup failed",
+                        portal_error_id: singleError.details.id,
+                    });
+                    console.error(`NJ portal lookup failed for ${code}.`, singleError.details);
+                }
+                await sleep(1000);
+            }
+        }
+        if (i < batches.length - 1) await sleep(1000);
+    }
+
+    console.log(`NJ Procedure lookup complete: ${allResults.length} codes`);
+    return { results: allResults, errors: lookupErrors };
+}
+
+function scrapeProcedureNotes() {
+    const text = document.body?.innerText || '';
+    const notes = text.split(/\r?\n/)
+        .map(line => clean(line))
+        .filter(line => /missing tooth/i.test(line));
+    return Array.from(new Set(notes));
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// DOWNLOAD
+// ══════════════════════════════════════════════════════════════════════════
+
+function triggerDownload(auditData) {
+    const sanitize = s => (s || "").trim().replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "").toLowerCase();
+    // Prefer the actual PATIENT's name (scraped from the page's own "Benefits
+    // for <name>" heading) over the subscriber's name — they're often
+    // different people (e.g. a dependent child's benefits looked up under a
+    // parent's account), and the file should be named for whoever the
+    // benefits actually belong to, not just whoever the account holder is.
+    const patient = sanitize(
+        auditData.patient_info?.patient_name ||
+        auditData.patient_info?.subscriber_name ||
+        auditData.patient_info?.subscriber_number ||
+        "patient"
+    ) || "patient";
+    // Filename now reflects whichever state this script actually ran on
+    // (STATE_CODE detected from the page's own hostname), instead of always
+    // hardcoding "AR" regardless of the real site.
+    const filename = `${patient}_Delta_Dental_${STATE_CODE}.json`;
+
+    const blob = new Blob([JSON.stringify(auditData, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.style.display = 'none';
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    console.log(`✓ Downloaded: ${filename}`);
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// MAIN
+// ══════════════════════════════════════════════════════════════════════════
+
+async function runAudit() {
+    console.log(`=== Delta Dental ${STATE_CODE} Scraper Starting ===`);
+    const selectedNetwork = await askDeltaDentalNetwork();
+
+    const auditData = {
+        // "source" now reflects the detected state too, not a hardcoded "AR"
+        // label regardless of which of the 4 sites this actually ran on.
+        source: `Delta Dental ${STATE_CODE}`,
+        state_code: STATE_CODE,
+        selected_network: selectedNetwork,
+        scraped_at: new Date().toISOString(),
+        data_warnings: [],
+    };
+
+    console.log("Scraping patient info...");
+    auditData.patient_info = scrapePatientInfo();
+
+    console.log("Scraping all-network coverage before procedure lookup...");
+    try {
+        auditData.eligible_benefits_all_networks = await scrapeAllNetworkBenefits();
+    } catch (error) {
+        const warning = error.message || String(error);
+        auditData.eligible_benefits_all_networks = [];
+        auditData.data_warnings.push(warning);
+        console.warn("All Networks data was unavailable for this patient:", warning);
+    }
+
+    console.log("Scraping procedure code lookup...");
+    const procedureLookup = await scrapeAllProcedureCodes();
+    auditData.procedure_lookup = procedureLookup.results;
+    auditData.procedure_lookup_errors = procedureLookup.errors;
+    if (procedureLookup.errors.length) {
+        auditData.data_warnings.push(
+            `${procedureLookup.errors.length} procedure lookup(s) failed; see procedure_lookup_errors for details.`
+        );
+    }
+    auditData.procedure_notes = scrapeProcedureNotes();
+
+    console.log("Scraping eligible benefits...");
+    auditData.eligible_benefits = scrapeEligibleBenefits();
+    if (STATE_CODE === "NJ" && !auditData.eligible_benefits.length) {
+        const warning = "NJ: the Eligible Benefits table contained no readable rows for this patient.";
+        auditData.data_warnings.push(warning);
+        console.warn(warning);
+    }
+
+    applySelectedNetwork(auditData);
+
+    console.log(`=== Delta Dental ${STATE_CODE} Scraper Complete ===`);
+    console.log("Audit data:", auditData);
+
+    chrome.storage.local.get("audit_context", (result) => {
+        let context = result.audit_context || {};
+        // Storage key is now per-state too (delta_dental_ma_data,
+        // delta_dental_nj_data, etc.) instead of always
+        // "delta_dental_ar_data" regardless of which state actually ran —
+        // avoids one state's data silently overwriting another's key if a
+        // user has multiple patient records queued across states.
+        context[`delta_dental_${STATE_CODE.toLowerCase()}_data`] = auditData;
+        chrome.storage.local.set({ audit_context: context }, () => {
+            console.log(`✓ Delta Dental ${STATE_CODE} data stored`);
+            triggerDownload(auditData);
+            if (auditData.data_warnings.length) {
+                window.alert(
+                    `Delta Dental ${STATE_CODE} data was exported with ${auditData.data_warnings.length} warning(s). ` +
+                    "Unavailable values are left blank. See data_warnings in the JSON export and the console for details."
+                );
+            }
+        });
+    });
+
+    return auditData;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// MESSAGE LISTENER
+// ══════════════════════════════════════════════════════════════════════════
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message.command === "START_CRAWL") {
+        sendResponse({ status: "started" });
+        runAudit().catch(err => {
+            console.error(`Delta Dental ${STATE_CODE} scraper error:`, err);
+            window.alert(err.message || String(err));
+        });
+    }
+    return true;
+});
