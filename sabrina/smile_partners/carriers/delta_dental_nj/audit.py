@@ -130,6 +130,78 @@ def _says_not_on_website(value) -> bool:
                              str(value or ""), re.IGNORECASE))
 
 
+_DATE_RE = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}")
+
+# Amounts the portal keeps moving as claims are paid.
+_PAID_TO_DATE_KEYS = {"yearly_max_paid", "indiv_ded_paid", "family_ded_paid",
+                      "ortho_max_paid", "ortho_ded_paid"}
+
+
+def _day(value):
+    """A date the sheet or portal prints, as a date; None when there is none."""
+    import datetime
+    text = _num_date(value)
+    if not text:
+        return None
+    try:
+        return datetime.datetime.strptime(text, "%m/%d/%Y").date()
+    except ValueError:
+        return None
+
+
+def _sheet_as_of(verified_on, appointment_on):
+    """
+    The day the sheet describes (DD MO's rule [11/10 + 11/11, team rule],
+    applied to DD NJ 12/02): its Verification Date, or the day before its
+    Appointment Date when the visit came first or on the same day. A portal
+    service on the appointment day is the visit itself, not history the sheet
+    could have recorded. None when the sheet states neither.
+    """
+    import datetime
+    as_of = _day(verified_on)
+    visit = _day(appointment_on)
+    if visit:
+        before_visit = visit - datetime.timedelta(days=1)
+        if as_of is None or before_visit < as_of:
+            as_of = before_visit
+    return as_of
+
+
+def _history_as_of(por_raw, sab_raw, as_of):
+    """
+    The portal's History without the dates after the sheet's as-of day, which
+    the sheet could not show (a date the sheet lists itself is kept). "NH" when
+    none is left. Returns (value, dates left out).
+    """
+    dates = _DATE_RE.findall(str(por_raw or ""))
+    if not as_of or not dates:
+        return por_raw, []
+    on_sheet = {_num_date(d) for d in _DATE_RE.findall(str(sab_raw or ""))}
+    kept, left_out = [], []
+    for text in dates:
+        day = _day(text)
+        if day and day > as_of and _num_date(text) not in on_sheet:
+            left_out.append(text)
+        else:
+            kept.append(text)
+    if not left_out:
+        return por_raw, []
+    return (", ".join(kept) if kept else "NH"), left_out
+
+
+def _services_after(bd: dict, as_of) -> list[str]:
+    """Every portal service date later than the sheet's as-of day, oldest first."""
+    if not as_of:
+        return []
+    later = {}
+    for proc in (bd.get("procs") or {}).values():
+        for text in _DATE_RE.findall(str((proc or {}).get("late_date_of_service") or "")):
+            day = _day(text)
+            if day and day > as_of:
+                later[day] = day.strftime("%m/%d/%Y")
+    return [later[d] for d in sorted(later)]
+
+
 def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     """
     Audit a parsed Sabrina PDF against the insurance portal export.
@@ -151,6 +223,13 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     # so the patient's age decides which one governs. Taken as of today, which
     # is right to within a day or two of the appointment.
     ctx = {"age": _age_from_dob(sab_fields.get("patient_dob"))}
+
+    # The sheet is held to the day it describes; the export is often read
+    # days after the visit it was prepared for.
+    as_of = _sheet_as_of(sabrina_parsed.get("verification_date"),
+                         sabrina_parsed.get("appointment_date"))
+    as_of_text = as_of.strftime("%m/%d/%Y") if as_of else None
+    later_services = _services_after(bd, as_of)
 
     sections: dict[str, list] = {}
     rows: list[dict] = []
@@ -185,6 +264,10 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
 
         if key == "eligibility_term_date" and _is_active_plan(portal_norm):
             continue
+
+        left_out = []
+        if field["kind"] == "history":
+            por_raw, left_out = _history_as_of(por_raw, sab_raw, as_of)
 
         por_blank = _blank_for(field["kind"], por_raw)
 
@@ -245,6 +328,17 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
                 note = note or "values are not in a comparable form"
             else:
                 status = STATUS_MATCH if equal else STATUS_MISMATCH
+
+        if left_out:
+            shown = ", ".join(left_out)
+            note = "; ".join(filter(None, [
+                f"portal dates after the sheet's as-of day ({as_of_text}) left out: {shown}", note]))
+        # Claims the portal paid after that day move these amounts.
+        if key in _PAID_TO_DATE_KEYS and status == STATUS_MISMATCH and later_services:
+            shown = ", ".join(later_services[:4]) + ("…" if len(later_services) > 4 else "")
+            status = STATUS_NOT_COMPARABLE
+            note = (f"the portal has services dated after the sheet's as-of day "
+                    f"({as_of_text}): {shown}; amounts have moved since")
 
         # The extension asks the portal about a fixed list of CDT codes. A row
         # whose code the portal answered with nothing to read is data that was
@@ -334,6 +428,7 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
                 "requested_codes": sorted(requested),
                 "codes_without_benefit": sorted(unread),
                 "scraped_on": nj_meta.get("scraped_on"),
+                "sheet_as_of": as_of_text,
                 "benefit_period_start": nj_meta.get("benefit_period_start"),
                 "claim_submit_time_limit_days": nj_meta.get("claim_submit_time_limit_days"),
             } if portal_norm.get("_nj") else None,

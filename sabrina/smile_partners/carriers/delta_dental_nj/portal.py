@@ -427,6 +427,21 @@ def _portal_missing_tooth(bd: dict, portal_raw: dict, sab_raw=None) -> str | Non
     return str(value) if value in ("Yes", "No") else None
 
 
+def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    The header's "Dependent eligibility: Through age 26" → 26 (12/02, first
+    real export). The shared reading looks for a provision the NJ portal never
+    prints and said NAL (no limit) instead; it is kept only when the header
+    states no age.
+    """
+    stated = re.search(r"\bage\s+(\d{1,3})\b",
+                       str(_nj_meta(portal_raw).get("dependent_eligibility") or ""), re.IGNORECASE)
+    if stated:
+        return "NAL" if stated.group(1) in ("99", "999") else stated.group(1)
+    value = bd.get("dep_age_limit")
+    return None if _blank(value) else str(value)
+
+
 def _portal_ded_prev(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Deductible answer mapped from the Comprehensive and Periodic Exams row."""
     value = _nj_meta(portal_raw).get("ded_applies_preventative")
@@ -507,6 +522,7 @@ _DERIVED = {
     "_in_network": _portal_in_network,
     "_oon_benefits": _portal_oon_benefits,
     "_missing_tooth": _portal_missing_tooth,
+    "_dep_age_limit": _portal_dep_age_limit,
     "_ded_prev": _portal_ded_prev,
     "_ded_diag": _portal_ded_diag,
     "_yearly_max_paid": _portal_yearly_max_paid,

@@ -186,7 +186,7 @@ _SPEC: list[dict] = [
                  "When Is First Perio Maintenance Allowed After SRP"]},
     {"key": "major_paid_prep_or_seat", "label": "Are Major Services Paid on Prep or Seat date?", "kind": "text", "section": "Clauses", "portal": "_major_paid_on"},
     {"key": "pre_authorize_over", "label": "Pre-Authorize over", "kind": "money", "section": "Clauses", "portal": "pre_auth", "omit_from_audit": True},
-    {"key": "dependent_age_limit", "label": "Dependent Age Limit", "kind": "text", "section": "Clauses", "portal": "dep_age_limit"},
+    {"key": "dependent_age_limit", "label": "Dependent Age Limit", "kind": "text", "section": "Clauses", "portal": "_dep_age_limit"},
 
     # ── Coverage by CDT code ─────────────────────────────────────────────────
     # Known rows on the "Smile Partner Dental" sheet of "Updated Sabrina Codes

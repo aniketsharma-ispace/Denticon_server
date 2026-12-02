@@ -653,7 +653,26 @@ def _parse_sabrina_lines(text: str, toolkit: bool) -> dict:
         "labels_not_found": missing_labels,
         "line_count": len(lines),
         "toolkit_parse": toolkit,
+        # Not audited, but they decide how History is read: the portal is held
+        # to the day the sheet describes (DD MO's 11/10 + 11/11 team rule,
+        # applied to DD NJ 12/02).
+        "verification_date": _sheet_date(_VERIFICATION_DATE_RE, text),
+        "appointment_date": _sheet_date(_APPOINTMENT_DATE_RE, text),
     }
+
+
+# "Verification Date: 11/12/2026 22:33:15" (footer) and the "Appointment Date"
+# cell ("11/17/2026 09:30 AM").
+_VERIFICATION_DATE_RE = re.compile(
+    r"verification\s+date\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})", re.IGNORECASE)
+_APPOINTMENT_DATE_RE = re.compile(
+    r"appointment\s+date\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})", re.IGNORECASE)
+
+
+def _sheet_date(pattern: re.Pattern, text: str) -> str | None:
+    """The first date the pattern finds in the sheet's text, as printed."""
+    m = pattern.search(text or "")
+    return m.group(1) if m else None
 
 
 def parse_sabrina_pdf(pdf_bytes: bytes) -> dict:

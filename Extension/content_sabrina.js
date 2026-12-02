@@ -570,9 +570,13 @@
     if (el.disabled) return log.push({ status: "read-only", label, value: "ticked" });
     if (el.checked) return log.push({ status: "already same", label, value: "ticked" });
     el.click();
-    // Sabrina ticks a moment after the click: the Details list looks again (el).
-    log.push({ status: el.checked ? "filled" : "not ticked", label, value: "ticked", el });
+    // Sabrina ticks a moment after the click: the Details list looks again,
+    // at the box of that name on the page (a re-render may replace `el`).
+    log.push({ status: el.checked ? "filled" : "not ticked", label, value: "ticked", el, name: el.name });
   }
+  // Whether a box the fill clicked is ticked now (Cigna 12/02: "Appointment
+  // Note: not ticked" listed after the fill).
+  const tickedNow = r => { const box = (r.name && byName(r.name)) || r.el; return !!(box && box.checked); };
 
   // ── waiting period rows (Period · Months/Years · Applies To) ─────────────
   // The first row is on the form; "+ Add" makes more, whose field names we
@@ -967,7 +971,7 @@
   function showDetails(log, prefill) {
     lastDetails = { log, prefill };
     const issues = log.filter(r => r.status !== "filled" && r.status !== "already same"
-                                   && !(r.status === "not ticked" && r.el && r.el.checked));
+                                   && !(r.status === "not ticked" && tickedNow(r)));
     const blankEls = stillBlank();
     // A blank field the portal has a suggestion for: say it once, with the value.
     const hintFor = new Map();
@@ -1168,6 +1172,8 @@
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
     say(text, n("no matching option") || !memberSame || blank ? "warn" : "ok");
+    // Sabrina ticks checkboxes late, with no event the list listens for: look again.
+    setTimeout(recheckDetails, 1500);
   }
 
   // Relation to Insured the portal didn't give: Self when this form's patient

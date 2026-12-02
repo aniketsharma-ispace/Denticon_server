@@ -80,6 +80,70 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertIn("eligibility_term_date", rows)
         self.assertEqual(rows["eligibility_term_date"]["portal"], "12/31/2026")
 
+    # ── 12/02, the first real NJ export (scraped 12/01) against a sheet
+    #    verified 11/12 for an 11/17 visit. Synthetic values, same shape. ──
+
+    def _dated_export(self):
+        portal = _export()
+        portal["selected_network"] = "premier"
+        portal["patient_info"].update({
+            "individual_annual_maximum": "$400.00 used - $2,000.00 max",
+            "dependent_eligibility": "Through age 26",
+        })
+        portal["procedure_lookup"] = [
+            {"code": "D0120", "plan_pays": "100%", "coverage_type": "Covered",
+             "treatment_history": "11/17/2026; 05/13/2026; Related; D0120 - 11/17/2026; D0120 - 05/13/2026"},
+            {"code": "D0330", "plan_pays": "100%", "coverage_type": "Covered",
+             "treatment_history": "11/17/2026 - -; Related; D0330 - - - 11/17/2026"},
+            {"code": "D7210", "plan_pays": "80%", "coverage_type": "Covered", "benefit_class": "Oral Surgery"},
+        ]
+        portal["eligible_benefits_all_networks"] = [
+            {"benefit_class": "Amalgam", "networks": {"ppo": "80%", "premier": "80%"}},
+            {"benefit_class": "Oral Surgery/Surgical Extractions", "networks": {"ppo": "50%", "premier": "50%"}},
+        ]
+        return portal
+
+    def _rows(self, fields, portal, **sheet):
+        result = compare_sabrina_to_portal({"fields": fields, **sheet}, portal)
+        return {row["key"]: row for section in result["sections"] for row in section["rows"]}
+
+    def test_history_after_the_sheets_as_of_day_is_left_out(self):
+        rows = self._rows({"d0330__hist": "NH", "d0120__hist": "05/13/2026"}, self._dated_export(),
+                          verification_date="11/12/2026", appointment_date="11/17/2026")
+
+        self.assertEqual(rows["d0330__hist"]["status"], "match")
+        self.assertEqual(rows["d0330__hist"]["portal"], "NH")
+        self.assertIn("11/17/2026", rows["d0330__hist"]["note"])
+        self.assertEqual(rows["d0120__hist"]["status"], "match")
+        self.assertEqual(rows["d0120__hist"]["portal"], "05/13/2026")
+
+    def test_history_the_sheet_could_have_known_still_mismatches(self):
+        # Verified after the 05/13 visit: that date was there to record.
+        rows = self._rows({"d0120__hist": "NH"}, self._dated_export(), verification_date="06/01/2026")
+        self.assertEqual(rows["d0120__hist"]["status"], "mismatch")
+        # No date on the sheet: every portal date counts, as before.
+        rows = self._rows({"d0330__hist": "NH"}, self._dated_export())
+        self.assertEqual(rows["d0330__hist"]["status"], "mismatch")
+
+    def test_paid_to_date_moved_by_later_claims_is_not_comparable(self):
+        rows = self._rows({"yearly_max_paid": "0"}, self._dated_export(),
+                          verification_date="11/12/2026", appointment_date="11/17/2026")
+        self.assertEqual(rows["yearly_max_paid"]["status"], "not_comparable")
+        self.assertIn("11/17/2026", rows["yearly_max_paid"]["note"])
+
+    def test_dependent_age_limit_from_dependent_eligibility(self):
+        rows = self._rows({}, self._dated_export())
+        self.assertEqual(rows["dependent_age_limit"]["portal"], "26")
+
+    def test_d7210_pays_its_lookup_level_not_the_surgical_extractions_class(self):
+        # Real export: D7210's lookup says 80% (the sheet too); the "Oral
+        # Surgery/Surgical Extractions" row says 50% and is not D7210's class.
+        procedures = {
+            row["procedure_code"]: row
+            for row in _normalize_dd_nj_portal(self._dated_export())["benefit_coverage"]["procedures"]
+        }
+        self.assertEqual(procedures["D7210"]["benefit_level"], "80%")
+
     def test_manifest_routes_nj_to_its_own_content_script(self):
         with open(os.path.join(ROOT, "Extension", "manifest.json"), encoding="utf-8") as file:
             manifest = json.load(file)
