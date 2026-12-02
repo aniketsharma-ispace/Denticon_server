@@ -410,3 +410,10 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
   - **Calendar/Fiscal:** `benefit_cycle` "Calendar Year …" → Calendar; any other year → Fiscal.
   - **Ortho Maximum Covered:** Lifetime for an orthodontic lifetime maximum, Yearly for a yearly one, blank without one.
   - **Ortho Payment Timing:** `ortho_pay_cycle`, mapped to Monthly / Quarterly / Semi Yearly / Yearly / One Time, and only when `has_ortho` is Yes.
+
+# Sabrina Fill Form: frequency not stated → "Frequency not available" (Toolkit 12/01, DD MO 12/02)
+
+Fill Form only; the audit's comparison rules above are unchanged. Smile and Star alike.
+
+- **DD Toolkit [12/01, AI Automation QA 1]:** a covered code whose frequency the Toolkit doesn't state fills the form's "Frequency not available" option instead of "No Frequency" (`carriers/delta_toolkit/prefill.py`, `form_frequency`). A code the Toolkit says has no limit still fills "No Frequency". Smile also fills "When Is First Perio Maintenance Allowed After SRP ?" with "Not available in website" by default.
+- **DD MO [12/02]:** a code the coverage table lists (covered) with a blank Frequency cell fills "Frequency not available" instead of "No Frequency" (`carriers/delta_mo/prefill.py`, `form_frequency`). A code the table doesn't list stays NC; a stated frequency fills as before.
