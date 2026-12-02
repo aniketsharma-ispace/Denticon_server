@@ -1,9 +1,9 @@
 """
 DD MO Fill Form (12/02, QA: "D1110 & D4910 Shares Freq But missed to capture
-History"). When D1110 and D4910 are both listed with the same frequency, each
-code's History is every date either carries, and Star's "Prophy and Perio
-maintenance share freq?" fills Yes. Fill Form only: the audit keeps the team
-rule (11/10) that D4910 keeps its own dates. Smile and Star.
+History"). Since the Sharing Histories sheet (12/02) each code's History is
+every date either carries, whatever their frequencies, in the audit and the
+Fill Form. Star's "Prophy and Perio maintenance share freq?" still fills Yes
+only when both state the same frequency. Smile and Star.
 Synthetic export, no customer data.
 """
 import os, sys
@@ -65,17 +65,17 @@ def test_both_ways_newest_first(mod):
 
 
 @CLIENTS
-def test_different_frequency_keeps_own_dates(mod):
+def test_different_frequency_still_shares_history(mod):
     hist, share = _cells(mod, _export(d4910_freq="4 per Calendar Year"))
     assert hist.get("D1110") == "04/14/2026"
-    assert hist.get("D4910") == "NH"
+    assert hist.get("D4910") == "04/14/2026"
     assert share == []
 
 
 @CLIENTS
-def test_blank_frequency_keeps_own_dates(mod):
+def test_blank_frequency_still_shares_history(mod):
     hist, share = _cells(mod, _export(d1110_freq="", d4910_freq=""))
-    assert hist.get("D4910") == "NH"
+    assert hist.get("D4910") == "04/14/2026"
     assert share == []
 
 
@@ -87,7 +87,7 @@ def test_no_history_still_answers_share(mod):
 
 
 @CLIENTS
-def test_audit_unchanged(mod):
-    """The audit's portal reading keeps D4910 to its own dates (team rule 11/10)."""
-    _carrier, values, _spec = mod.portal_values(_export(), "In")
-    assert values.get("d4910__hist") in ("—", "NH", None)
+def test_audit_shares_both_ways(mod):
+    """The audit's portal reading shares D1110 and D4910 both ways (sheet, 12/02)."""
+    _carrier, values, _spec = mod.portal_values(_export(d4910_freq="4 per Calendar Year"), "In")
+    assert values.get("d4910__hist") == "04/14/2026"

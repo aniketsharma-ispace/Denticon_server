@@ -64,32 +64,25 @@ def _mo_export_network(raw):
     value = str((raw or {}).get('network_choice') or '').strip().lower()
     return value if value in _MO_NETWORK_PCT else ''
 
-# Smile Partners' fixed history pairs (11/10, team rule) are not Star's: a
-# code's history is the dates billed under it. Only a pair the portal itself
-# states links two codes: a limitation that names another code as sharing it
-# ("also applies to D0330", "shared with D1208", "combined with D0150").
-_MO_SHARED_LIMIT_RE = re.compile(
-    r'(?:also\s+appl(?:y|ies)\s+to|shared?\s+(?:limit\w*\s+|frequency\s+)?with|combined\s+with)'
-    r'\s*:?\s*(?P<codes>D\d{4}(?:\s*(?:,|/|&|and|or)\s*D\d{4})*)',
-    re.IGNORECASE)
+# Codes whose service dates count against each other (Sharing Histories
+# sheet, DD MO, 12/02): the portal files a date under the one code that was
+# billed, and the team records it against both codes of the pair, both ways.
+# Every other code keeps its own dates. This replaces the 11/10 team pairs
+# (D1206/D1208, D4342 -> D4341, D4910 -> D1110 one way) and the pairs read
+# from limitation wording ("also applies to D0330").
+_MO_SHARED_HISTORY = (
+    ('D0120', 'D0150'),
+    ('D0210', 'D0330'),
+    ('D1110', 'D4910'),
+)
 
 
-def _mo_shared_history_groups(coverage_levels):
-    """Each code's history group: itself and any code a limitation says it shares with."""
+def _mo_shared_history_groups(coverage_levels=None):
+    """Each code's history group: itself and its sheet pair."""
     groups = {}
-
-    def _link(code, other):
-        merged = groups.get(code, {code}) | groups.get(other, {other})
-        for member in merged:
-            groups[member] = merged
-
-    for row in coverage_levels or []:
-        if not isinstance(row, dict) or not row.get('code'):
-            continue
-        code = str(row['code']).upper().strip()
-        for m in _MO_SHARED_LIMIT_RE.finditer(str(row.get('other_limitations') or '')):
-            for other in re.findall(r'D\d{4}', m.group('codes'), re.IGNORECASE):
-                _link(code, other.upper())
+    for pair in _MO_SHARED_HISTORY:
+        for code in pair:
+            groups[code] = set(pair)
     return groups
 
 # The orthodontic codes, which carry the plan's orthodontic age rather than one

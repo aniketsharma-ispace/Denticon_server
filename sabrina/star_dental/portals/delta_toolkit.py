@@ -1049,8 +1049,8 @@ def _routine_eligible_now(routine: dict[str, Any] | None) -> bool:
 def _history_for_code(code: str, result: dict[str, Any], routine_by_code: dict[str, dict[str, Any]]) -> str | None:
     """Service history for exactly this CDT code, or None when the source says nothing.
 
-    History is read per code here; the one exception, a panorex sharing the
-    full-mouth date, is applied afterwards by `_share_radiograph_history`.  A
+    History is read per code here; the Sharing Histories sheet's pairs
+    (FMX/Pano, Child Cleaning -> D1110) are applied afterwards.  A
     routine-procedure row for this code with no service dates is an explicit
     "no history" (NH); a code with no row at all is simply not stated by the
     portal.
@@ -1083,8 +1083,8 @@ def _history_for_code(code: str, result: dict[str, Any], routine_by_code: dict[s
 def _share_frequency(procedures: list[dict[str, Any]]) -> None:
     """Adult and child prophylaxis share one frequency sentence (when both are covered).
 
-    Service history is deliberately NOT shared: a date recorded for one CDT
-    code says nothing about another code that happens to share a limitation.
+    Service history is shared elsewhere, by the Sharing Histories sheet's
+    pairs (`_share_radiograph_history`, `_share_cleaning_history`).
     """
     by_code = {p["procedure_code"]: p for p in procedures}
     adult, child = by_code.get("D1110"), by_code.get("D1120")
@@ -1101,37 +1101,51 @@ def _share_frequency(procedures: list[dict[str, Any]]) -> None:
                 target["frequency_scope"] = donor["frequency_scope"]
 
 
+def _has_dates(value: Any) -> bool:
+    """One date or several ("08/31/2026, 04/20/2026")."""
+    return bool(re.search(r"\d{1,2}/\d{1,2}/\d{4}", str(value or "")))
+
+
 def _share_radiograph_history(procedures: list[dict[str, Any]]) -> None:
     """Full mouth x-rays and the panorex share one service history.
 
-    When a single limitation sentence names both ("Full mouth x-rays … or a
-    panorex are payable once in a five-year period"), a service on either uses
-    up the shared frequency, and the sheet records that date for both.  A code
-    that already carries its own date keeps it.
+    Sharing Histories sheet, DD Toolkit (12/02): a date under D0210 is also
+    D0330's, and the reverse, whatever the limitation says. Both codes get
+    every date either carries, newest first. A code whose routine row reads
+    Eligible "Yes" stays NH (11/02 review). Before 12/02 the dates were shared
+    only when one limitation sentence named both, and only onto a blank code.
     """
     by_code = {p["procedure_code"]: p for p in procedures}
     fmx, pano = by_code.get("D0210"), by_code.get("D0330")
     if not fmx or not pano:
         return
-    shared_sentence = any(
-        re.search(r"full\s+mouth", sentence, re.IGNORECASE)
-        and re.search(r"panorex|panoramic", sentence, re.IGNORECASE)
-        for proc in (fmx, pano)
-        for sentence in (proc.get("toolkit_source_limitations") or [])
-    )
-    if not shared_sentence:
-        return
-
-    def has_dates(value: Any) -> bool:
-        # One date or several ("08/31/2026, 04/20/2026").
-        return bool(re.search(r"\d{1,2}/\d{1,2}/\d{4}", str(value or "")))
-
     fmx_date, pano_date = fmx.get("late_date_of_service"), pano.get("late_date_of_service")
-    # A code whose routine row reads Eligible "Yes" stays NH (11/02 review).
-    if has_dates(fmx_date) and not has_dates(pano_date) and not pano.get("toolkit_eligible_now"):
-        pano["late_date_of_service"] = fmx_date
-    elif has_dates(pano_date) and not has_dates(fmx_date) and not fmx.get("toolkit_eligible_now"):
-        fmx["late_date_of_service"] = pano_date
+    if not (_has_dates(fmx_date) or _has_dates(pano_date)):
+        return
+    merged = _service_dates_text(f"{fmx_date or ''}, {pano_date or ''}")
+    for proc in (fmx, pano):
+        if not proc.get("toolkit_eligible_now"):
+            proc["late_date_of_service"] = merged
+
+
+def _share_cleaning_history(procedures: list[dict[str, Any]], result_by_code: dict[str, Any],
+                            routine_by_code: dict[str, dict[str, Any]]) -> None:
+    """Child Cleaning dates are D1110's too.
+
+    Sharing Histories sheet, DD Toolkit (12/02): history on the Adult Cleaning
+    (D1110) or the Child Cleaning (D1120) row is D1110's history. D1110 gets
+    every date of both, newest first. D1110 stays NH when its own row reads
+    Eligible "Yes", and a Child Cleaning row reading Eligible "Yes" gives none.
+    """
+    by_code = {p["procedure_code"]: p for p in procedures}
+    adult = by_code.get("D1110")
+    if not adult or adult.get("toolkit_eligible_now"):
+        return
+    child = _history_for_code("D1120", result_by_code.get("D1120") or {}, routine_by_code)
+    if not _has_dates(child):
+        return
+    adult["late_date_of_service"] = _service_dates_text(
+        f"{adult.get('late_date_of_service') or ''}, {child}")
 
 
 def _inherit_perio_maintenance_frequency(procedures: list[dict[str, Any]]) -> None:
@@ -1661,6 +1675,7 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
 
     _share_frequency(procedures)
     _share_radiograph_history(procedures)
+    _share_cleaning_history(procedures, result_by_code, routine_by_code)
     # Do not copy D1110's limitation onto D4910.  Toolkit must report a code's
     # frequency only when the source wording applies to that exact procedure;
     # a shared benefit category is not enough evidence.

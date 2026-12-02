@@ -50,52 +50,25 @@ def _mo_export_network(raw):
     value = str((raw or {}).get('network_choice') or '').strip().lower()
     return value if value in _MO_NETWORK_PCT else ''
 
-# Codes whose service dates count against each other. The portal files a date
-# under the one code that was billed; the team records it against each code of
-# the pair (11/10, team rule, Mahesh): an exam history is D0120's and D0150's,
-# a full-mouth series is panoramic history and the reverse, and varnish is
-# fluoride history and the reverse.
-_MO_DEFAULT_SHARED = (
+# Codes whose service dates count against each other (Sharing Histories
+# sheet, DD MO, 12/02): the portal files a date under the one code that was
+# billed, and the team records it against both codes of the pair, both ways.
+# Every other code keeps its own dates. This replaces the 11/10 team pairs
+# (D1206/D1208, D4342 -> D4341, D4910 -> D1110 one way) and the pairs read
+# from limitation wording ("also applies to D0330").
+_MO_SHARED_HISTORY = (
     ('D0120', 'D0150'),
     ('D0210', 'D0330'),
-    ('D1206', 'D1208'),
+    ('D1110', 'D4910'),
 )
 
-# One-way: a perio maintenance visit is prophy history and SRP on one to three
-# teeth (D4342) is D4341 history, but the sheets keep D4910 to its own dates
-# (NH on Anna's, David's, Evan's, Tammy's and Tia's with D1110 dates on the
-# portal), so a prophy is not perio maintenance history.
-_MO_HISTORY_ALSO_FROM = {
-    'D1110': ('D4910',),
-    'D4341': ('D4342',),
-}
 
-# A limitation that names another code as sharing it ("also applies to
-# D0330", "shared with D1208", "combined with D0150") links the two as well.
-_MO_SHARED_LIMIT_RE = re.compile(
-    r'(?:also\s+appl(?:y|ies)\s+to|shared?\s+(?:limit\w*\s+|frequency\s+)?with|combined\s+with)'
-    r'\s*:?\s*(?P<codes>D\d{4}(?:\s*(?:,|/|&|and|or)\s*D\d{4})*)',
-    re.IGNORECASE)
-
-
-def _mo_shared_history_groups(coverage_levels):
-    """Each code's history group: itself, its team pair, and any code a limitation says it shares with."""
+def _mo_shared_history_groups(coverage_levels=None):
+    """Each code's history group: itself and its sheet pair."""
     groups = {}
-
-    def _link(code, other):
-        merged = groups.get(code, {code}) | groups.get(other, {other})
-        for member in merged:
-            groups[member] = merged
-
-    for code, other in _MO_DEFAULT_SHARED:
-        _link(code, other)
-    for row in coverage_levels or []:
-        if not isinstance(row, dict) or not row.get('code'):
-            continue
-        code = str(row['code']).upper().strip()
-        for m in _MO_SHARED_LIMIT_RE.finditer(str(row.get('other_limitations') or '')):
-            for other in re.findall(r'D\d{4}', m.group('codes'), re.IGNORECASE):
-                _link(code, other.upper())
+    for pair in _MO_SHARED_HISTORY:
+        for code in pair:
+            groups[code] = set(pair)
     return groups
 
 # The orthodontic codes, which carry the plan's orthodontic age rather than one
@@ -383,7 +356,7 @@ def _normalize_dd_mo_portal(raw):
     shared_groups = _mo_shared_history_groups(raw.get('coverage_levels'))
 
     def _history(code):
-        codes = sorted(set(shared_groups.get(code, {code})) | set(_MO_HISTORY_ALSO_FROM.get(code, ())))
+        codes = sorted(shared_groups.get(code, {code}))
         dates = []
         for c in codes:
             for when in history_by_code.get(c, []):
