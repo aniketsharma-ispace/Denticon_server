@@ -80,3 +80,11 @@ def test_waiting_period_rows(mod):
     p = mod.build_prefill(raw, "In")
     assert [(w["applies_to"], w["period"], w["unit"]) for w in p["waiting_periods"]] == [("Basic", "6", "Months")]
     assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
+
+
+# Star: "Is D8090 … a covered benefit?" follows D8090's % (as Star's Toolkit
+# and DD MO), 12/02.
+@pytest.mark.parametrize("pct,want", [("50%", "Yes"), ("0%", "No")])
+def test_star_d8090_covered(pct, want):
+    p = star.build_prefill(_export([_proc("D8090", pct, NO_LIMIT)]), "In")
+    assert [g["value"] for g in p["grid"] if g["code"] == "D8090" and g["column"] == "covered"] == [want]

@@ -166,6 +166,19 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "Lifetime" if any("lifetime" in k for k in kinds)
         else "Yearly" if any(re.search(r"calendar|contract|benefit|plan", k) for k in kinds) else None,
         "appointment", "overview.maximums[Orthodontics].type", "Ortho Maximum Covered")
+    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
+    # covered benefit?" — the Yes/No beside D8090's Percentage follows that %,
+    # as on Star's Toolkit and DD MO (12/01; DD INS 12/02, Tracie Domino: 50%
+    # filled, Yes/No left blank): above 0% Yes, 0% / Not Covered No.
+    pct = str(values.get("d8090") or "").strip()
+    if re.search(r"not\s*covered", pct, re.I):
+        covered = "No"
+    else:
+        m = re.search(r"(\d+(?:\.\d+)?)", pct)
+        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
+    if covered:
+        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
+                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
     out += _frequency_not_available(values)
     return out
 

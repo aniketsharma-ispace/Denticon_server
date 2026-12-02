@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Insurance Auditor Pro",
-    "version": "1.79",
+    "version": "1.80",
     "permissions": [
         "storage",
         "activeTab",
