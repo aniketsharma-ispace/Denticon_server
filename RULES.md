@@ -397,6 +397,7 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
 - **Coordination of Benefits (all carriers' prefill):** the portal wording is mapped to the dropdown: non-dup → Non-Duplicate, carve-out → Carve-Out Clause, maintenance of benefits / MOB → Maintenance of Benefits, allowable → Upto the Allowable, traditional → Traditional, standard or "always considered the primary plan" → Standard. Anything else stays blank.
 - **Not Covered Add codes (Delta INS only):** D8090, D5995, D6057, D6058, D9310 not covered keep Frequency NC with a **blank** Percentage, not 0. Main-grid codes (D4381, D5899, D9230, D9243) keep 0.
 - **Star (ported 12/02):** Star's DD INS fill now reads the Waiting Periods tab the same way (`star_dental/carriers/delta_dental/prefill.py`, `waiting_periods`). It used to answer "Is there a waiting period" No with no rows on plans with a Basic or Major waiting period (David Vogt: Basic 6 Months; Morgan Averitte: Major 12 Months). Plan Type, Calendar/Fiscal Year and Coordination of Benefits were already on Star. **Not ported (user decision 12/02):** the blank Percentage for not-covered Add codes. Star keeps 0%, which its "Is D8090 … a covered benefit?" row reads as No.
+- **Star, "Is D8090 … a covered benefit?" (12/02, Tracie Domino):** the Yes/No beside D8090's Percentage now follows that %, as on Star's Toolkit and DD MO (12/01): above 0% Yes, 0% / Not Covered No. Star's DD INS fill used to leave it blank.
 
 # Delta Dental of Missouri: provider network picked before the crawl [11/27]
 
