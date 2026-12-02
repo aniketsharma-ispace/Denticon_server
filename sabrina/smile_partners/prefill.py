@@ -145,13 +145,6 @@ def carrier_prefill(portal_raw: dict):
                                               own words ("1X60Months" for MetLife's
                                               "1 TIME IN 60 MONTHS"); None falls
                                               back to the shared reading (optional)
-      unusable(raw)           -> str | None   why this export cannot fill the form
-                                              at all (Guardian's answer with no
-                                              benefits in it); the fill is refused
-                                              with that message (optional)
-
-    A form_only grid item with "replace": True takes the place of the cell the
-    spec read for the same code and column, instead of being added beside it.
     """
     try:
         _key, rules = carrier_rules(portal_raw)
@@ -390,7 +383,11 @@ def _frequency(value, vocab=None) -> str | None:
         if span == "lifetime":
             return f"{count}XLifetime"
         span = int(span)
-        return f"{count}X{span // 12}Year" if span % 12 == 0 else f"{count}X{span}Month"
+        # Keep the unit the portal states (BPO feedback, 12/02): Cigna's
+        # "Once Per 36 Consecutive Months" is 1X36Months, not 1X3Year.
+        if re.search(r"\bmonths?\b", text, re.IGNORECASE) or span % 12:
+            return f"{count}X{span}Months"
+        return f"{count}X{span // 12}Year"
     return text
 
 
@@ -517,10 +514,6 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 f"on the form says {picked}. Change IN OR OON to {scraped}, or scrape the portal "
                 f"again with an {words[picked]} option picked.")
         network = scraped
-    refusal = _hook(carrier_prefill(portal_raw), "unusable")
-    reason = refusal(portal_raw) if refusal else None
-    if reason:
-        raise ValueError(reason)
     carrier, values, spec = portal_values(portal_raw, network)
     by_key = {f["key"]: f for f in spec}
     net = _NETWORKS[str(network).strip().lower()]
@@ -585,12 +578,6 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             if item.get("question"):
                 questions.append(item)
             elif item.get("code") and item.get("column"):
-                # The carrier's own reading wins over the spec's for this cell
-                # (no value: the spec's reading is dropped, the cell left blank).
-                if item.pop("replace", False):
-                    grid = [g for g in grid if (g["code"], g["column"]) != (item["code"], item["column"])]
-                    if item.get("value") in (None, ""):
-                        continue
                 grid.append(item)
             else:
                 fields.append(item)

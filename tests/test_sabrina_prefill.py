@@ -104,8 +104,8 @@ check("grid % is the option text", cell(r_in, "D0120", "percentage"), "100%")
 check("frequency in Sabrina's words", cell(r_in, "D0120", "frequency"), "2X1Year")
 check("history date with 4-digit year", cell(r_in, "D0120", "history"), "03/04/2026")
 check("no paid date → NH", cell(r_in, "D0274", "history"), "NH")
-check("Not Covered → NC / 0",
-      (cell(r_in, "D1206", "frequency"), cell(r_in, "D1206", "percentage")), ("NC", "0"))
+check("Aetna: Not Covered D1206 left blank, no NC / 0 (12/02)",
+      (cell(r_in, "D1206", "frequency"), cell(r_in, "D1206", "percentage")), (None, None))
 check("Aetna D4341 quads standard 4", cell(r_in, "D4341", "quads"), "4")
 check("history is appointment-level",
       next(g["level"] for g in r_in["grid"] if g["column"] == "history"), "appointment")
@@ -163,7 +163,7 @@ print("── BPO FEEDBACK 11/19 ──")
 check("unlimited max 9999999.99 → 99999", _money("$9,999,999.99"), "99999")
 check("ordinary amounts untouched by the cap", _money("$2,500.00"), "2500")
 hist = {g["code"]: g["value"] for g in r_in["grid"] if g["column"] == "history"}
-check("Not Covered code with a history box → NH", hist.get("D1206", "no box"), "NH")
+check("Aetna: Not Covered D1206 gets no NH either (12/02)", hist.get("D1206", "no box"), "no box")
 check("answered code without a service date → NH",
       [hist.get(c) for c in ("D0274",) if c in hist], ["NH"])
 check("a service date still wins over NH", hist.get("D0120"), "03/04/2026")
@@ -219,13 +219,13 @@ except ValueError:
     check("Cigna: a pick against the scrape is refused", "ValueError", "ValueError")
 check("Cigna: IN OR OON not left for the user", "IN OR OON" in r_cg["left_for_user"], False)
 check("Cigna frequency in Sabrina's words",
-      [cell(r_cg, c, "frequency") for c in ("D0120", "D1208", "D1351")], ["2X1Year", "1X1Year", "1X3Year"])
+      [cell(r_cg, c, "frequency") for c in ("D0120", "D1208", "D1351")], ["2X1Year", "1X1Year", "1X36Months"])
 check("Cigna 'Exclude after age 18' → 18", cell(r_cg, "D1208", "ageLimit"), "18")
 from sabrina.smile_partners.prefill import _frequency                  # noqa: E402
 check("frequency wordings",
       [_frequency(t) for t in ("Once Per 6 Consecutive Months", "Four Times Per Calendar Year",
                                "No benefits for this service", "Not Applicable", "2X1Year")],
-      ["1X6Month", "4X1Year", "NC", "No Frequency", "2X1Year"])
+      ["1X6Months", "4X1Year", "NC", "No Frequency", "2X1Year"])
 check("Aetna still needs the pick", build_prefill(EXPORT, "In")["network_from_scrape"], False)
 
 print("── DELTA DENTAL / TOOLKIT: NETWORK FROM THE SCRAPE ──")
@@ -357,9 +357,12 @@ fb["in_network"]["service_level_benefits"] += [
     _row("D1208", "0% / 100%", "1 Unit, for 1 Calendar Year PER FULL MOUTH.", age="Maximum Age: 14"),
 ]
 r_fb = build_prefill(fb, "In")
-check("not covered → Age 0, replacing the printed age", cell(r_fb, "D1351", "ageLimit"), "0")
+check("Aetna: Not Covered D1351 left blank, its printed age too (12/02)",
+      [cell(r_fb, "D1351", c) for c in ("frequency", "percentage", "ageLimit", "history")], [None] * 4)
 check("not covered with no age printed → Age 0", cell(r_fb, "D1510", "ageLimit"), "0")
-check("D1206 (Not Covered in the sample) → Age 0", cell(r_fb, "D1206", "ageLimit"), "0")
+check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
+check("other Not Covered codes still NC / 0 / Age 0 (D1510)",
+      [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], ["NC", "0", "0"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
 check("D4341's age column is Quads, not touched", cell(r_fb, "D4341", "quads"), "4")
 check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime")

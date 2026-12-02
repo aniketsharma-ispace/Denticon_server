@@ -27,7 +27,7 @@ from .rules import (
     _aetna_standard_answer,
     _aetna_code_not_covered,
 )
-from shared.portals.aetna import _aetna_row
+from shared.portals.aetna import _aetna_prev_in_max, _aetna_row, _aetna_row_covered
 
 
 def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
@@ -368,6 +368,11 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     before that was added simply have nothing here, and the row stays unstated
     rather than guessed at.
     """
+    # Aetna (business rule): D0120 searched on its own — a Maximums section on
+    # that page means Yes, none means No (shared/portals/aetna.py).
+    aetna = _aetna_prev_in_max(portal_raw)
+    if aetna:
+        return aetna
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
@@ -468,13 +473,17 @@ def _portal_perio_after_srp(bd: dict, portal_raw: dict, sab_raw=None) -> str | N
 def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     D4341 number of quadrants — the figure Sabrina prints in D4341's Age Limit
-    column. Aetna: always 4 (Aetna standard value) when the page lists D4341
-    and does not mark it Not Covered. Otherwise the breakdown's count when it
-    is a number ("Pre-D" and dashes are not).
+    column. Aetna: always 4 (Aetna standard value), but only when D4341 is
+    covered: the page lists it with a percentage and nowhere says Not Covered
+    (BPO feedback 12/02: 4 was filled for a D4341 that was Not Covered or not
+    on the page). Otherwise the breakdown's count when it is a number ("Pre-D"
+    and dashes are not).
     """
     standard = _aetna_standard_answer(portal_raw, "d4341_quads")
     if standard:
-        if not _aetna_row(portal_raw, "D4341") or _aetna_code_not_covered(portal_raw, "D4341"):
+        row = _aetna_row(portal_raw, "D4341")
+        said = " ".join(str((row or {}).get(k) or "") for k in ("percentage_copay", "frequency", "message"))
+        if not row or not _aetna_row_covered(row) or "not covered" in said.lower():
             return None
         return standard
     value = str(bd.get("d4341_number_of_quads") or "").strip()

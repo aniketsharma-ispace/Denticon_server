@@ -173,3 +173,16 @@ def scrape_network(portal_raw: dict) -> str | None:
             if choice in ("In", "Out"):
                 return choice
     return None
+
+
+# Codes left completely blank on the Fill Form when Aetna marks them Not
+# Covered: no NC, no 0%, no 0 age, no NH (BPO feedback 12/02, Smile only).
+BLANK_WHEN_NOT_COVERED = ("D1206", "D1208", "D1351")
+
+
+def adjust_grid(grid: list[dict]) -> list[dict]:
+    """Drop every cell of a BLANK_WHEN_NOT_COVERED code whose frequency is NC."""
+    not_covered = {g["code"] for g in grid
+                   if g.get("column") == "frequency" and g.get("value") == "NC"
+                   and g.get("code") in BLANK_WHEN_NOT_COVERED}
+    return [g for g in grid if g.get("code") not in not_covered]

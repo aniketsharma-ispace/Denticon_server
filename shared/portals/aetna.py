@@ -747,6 +747,24 @@ def _aetna_export(portal_raw: dict) -> dict | None:
     return None
 
 
+def _aetna_prev_in_max(portal_raw: dict) -> str | None:
+    """
+    "Preventative Included in Yearly Max?" from the D0120-only search (business
+    rule; extension 1.78+): the crawl searches D0120 on its own last, and a
+    Maximums section on that page means preventive counts toward the yearly
+    max (Yes); no Maximums section means No. An Orthodontics-only maximum is
+    not the yearly max. None when the export has no D0120-only search
+    (older extension) or that search failed.
+    """
+    export = _aetna_export(portal_raw)
+    check = (export or {}).get("d0120_only_search")
+    if not isinstance(check, dict) or check.get("failed") or "maximums_shown" not in check:
+        return None
+    dental = [row for row in check.get("maximums") or []
+              if isinstance(row, dict) and "ortho" not in str(row.get("type") or "").lower()]
+    return "Yes" if dental else "No"
+
+
 def _aetna_rows(portal_raw: dict, table: str) -> list:
     """One table's rows for the network being audited (already lifted to the top)."""
     if not isinstance(portal_raw, dict):
