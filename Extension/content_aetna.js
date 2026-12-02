@@ -57,7 +57,32 @@ function _codeBatches() {
     var size = Math.ceil(PROCEDURE_CODES.length / n);   // even batches (219 -> 55, 55, 55, 54)
     var out = [];
     for (var i = 0; i < PROCEDURE_CODES.length; i += size) out.push(PROCEDURE_CODES.slice(i, i + size));
+    out.push(PREV_MAX_CHECK_CODES.slice());   // last: D0120 on its own
     return out;
+}
+
+// "Preventative Included in Yearly Max?" (business rule): D0120 is searched on
+// its own as the last search. If that page shows a Maximums section, preventive
+// counts toward the yearly max (Yes); no Maximums section means No. The page's
+// maximums are kept as d0120_only_search; its rows are not merged again.
+const PREV_MAX_CHECK_CODES = ["D0120"];
+
+function _isPrevMaxCheckBatch(state) {
+    return (state.code_batch || 0) === (state.code_batch_count || 0) - 1 && (state.code_batch_count || 0) > 1;
+}
+
+function _prevMaxCheck(page) {
+    var rows = [];
+    ["in_network", "out_of_network"].forEach(function(bucket) {
+        ((page[bucket] || {}).maximums || []).forEach(function(r) {
+            rows.push(Object.assign({ network: bucket }, r));
+        });
+    });
+    return {
+        codes: PREV_MAX_CHECK_CODES.slice(),
+        maximums_shown: rows.length > 0,
+        maximums: rows
+    };
 }
 
 const CLAIMCONNECT_CRAWL_KEY = "__claimconnect_aetna_crawl_state_v1";
@@ -468,12 +493,28 @@ async function continueAetnaCrawl() {
             return;
         }
 
+        if (_getCrawlState().stage === "awaiting_network_choice" && !isBenefitsPage()) {
+            // Waiting for In/Out on the patient page (the D0120-only check failed).
+            if (!document.getElementById("iap-network-choice")) _askNetworkChoice();
+            return;
+        }
+
         if (_isPatientDetailsPage() && _searchFailedOnPage()) {
             var failed = _getCrawlState();
             if (failed.stage === "submitted_procedure_codes" || failed.stage === "next_batch") {
                 // Aetna did not answer this batch. Try it once more, then stop.
                 failed.batch_retries = (failed.batch_retries || 0) + 1;
                 if (failed.batch_retries > 1) {
+                    if (_isPrevMaxCheckBatch(failed) && failed.pending_payload) {
+                        // Every code is already read; only the D0120-only check
+                        // failed. Leave it unstated and finish as usual.
+                        failed.pending_payload.d0120_only_search = { codes: PREV_MAX_CHECK_CODES.slice(),
+                            failed: "ClaimConnect: " + _searchErrorText() };
+                        failed.stage = "awaiting_network_choice";
+                        _saveCrawlState(failed);
+                        _askNetworkChoice();
+                        return;
+                    }
                     _stopBatchCrawl(failed, "ClaimConnect: " + _searchErrorText());
                     return;
                 }
@@ -509,7 +550,11 @@ async function continueAetnaCrawl() {
             }
             // Read this batch; if more batches are left, go search the next one.
             var pagePayload = buildAetnaPayload();
-            bs.pending_payload = bs.pending_payload ? _mergeBatchPayload(bs.pending_payload, pagePayload) : pagePayload;
+            if (_isPrevMaxCheckBatch(bs) && bs.pending_payload) {
+                bs.pending_payload.d0120_only_search = _prevMaxCheck(pagePayload);
+            } else {
+                bs.pending_payload = bs.pending_payload ? _mergeBatchPayload(bs.pending_payload, pagePayload) : pagePayload;
+            }
             var nextBatch = (bs.code_batch || 0) + 1;
             if (nextBatch < (bs.code_batch_count || 1)) {
                 bs.code_batch = nextBatch;
