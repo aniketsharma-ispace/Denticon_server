@@ -114,8 +114,11 @@ _NJ_DIAGNOSTIC_CODES = {
     'D0365', 'D0366', 'D0367', 'D0368',
 }
 
-# One-way: a perio maintenance visit is not prophy history, but SRP on one to
-# three teeth is D4341 history.
+# One-way, as for Delta Dental of Missouri: a perio maintenance visit (D4910)
+# is prophy (D1110) history and SRP on one to three teeth (D4342) is D4341
+# history; a prophy is not D4910 history through this table. The portal's own
+# D4910 row may still list D1110 visits as "Related", and those dates count
+# (the 12/01 export: D4910 05/13/2026, as the sheet has it).
 _NJ_HISTORY_ALSO_FROM = {
     'D1110': ('D4910',),
     'D4341': ('D4342',),

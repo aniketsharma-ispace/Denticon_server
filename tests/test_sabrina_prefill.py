@@ -366,6 +366,21 @@ check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime
 from sabrina.smile_partners.prefill import _frequency as _f25              # noqa: E402
 check("other spans untouched", [_f25("1X36Months"), _f25("1X5Year"), _f25("1X84Year")],
       ["1X36Months", "1X5Year", "1XLifetime"])
+# Ortho Coverage has no Frequency cell, so its Percentage 0 says Not Covered
+# (Cigna U80013272201, 12/02: Ortho Coverage · Age Limit was left blank).
+from sabrina.smile_partners.prefill import _not_covered_ages as _nca          # noqa: E402
+from sabrina.smile_partners.carriers.cigna.spec import _SPEC as _cg_spec      # noqa: E402
+_cg_by = {f["key"]: f for f in _cg_spec}
+_ages = lambda grid: {(g["code"], g["column"]): g["value"] for g in _nca(_cg_spec, _cg_by, grid)}
+check("Ortho Coverage 0 → Age 0",
+      _ages([{"code": "D8080", "column": "percentage", "value": "0"}]).get(("D8080", "ageLimit")), "0")
+check("Ortho Coverage 50% keeps its age",
+      _ages([{"code": "D8080", "column": "percentage", "value": "50%"},
+             {"code": "D8080", "column": "ageLimit", "value": "19"}]).get(("D8080", "ageLimit")), "19")
+check("a 0% code with a Frequency cell is still judged by its Frequency",
+      _ages([{"code": "D1206", "column": "percentage", "value": "0"},
+             {"code": "D1206", "column": "frequency", "value": "1X1Year"},
+             {"code": "D1206", "column": "ageLimit", "value": "13"}]).get(("D1206", "ageLimit")), "13")
 for rel, want in (("Child", "Dependent"), ("Spouse", "Spouse"), ("Self", "Self"), ("", None)):
     cg_rel = _c25.deepcopy(cg_total)
     cg_rel.setdefault("patient", {})["relationship"] = rel

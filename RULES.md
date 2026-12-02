@@ -429,3 +429,22 @@ QA: "D1110 & D4910 Shares Freq But missed to capture History". User decisions, 1
 - **When the coverage table lists D1110 and D4910 with the same stated frequency** (both "2 per Calendar Year"), each code's History is every date either carries, newest first: D1110 04/14/2026 and no D4910 visit fill D4910 04/14/2026. With no visit under either, both stay NH. A different or blank frequency on either code leaves each code to its own dates, as before.
 - **Star:** the same plan also fills "Prophy and Perio maintenance share freq?" Yes. Smile's form has no such question.
 - **The audit is unchanged:** D4910 keeps its own dates there (team rule, 11/10), since the sheets keep D4910 NH. This follows the MetLife Fill Form change of 11/30.
+
+# Delta Dental NJ audit: first real export, and Cigna Fill Form QA (Smile Partners) [12/02]
+
+From the files the BPO left in `Material/Sabrinaa Int` on 12/02: a DD NJ sheet (verified 11/12 for an 11/17 visit) with the portal print and an export scraped 12/01, and two Cigna fill reports (Smile and Star).
+
+**Delta Dental NJ audit** (`carriers/delta_dental_nj/`; was 3 mismatches, now 1)
+- **As of the verification date (DD MO's 11/10 + 11/11 team rule, now for DD NJ too):** the sheet is held to its Verification Date, or to the day before its Appointment Date when that comes first. Portal service dates after that day are left out of History unless the sheet lists them. With none left, the portal reads NH. The row's note names the dates left out. The 11/17 visit's FMX / pano no longer mismatch the sheet's NH, and D0120 / D0150 / D1110 / D4910 now read 05/13/2026 alone. Paid-to-date amounts that differ while the portal has later services are not comparable, with the dates named. A sheet with neither date compares every portal date, as before.
+- **Dependent Age Limit:** read from the header's "Dependent eligibility: Through age 26" → 26. Before, it read NAL: the shared reading looks for a provision the NJ portal never prints.
+- **D7210 stays on the Amalgam row (no change):** the real export's D7210 lookup pays 80%, and so does the sheet. The "Oral Surgery/Surgical Extractions" row pays 50% and is not D7210's class. The other 17 class-mapped codes all agree with their own lookup on this export. A test now guards D7210 at 80%.
+- **D1110 / D4910 history:** comment corrected only. D4910 visits count as D1110 history (one way, as for DD MO). The portal's D4910 row also lists D1110 visits as Related, and the sheet records those dates.
+- **Still a mismatch, correctly:** Starting Month of Plan Year. The sheet says January; the portal (12/01 and the 11/13 print alike) says the service year runs May 1, 2026 to Apr 30, 2027.
+- **Still not done:** the NJ scrape is only downloaded, never sent to the server, so DD NJ has no Fill Form yet.
+
+**Cigna Fill Form**
+- **Ortho Coverage · Age Limit 0 when ortho isn't covered (Smile, every carrier):** the 11/25 "age 0 whenever a code is not covered" rule looked for a Frequency of NC. The Ortho Coverage row has no Frequency cell, so its age stayed blank. A row with no Frequency cell now counts as not covered by its Percentage "0" (`prefill.py`, `_not_covered_ages`). Over the 488 stored scrapes, this adds D8080 Age Limit "0" on 246 Smile fills (Aetna, Delta Dental, Cigna, MetLife, DD MO) and changes nothing else. Star's engine is its own copy and is unchanged.
+- **Ortho Maximum Covered / Ortho Payment Timing stay blank when the plan has no orthodontic maximum** (the Smile patient's plan has no orthodontic class at all), as for every carrier.
+- **Checkboxes (panel):** the Details list now re-reads a box the fill clicked, by its name on the page, and looks again 1.5 s after the fill. Sabrina ticks late and may redraw the box, which left "Appointment Note: not ticked" listed (ships in the next extension build after 1.79).
+- **Left blank on purpose, unchanged (user, 11/25):** Dental Exchange Payer Name; PMS Payer Name and payer ID (offered as hints); STREET1 / CITY / STATE / ZIP; INS PHONE#; INS FEE SCHEDULE; Eligibility Notes. Star's report asks for the payer, address and phone to be filled, which is waiting on a decision.
+- **Not stated by this Cigna scrape (Star):** SSN#, FAMILY MAX / USED (individual plan, no family maximum), PRE-AUTHORIZE OVER, D0150 freq per provider?, D9944 Bruxism only? (D9944 is not covered on this plan).

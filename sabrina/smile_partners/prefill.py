@@ -664,8 +664,16 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
     replacing any age the portal printed for it (BPO feedback, 11/25: "update
     age 0 whenever a code is not covered"). Only the age cells the client's
     spec has (D1206, D1208, D1351, D1510, Ortho); D4341's age is Quads.
+
+    A row with no Frequency cell (Ortho Coverage, D8080) says Not Covered by
+    its Percentage "0" alone (Cigna U80013272201, 12/02: Ortho Coverage 0,
+    Age Limit left blank).
     """
     not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    with_frequency = {g["code"] for g in grid if g["column"] == "frequency"}
+    not_covered |= {g["code"] for g in grid
+                    if g["column"] == "percentage" and str(g["value"]).strip() == "0"
+                    and g["code"] not in with_frequency}
     if not not_covered:
         return grid
     out = [g for g in grid if not (g["column"] == "ageLimit" and g["code"] in not_covered)]
