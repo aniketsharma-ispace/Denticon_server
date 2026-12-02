@@ -79,6 +79,22 @@
   // "rows" when known by the form's rows (shown on the Client line); "other"
   // when the rows say it is neither Star's nor Smile's form (nothing is filled).
   let clientSeenBy = "";
+  // Sabrina's header names the client the user is working in ("Star Dental |
+  // Ronithkumar Annojwal | Supervisor"), on every page, whether or not
+  // SPECIALITIES is drawn yet (12/02, DD INS Tracie Domino: SPECIALITIES not
+  // drawn when Fill chose the client, so Star's form was filled by Smile's
+  // rules from Settings, 33 cells "not on this form").
+  const HEADER_CLIENTS = [[/^star\s*dental$/i, "19"], [/^smile\s*partners$/i, "26"]];
+  function clientByHeader() {
+    for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
+      if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
+      const parts = (el.textContent || "").split("|").map(t => t.trim());
+      if (parts.length < 3) continue;
+      const hit = HEADER_CLIENTS.find(([re]) => re.test(parts[0]));
+      if (hit) return hit[1];
+    }
+    return "";
+  }
   function sabrinaClientId() {
     clientSeenBy = "";
     try {
@@ -90,6 +106,8 @@
       const el = [...document.querySelectorAll("input[name], select[name]")]
         .find(e => /(^|\.)client_?id$/i.test(e.name) && /^\d+$/.test(String(e.value).trim()));
       if (el) return String(el.value).trim();
+      const byHeader = clientByHeader();
+      if (byHeader) { clientSeenBy = "header"; return byHeader; }
       const id = clientByRows();
       if (id) clientSeenBy = "rows";
       else if (otherRows.length) clientSeenBy = "other";
@@ -796,7 +814,7 @@
     const picked = ui.$("clientPick");
     const pickedName = picked.options[picked.selectedIndex]?.text || settingsClient || "—";
     ui.$("client").textContent = id
-      ? `${CLIENT_NAMES[id] || "ClientID " + id} (ClientID ${id}${clientSeenBy === "rows" ? ", known by the form's rows" : ""})`
+      ? `${CLIENT_NAMES[id] || "ClientID " + id} (ClientID ${id}${clientSeenBy === "rows" ? ", known by the form's rows" : clientSeenBy === "header" ? ", from Sabrina's header" : ""})`
       : clientSeenBy === "other" ? `Another client's form (rows ${otherRows.slice(0, 3).join(", ")})`
       : `${pickedName} (from Settings)`;
   }
@@ -1064,6 +1082,13 @@
     setButtons(false);
     say("Opening the form's sections…");
     const sections = await openSections();
+    // SPECIALITIES not drawn yet (page still loading): wait for its title and
+    // try once more before anything else reads the form.
+    if (sections.failed.includes("SPECIALITIES")) {
+      await waitFor(() => clickTargets("SPECIALITIES", ["SPECIALTIES"]).length > 0, 10000);
+      const again = await openSections();
+      if (!again.failed.includes("SPECIALITIES")) sections.failed = sections.failed.filter(t => t !== "SPECIALITIES");
+    }
     setButtons(true);
     if (sections.failed.includes("INSURANCE DETAILS") || !byName("insuranceDetails.network")) {
       return say("Could not open INSURANCE DETAILS. Open it, pick IN OR OON, and click Fill again.", "warn");
