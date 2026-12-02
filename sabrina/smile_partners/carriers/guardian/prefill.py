@@ -126,8 +126,37 @@ def _frequency_not_available(values: dict, export: dict) -> list[dict]:
     return out
 
 
+def _ortho_maximum_covered(view: dict, values: dict, export: dict) -> str | None:
+    """
+    Ortho Maximum Covered from Guardian's Plan Allowance "Orthodontic" row on
+    the network filled: a lifetime limit above $0 is "Lifetime" (BPO 12/02,
+    Leslie Johnson: lifetime "$2000.00", left blank). Nothing otherwise:
+    orthodontics Not Covered (the audit's maximum is then 0), or a row with
+    no lifetime amount, which the audit's reader leaves without a maximum
+    too (a yearly-only orthodontic limit has not been seen on Guardian).
+    """
+    from ...portals.guardian import _guardian_money, _guardian_on_network
+    from ...prefill import _money
+    from .rules import _guardian_meta
+
+    ortho_max = _money(values.get("ortho_max") or "")
+    if ortho_max is None or float(ortho_max) <= 0:
+        return None
+    network = _guardian_meta(view).get("network") or "in"
+    row = next((r for r in _guardian_on_network(export.get("plan_allowance"), network)
+                if "ortho" in str(r.get("coverage") or "").lower()), None)
+    if not row:
+        return None
+    if (_guardian_money(row.get("lifetime_plan_limit")) or 0) > 0:
+        return "Lifetime"
+    return None
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
-    """Relation to Insured, Calendar/Fiscal Year, and Frequency not available."""
+    """
+    Relation to Insured, Calendar/Fiscal Year, Ortho Maximum Covered, and
+    Frequency not available.
+    """
     from ...portals.guardian import _guardian_plan_year_start
 
     export = _export(values.get("_raw") or {}) or {}
@@ -149,6 +178,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "value": "Calendar" if start == "January" else "Fiscal",
                     "level": "plan", "source": "plan_information.benefit_period",
                     "label": "Calendar/Fiscal Year"})
+
+    covered = _ortho_maximum_covered(view, values, export)
+    if covered:
+        out.append({"name": "benefitsInfo.orthoMaximumCovered", "value": covered,
+                    "level": "appointment", "source": "plan_allowance.Orthodontic",
+                    "label": "Ortho Maximum Covered"})
 
     out += _frequency_not_available(values, export)
     return out

@@ -20,6 +20,9 @@
  * scripted Search clicks, so when one gets no answer an on-page prompt asks
  * the user to click Search for each of those codes. With no click for 3
  * minutes it stops asking and downloads without the remaining searches.
+ * Guardian answers only three searches per page load (HTTP 403 on the
+ * fourth, since late Nov 2026), so the crawl reloads the page itself and
+ * searches the next three, up to three reloads (CDT_RESUME_KEY).
  * CDT_EXTRA_SEARCH_CODES (D5899, D5995, D6057, D6058) are searched the same
  * way after them, but keep their main-page record when no row comes back.
  *
@@ -1315,6 +1318,19 @@
         // last failed search call.
         let cdtStopReason = null;
         let cdtOutage = null;
+        // Guardian answers three code searches per page load; the fourth gets
+        // HTTP 403 or "We're updating our system right now. Please refresh the
+        // page or come back later." (every crawl 11/30–12/02: scrapes 429,
+        // 460, 462, 690, with scripted and with real clicks; 430, after a
+        // refresh, got three more). With searches left, the crawl reloads the
+        // page itself and asks for the next three: cdtReloads counts those
+        // reloads for this crawl, CDT_RESUME_KEY carries the count across one.
+        const CDT_RESUME_KEY = "guardian_cdt_resume";
+        const CDT_MAX_RELOADS = 3;                  // 10 searches, 3 per load
+        const CDT_RESUME_FRESH_MS = 3 * 60 * 1000;
+        let cdtReloads = 0;
+        let cdtResumePending = false;
+        let keptVobFor = null;      // patient whose first-load answer this page keeps
 
         function patientKeyFromResult(result) {
             return [
@@ -1357,6 +1373,10 @@
                     return;
                 }
 
+                // The page asking again after the crawl's own reload: the
+                // answer the crawl began with stays (restoreStoredSweepState).
+                if (keptVobFor && nextPatientKey === keptVobFor) return;
+
                 if (patientKey && nextPatientKey !== patientKey) {
                     // New patient in the same Guardian tab: never leak the
                     // previous patient's procedure-code results into this one.
@@ -1370,7 +1390,13 @@
                 latestResult = nextResult;
                 patientKey = nextPatientKey;
                 restorePromise = restoreStoredSweepState(nextPatientKey);
-                restorePromise.then(() => persist()).catch(() => {});
+                restorePromise.then(() => {
+                    persist();
+                    if (cdtResumePending) {
+                        cdtResumePending = false;
+                        resumeCdtSearches();
+                    }
+                }).catch(() => {});
             }
         });
 
@@ -1804,14 +1830,35 @@
                 const stored = await chrome.storage.local.get([
                     "audit_context",
                     "guardian_patient_key",
-                    "guardian_progress"
+                    "guardian_progress",
+                    CDT_RESUME_KEY
                 ]);
+                // The reload note is read once, whoever this page is for.
+                const resume = stored[CDT_RESUME_KEY];
+                if (resume) chrome.storage.local.remove(CDT_RESUME_KEY)?.catch?.(() => {});
 
                 if (stored.guardian_patient_key !== nextPatientKey) return;
 
                 const saved = stored.audit_context?.[STORAGE_KEY];
                 const savedVersion = saved?.procedure_derivation_version || null;
                 const derivationMatches = savedVersion === PROCEDURE_DERIVATION_VERSION;
+
+                // This load is the crawl's own reload to go on searching
+                // (CDT_RESUME_KEY): keep the benefits answer the crawl began
+                // with. The answer right after a refresh came back once with
+                // no percentages and $0 used (11/30, scrape 430).
+                if (resume && resume.patientKey === nextPatientKey && derivationMatches && saved &&
+                        Date.now() - (Number(resume.at) || 0) < CDT_RESUME_FRESH_MS) {
+                    const {
+                        procedure_derivation_version: _v, procedure_codes_requested: _r,
+                        procedure_codes_present: _p, procedure_codes_complete: _c,
+                        procedure_codes: _codes, cdt_search: _search, ...vob
+                    } = saved;
+                    latestResult = vob;
+                    keptVobFor = nextPatientKey;
+                    cdtReloads = Number(resume.reloads) || 1;
+                    cdtResumePending = true;
+                }
 
                 // Old procedure records were produced by the message-wide
                 // covered/not-covered heuristic. Never reuse them after a
@@ -1904,6 +1951,21 @@
             return deriveLocalProcedureRecord(latestResult, code);
         }
 
+        // After the crawl's own reload (see CDT_RESUME_KEY): once Guardian's
+        // code search box is on the page, search what is still missing.
+        async function resumeCdtSearches() {
+            const left = cdtMissing();
+            if (!left.length || sweepState === "running") return;
+            showCdtPanel(`Guardian CDT search: page reloaded (${cdtReloads} of ${CDT_MAX_RELOADS}), ` +
+                `searching ${left.join(", ")}…`);
+            const deadline = Date.now() + 20000;
+            while (Date.now() < deadline && !(findCdtInput() || findTextElement(/search coverage by cdt code/i))) {
+                await sleep(500);
+            }
+            await sleep(1000);
+            runProcedureCodeSweep(false);
+        }
+
         async function runProcedureCodeSweep(force = false) {
             if (!latestResult || sweepState === "running") return;
 
@@ -1957,6 +2019,7 @@
             cdtSearchStopped = false;
             cdtStopReason = null;
             cdtOutage = null;
+            let answered = 0;               // searches Guardian answered on this page load
             for (let i = 0; i < pendingSearches.length; i++) {
                 const code = pendingSearches[i];
                 let outcome;
@@ -1978,6 +2041,7 @@
                 }
                 if (outcome.capture) {
                     applyCdtCapture(code, outcome.capture);
+                    answered++;
                 } else if (CDT_EXTRA_SEARCH_CODES.includes(code)) {
                     // Not searched: the main-page record stands, and Crawl
                     // offers the search again.
@@ -1994,9 +2058,27 @@
                 await persist();
                 broadcastStatus();
             }
-            if (cdtOutage || (cdtStopReason && /^Guardian/.test(cdtStopReason))) {
+            const guardianStopped = Boolean(cdtOutage || (cdtStopReason && /^Guardian/.test(cdtStopReason)));
+            const searchesLeft = cdtMissing();
+            if (guardianStopped && searchesLeft.length && answered > 0 && cdtReloads < CDT_MAX_RELOADS) {
+                // Guardian's per-page limit, not an outage: this load answered
+                // some. Save, reload, and search the rest after the reload
+                // (resumeCdtSearches). A load that answers none ends the crawl.
+                await persist();
+                await persistQueue;
+                await chrome.storage.local.set({
+                    [CDT_RESUME_KEY]: { patientKey, reloads: cdtReloads + 1, at: Date.now() }
+                });
+                showCdtPanel(`Guardian answers only a few CDT code searches per page (${answered} on this one). Reloading the ` +
+                    `page to search ${searchesLeft.join(", ")} (reload ${cdtReloads + 1} of ${CDT_MAX_RELOADS}) — ` +
+                    "leave this tab open.");
+                setTimeout(() => location.reload(), 1500);
+                return;
+            }
+            if (guardianStopped) {
                 showCdtPanel(`${cdtStopReason || cdtOutage.reason}. The remaining CDT searches were stopped and the ` +
-                    "JSON saved without them. Refresh the page and click Crawl again once Guardian is back.");
+                    "benefits sent without them. Refresh the page and click Crawl again to search " +
+                    `${searchesLeft.join(", ") || "the rest"}.`);
                 setTimeout(hideCdtPanel, 20000);
             } else {
                 hideCdtPanel();
@@ -2039,7 +2121,10 @@
                         return;
                     }
 
-                    if (sweepState !== "running") runProcedureCodeSweep(Boolean(request.force));
+                    if (sweepState !== "running") {
+                        cdtReloads = 0;     // a Crawl click starts its own count of reloads
+                        runProcedureCodeSweep(Boolean(request.force));
+                    }
                     sendResponse({ started: true, ready: false, status: sweepStatusText() });
                 }).catch((err) => {
                     sendResponse({ started: false, ready: false, status: `Guardian state restore failed: ${String(err)}` });

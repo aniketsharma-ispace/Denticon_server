@@ -659,6 +659,30 @@ check("Guardian: an answer with no percentage on any Plan Options row is refused
       "came without its benefits" in _gd_refusal, True)
 check("…and the scrape can still be matched to its patient", member_key(gd_empty)[1], "02/03/1972")
 
+# BPO 12/02 (Leslie Johnson's fill): Ortho Maximum Covered was left blank.
+# Guardian's Plan Allowance "Orthodontic" row: lifetime limit → Lifetime.
+check("Guardian: no Orthodontic allowance → Ortho Maximum Covered blank",
+      field(r_gd, "benefitsInfo.orthoMaximumCovered"), None)
+gd_ortho = _c25.deepcopy(GD)
+gd_ortho["plan_options"].append(_gd_row("Orthodontics", "50%"))
+gd_ortho["plan_allowance"].append(
+    {"coverage": "Orthodontic", "network": "DG Preferred", "yearly_plan_limit": "$2000.00",
+     "year_met_to_date": "N/A", "lifetime_plan_limit": "$2000.00", "lifetime_met_to_date": "$0.00",
+     "remaining_lifetime_maximum": "$2000.00"})
+check("Guardian: Orthodontic lifetime limit → Ortho Maximum Covered Lifetime (with the $ maximum)",
+      [field(build_prefill(gd_ortho, "In"), "benefitsInfo.orthoMaximumCovered"),
+       field(build_prefill(gd_ortho, "In"), "benefitsInfo.orthoMaximumAmount")], ["Lifetime", "2000"])
+gd_ortho_yr = _c25.deepcopy(gd_ortho)
+gd_ortho_yr["plan_allowance"][-1].update(lifetime_plan_limit="N/A", lifetime_met_to_date="N/A",
+                                         remaining_lifetime_maximum=None, yearly_plan_limit="$1000.00")
+check("Guardian: no lifetime orthodontic amount → no maximum, Covered blank",
+      [field(build_prefill(gd_ortho_yr, "In"), "benefitsInfo.orthoMaximumAmount"),
+       field(build_prefill(gd_ortho_yr, "In"), "benefitsInfo.orthoMaximumCovered")], [None, None])
+gd_ortho_nc = _c25.deepcopy(gd_ortho)
+gd_ortho_nc["plan_options"][-1] = _gd_row("Orthodontics", None, ["Not Covered"])
+check("Guardian: orthodontics Not Covered → Ortho Maximum Covered blank",
+      field(build_prefill(gd_ortho_nc, "In"), "benefitsInfo.orthoMaximumCovered"), None)
+
 print("── STAR DENTAL: ITS OWN FILL FORM (ClientID 19, 11/26) ──")
 # sabrina/star_dental/prefill.py: Star's own copy, run on Star's carrier
 # readers, with the rows of Star's Insurance Plan Breakdown.
