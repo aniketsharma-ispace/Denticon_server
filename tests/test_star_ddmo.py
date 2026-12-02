@@ -147,9 +147,10 @@ class PortalReading(unittest.TestCase):
         self.assertEqual((self.procs["D9944"]["benefit_level"], self.procs["D9944"]["frequency_limit"]),
                          ("Not Covered", "NC"))
 
-    def test_a_pair_the_limitation_states_still_shares_history(self):
-        # "Frequency shared with D1206": D1208 takes D1206's date.
-        self.assertEqual(self.procs["D1208"]["late_date_of_service"], "03/03/2026")
+    def test_a_pair_the_limitation_states_no_longer_shares_history(self):
+        # Sharing Histories sheet (12/02): only D0120/D0150, D0210/D0330 and
+        # D1110/D4910 share; "Frequency shared with D1206" no longer links D1208.
+        self.assertEqual(self.procs["D1208"]["late_date_of_service"], "—")
 
     def test_network_column_from_the_sheet(self):
         for net, want in (("ppo", "80%"), ("premier", "70%"), ("oon", "50%")):
@@ -173,11 +174,11 @@ class SmileTeamRulesStayOut(unittest.TestCase):
         self.procs = {p["procedure_code"]: p for p in self.norm["benefit_coverage"]["procedures"]}
         self.bd = mo_portal._portal_breakdown(self.raw)
 
-    def test_no_fixed_history_pairs(self):
-        # Smile shares D0210 ↔ D0330; Star keeps each code's own dates.
-        self.assertEqual(self.procs["D0330"]["late_date_of_service"], "—")
+    def test_sheet_history_pairs_shared_by_both(self):
+        # Sharing Histories sheet (12/02): Star shares D0210 <-> D0330 as Smile does.
+        self.assertEqual(self.procs["D0330"]["late_date_of_service"], "09/26/2024")
         smile = {p["procedure_code"]: p for p in smile_normalize(self.raw)["benefit_coverage"]["procedures"]}
-        self.assertEqual(smile["D0330"]["late_date_of_service"], "09/26/2024")   # Smile's still does
+        self.assertEqual(smile["D0330"]["late_date_of_service"], "09/26/2024")
 
     def test_no_payer_id_or_claims_address(self):
         self.assertEqual(self.norm["carrier_information"]["payer_id"], "")

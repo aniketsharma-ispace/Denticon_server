@@ -63,14 +63,13 @@ def form_frequency(value) -> str | None:
 
 
 
-# D1110 / D4910 History on the Fill Form (12/02, QA: "D1110 & D4910 Shares
-# Freq But missed to capture History"; user decision). When the coverage table
-# lists both codes with the same stated frequency, the plan counts cleanings and
-# perio maintenance together: each code's History is every date either carries,
-# newest first. Fill Form only: the audit keeps the team rule (11/10) that
-# D4910 keeps its own dates, since the sheets keep D4910 NH.
+# D1110 / D4910 History (12/02). The audit's own reading now shares the two
+# codes' dates both ways whatever their frequency (Sharing Histories sheet,
+# portals/delta_mo.py `_MO_SHARED_HISTORY`), so the Fill Form takes each
+# code's History from it as is.
+# "Prophy and Perio maintenance share freq?" is still Yes only where the
+# coverage table lists both codes with the same stated frequency.
 _CLEANING_PAIR = ("D1110", "D4910")
-_DATE_RE = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})\b")
 
 
 def _cleaning_frequencies_match(raw: dict) -> bool:
@@ -84,36 +83,20 @@ def _cleaning_frequencies_match(raw: dict) -> bool:
     return bool(first) and first == second
 
 
-def _shared_cleaning_history(raw: dict, values: dict) -> list[dict]:
-    if not _cleaning_frequencies_match(raw):
-        return []
-    dates = []
-    for code in _CLEANING_PAIR:
-        for m in _DATE_RE.finditer(str(values.get(f"{code.lower()}__hist") or "")):
-            if m.group(0) not in dates:
-                dates.append(m.group(0))
-    dates.sort(key=lambda d: (d[6:], d[:2], d[3:5]), reverse=True)
-    value = ", ".join(dates) or "NH"
-    return [{"code": code, "column": "history", "value": value, "level": "appointment",
-             "source": "d1110__hist + d4910__hist", "label": f"{code} History",
-             "replace": True} for code in _CLEANING_PAIR]
-
-
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Star's Fill Form cells the member record states that Star's audit list
     doesn't read: Relation to Insured, Plan Type, Calendar/Fiscal Year, the
     plan year's start Day, Family Preventative / Diagnostic? and Ortho Maximum
     Covered (as Star's Toolkit and Cigna copies read them, 11/30), and
-    "Is D8090 … a covered benefit?" from D8090's % (12/01). D1110 / D4910
-    History shared, and "Prophy and Perio maintenance share freq?" Yes, when
-    both state the same frequency (12/02).
+    "Is D8090 … a covered benefit?" from D8090's % (12/01). "Prophy and
+    Perio maintenance share freq?" Yes when D1110 and D4910 state the same
+    frequency (12/02).
     """
     raw = values.get("_raw") or {}
     member = raw.get("member_details") or {}
-    out = _shared_cleaning_history(raw, values)
-    if out:
-        # The same plan answers "Prophy and Perio maintenance share freq?" Yes.
+    out = []
+    if _cleaning_frequencies_match(raw):
         out.append({"question": "ProphyandPeriomaintenancesharefreq?", "value": "Yes",
                     "level": "plan", "source": "coverage_levels.frequency",
                     "label": "Prophy and Perio maintenance share freq?"})

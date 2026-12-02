@@ -11,6 +11,16 @@ from datetime import datetime
 from .common import _blank_present_end_date, _dollar
 
 
+# Sharing Histories sheet, DD INS (12/02): history a code takes from other codes
+# whatever the website's "Limitation may also apply to" column says.
+_DD_SHEET_HISTORY_FROM = {
+    'D0274': ('D0270', 'D0272'),
+    'D1110': ('D1120',),
+    'D1206': ('D1208',),
+    'D1208': ('D1206',),
+}
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DELTA DENTAL — provider portal export
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -787,6 +797,28 @@ def _normalize_dd_portal(raw):
                 for date in dates:
                     if date not in history_by_code[code]:
                         history_by_code[code].append(date)
+
+    # Sharing Histories sheet, DD INS (12/02): beyond the codes the website
+    # lists, D0270 and D0272 dates are D0274's, D1120 dates are D1110's, and
+    # D1206 and D1208 share both ways. A code's own Benefits Search dates count
+    # as its history here too, so they reach the other code.
+    for entry in tabs.get('benefits_search') or []:
+        if not isinstance(entry, dict) or not entry.get('code'):
+            continue
+        owner = str(entry['code']).upper().strip()
+        for r in entry.get('rows') or []:
+            if not isinstance(r, dict):
+                continue
+            for date in re.findall(r'\d{1,2}/\d{1,2}/\d{2,4}', str(r.get('service_date') or '')):
+                history_by_code.setdefault(owner, [])
+                if date not in history_by_code[owner]:
+                    history_by_code[owner].append(date)
+    for target, sources in _DD_SHEET_HISTORY_FROM.items():
+        for source in sources:
+            for date in list(history_by_code.get(source, [])):
+                history_by_code.setdefault(target, [])
+                if date not in history_by_code[target]:
+                    history_by_code[target].append(date)
 
     # ── per-code benefits ──────────────────────────────────────────────────
     procedures = []
