@@ -859,11 +859,23 @@ async function runAudit() {
         context[`delta_dental_${STATE_CODE.toLowerCase()}_data`] = auditData;
         chrome.storage.local.set({ audit_context: context }, () => {
             console.log(`✓ Delta Dental ${STATE_CODE} data stored`);
-            triggerDownload(auditData);
+            // Sent to the server for the Sabrina Fill Form, as every other
+            // payer's scrape (scrape_delivery.js, 12/02); the popup's Download
+            // JSON button saves it. Downloaded here only when the extension's
+            // background could not take it at all.
+            chrome.runtime.sendMessage(
+                { type: "SCRAPE_DONE", carrier: `delta_${STATE_CODE.toLowerCase()}`, data: auditData },
+                (response) => {
+                    if (chrome.runtime.lastError || !response) {
+                        console.warn("Scrape not handed to the extension background; downloading instead.",
+                                     chrome.runtime.lastError?.message);
+                        triggerDownload(auditData);
+                    }
+                });
             if (auditData.data_warnings.length) {
                 window.alert(
-                    `Delta Dental ${STATE_CODE} data was exported with ${auditData.data_warnings.length} warning(s). ` +
-                    "Unavailable values are left blank. See data_warnings in the JSON export and the console for details."
+                    `Delta Dental ${STATE_CODE} data was scraped with ${auditData.data_warnings.length} warning(s). ` +
+                    "Unavailable values are left blank. See data_warnings in the JSON (popup: Download JSON) and the console for details."
                 );
             }
         });

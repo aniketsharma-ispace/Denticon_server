@@ -901,6 +901,81 @@ check("Smile unchanged: no Star rows, questions or hints",
        any(q["question"] == "Aremajorpaidatpreporseatdate?" for q in r_in["questions"])],
       [None, False, False])
 
+print("── DD NJ: FILL FORM FROM THE SCRAPE (12/02) ──")
+# Synthetic, in the shape of the first real export (content_D_NJ.js, 12/01).
+def _nj_export(network="premier", service_year="May 1, 2026 through Apr 30, 2027"):
+    look = lambda code, pays, freq="", hist="N/A; Related", cov="Covered": {
+        "code": code, "plan_pays": pays, "coverage_type": cov, "frequency": freq,
+        "treatment_history": hist, "variations": []}
+    return {
+        "source": "Delta Dental NJ", "state_code": "NJ", "selected_network": network,
+        "scraped_at": "2026-12-01T06:20:39.386Z", "data_warnings": [],
+        "patient_info": {
+            "patient_name": "TEST PATIENT", "subscriber_name": "Test Patient",
+            "subscriber_number": "900111", "date_of_birth": "Oct 13, 1986",
+            "coverage_status": "Active", "effective_date": "Jan 1, 2026", "eligible_through": "Dec 31, 9999",
+            "cob_coverage_type": "Standard", "plan_type": "PPO Plus Premier",
+            "group_number": "00000-00001", "group_name": "TEST GROUP",
+            "individual_deductible": "$50.00 per year, $50.00 remains to be paid",
+            "family_deductible": "$150.00 per year, $150.00 remains to be paid",
+            "dependent_eligibility": "Through age 26", "service_year": service_year,
+            "individual_annual_maximum": "$0.00 used - $2,000.00 max",
+            "orthodontic_maximum": "$0.00 used - $2,000.00 max",
+        },
+        "procedure_lookup": [
+            look("D0120", "100%", "2x Per Benefit Period - 1 out of 2 remaining for covered period",
+                 "05/13/2026; Related; D0120 - 05/13/2026"),
+            look("D0210", "100%", "1x Per 60 Months"),
+            look("D0220", "100%", "N/A"),
+            look("D2160", "80%", "1x Per 2 Years -"),
+            look("D2740", "50%", "1x Per 7 Years"),
+            look("D4260", "50%", "1x Per 3 Years -"),
+            look("D9243", "50%", "3x Per Day - 3 out of 3 remaining for covered period"),
+            {"code": "D4381", "status": "Not covered under plan"},
+        ],
+        "eligible_benefits_all_networks": [
+            {"benefit_class": "Amalgam", "networks": {"ppo": "80%", "premier": "80%", "out_of_network": "80%"}},
+            {"benefit_class": "Dental Crowns", "networks": {"ppo": "50%", "premier": "50%", "out_of_network": "50%"}},
+            {"benefit_class": "Surgical Perio", "networks": {"ppo": "50%", "premier": "50%", "out_of_network": "50%"}},
+            {"benefit_class": "IV Sedation", "networks": {"ppo": "50%", "premier": "50%", "out_of_network": "50%"}},
+        ],
+        "eligible_benefits": [{"category": "Unknown", "rows": [
+            {"benefit_class": "Orthodontics", "plan_pays": "50%", "deductible": "No", "waiting_period": "N/A",
+             "services_and_usage": "Age limit: None\nLifetime:"}]}],
+        "procedure_notes": ["This plan does not include a missing tooth exclusion."],
+    }
+
+
+r_nj = build_prefill(_nj_export(), "")
+check("DD NJ: IN OR OON from the scrape (Premier → In)", (r_nj["network"], r_nj["network_from_scrape"]), ("In", True))
+check("DD NJ: Out of Network scrape → Out", build_prefill(_nj_export("out_of_network"), "")["network"], "Out")
+check("DD NJ: an export without a pick needs IN OR OON from the form",
+      build_prefill(_nj_export(None), "In")["network_from_scrape"], False)
+check("DD NJ: 'Jan 1, 2026' fills Patient Eff Date", field(r_nj, "benefitsInfo.effectiveDate"), "01/01/2026")
+check("DD NJ: the patient's DOB is checked as MM/DD/YYYY", r_nj["checks"].get("patient_dob"), "10/13/1986")
+check("DD NJ: Preventive / Basic / Major % from D0120 / D2160 / D2740",
+      [field(r_nj, f"insuranceDetails.{k}") for k in ("preventive", "basic", "major")], ["100", "80", "50"])
+check("DD NJ: Relation Self, Plan Type PPO, Fiscal for a May service year",
+      [field(r_nj, n) for n in ("demographic.relationToInsured", "insuranceDetails.planType",
+                                "insuranceDetails.calendarorfiscal")], ["Self", "PPO", "Fiscal"])
+check("DD NJ: a January–December service year is Calendar",
+      field(build_prefill(_nj_export(service_year="Jan 1, 2026 through Dec 31, 2026"), ""),
+            "insuranceDetails.calendarorfiscal"), "Calendar")
+check("DD NJ: Ortho Maximum Covered and Seat Date",
+      (field(r_nj, "benefitsInfo.orthoMaximumCovered"), _q(r_nj, "AreMajorServicesPaidonPreporSeatdate?")),
+      ("Lifetime", "Seat Date"))
+check("DD NJ: frequencies in the portal's own span (60 Months, 1 Day)",
+      [cell(r_nj, "D0210", "frequency"), cell(r_nj, "D9243", "frequency")], ["1X60Months", "3X1Day"])
+check("DD NJ: covered with no frequency → Frequency not available", cell(r_nj, "D0220", "frequency"),
+      "Frequency not available")
+check("DD NJ: D4260 Frequency, D4381 NC 0, Ortho Coverage age 99 (cells the NJ spec doesn't read)",
+      [cell(r_nj, "D4260", "frequency"), cell(r_nj, "D4381", "percentage"), cell(r_nj, "D4381", "frequency"),
+       cell(r_nj, "D8080", "ageLimit")], ["1X3Year", "0", "NC", "99"])
+from sabrina.smile_partners.carriers.delta_dental_nj.audit import compare_sabrina_to_portal as _nj_audit  # noqa: E402
+check("DD NJ: the audit still reads the export as sent",
+      next(r["portal"] for s in _nj_audit({"fields": {}}, _nj_export())["sections"] for r in s["rows"]
+           if r["key"] == "eff_date"), "Jan 1, 2026")
+
 print("── SCRAPE STORE ──")
 sid = scrape_store.save("smile_partners", "aetna", "w000-111 222", "2/3/1990", EXPORT)
 check("found by member ID, any format",
@@ -1038,6 +1113,16 @@ check("a known client not set up yet is named (400)",
 check("an unknown ClientID is refused (400)", form(sabrina_client_id="999").status_code, 400)
 check("an old extension (client only) is served as before",
       form(client="smile_partners").json().get("scrape_id"), sm)
+
+print("── ENDPOINTS: DD NJ SCRAPE SENT BY THE EXTENSION (12/02) ──")
+saved = api.post("/api/scrapes", json={"client": "smile_partners", "portal_data": _nj_export()})
+check("DD NJ scrape kept under its member ID and an MM/DD/YYYY DOB",
+      (saved.status_code, saved.json().get("member_id"), saved.json().get("dob")), (200, "900111", "10/13/1986"))
+got = api.get("/api/prefill", params=dict(client="smile_partners", network="", member_id="900111",
+                                          dob="10/13/1986", scrape_id=saved.json().get("id"), only_own="true",
+                                          sabrina_client_id="26"))
+check("the Smile Fill Form fills from it, IN OR OON set from the scrape",
+      (got.status_code, got.json().get("carrier"), got.json().get("network")), (200, "delta_dental_nj", "In"))
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
 sys.exit(1 if _failed else 0)

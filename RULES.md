@@ -450,3 +450,20 @@ From the files the BPO left in `Material/Sabrinaa Int` on 12/02: a DD NJ sheet (
 - **Checkboxes (panel):** the Details list now re-reads a box the fill clicked, by its name on the page, and looks again 1.5 s after the fill. Sabrina ticks late and may redraw the box, which left "Appointment Note: not ticked" listed (ships in the next extension build after 1.79).
 - **Left blank on purpose, unchanged (user, 11/25):** Dental Exchange Payer Name; PMS Payer Name and payer ID (offered as hints); STREET1 / CITY / STATE / ZIP; INS PHONE#; INS FEE SCHEDULE; Eligibility Notes. Star's report asks for the payer, address and phone to be filled, which is waiting on a decision.
 - **Not stated by this Cigna scrape (Star):** SSN#, FAMILY MAX / USED (individual plan, no family maximum), PRE-AUTHORIZE OVER, D0150 freq per provider?, D9944 Bruxism only? (D9944 is not covered on this plan).
+
+# Sabrina Fill Form: Delta Dental NJ (Smile Partners) [12/02]
+
+DD NJ had the audit only: the extension downloaded the JSON and never sent it to the server. Checked against the first real export (scraped 12/01) and the team's sheet for that patient. The audit is unchanged.
+
+- **Extension (next build after 1.79):** `content_D_NJ.js` sends the scrape to the server with `SCRAPE_DONE` (carrier `delta_nj`), as every other payer does. It downloads the JSON itself only when the extension's background can't take it at all. The popup's Download JSON button saves NJ's last scrape.
+- **IN OR OON from the scrape:** the pop-up's pick before the crawl (`selected_network`): PPO and Premier → In, Out of Network → Out. An export without a pick, from the old shared AR script, takes IN OR OON from the form.
+- **Dates:** the portal prints "Oct 13, 1986". The date of birth and effective date are restated as MM/DD/YYYY for the Fill Form only (`prefill_export`), so Patient Eff Date fills and the scrape is matched to the form by DOB, family members included.
+- **Frequencies in the portal's own span** (`form_frequency`): "1x Per 60 Months" → 1X60Months, as the sheet has it (it was 1X5Year); "3x Per Day" → 3X1Day (it was 3X1Month). A covered code the portal gives no frequency for fills "Frequency not available", not "No Frequency". Years, benefit periods, lifetime and NC read as for every carrier.
+- **Cells the NJ spec doesn't read** (`FORM_ONLY_SPEC`): Preventive / Basic / Major % from D0120 / D2160 / D2740; D4381 percentage and frequency; D4260 frequency; D1510 Age Limit (0 when it is not covered); Ortho Coverage Age Limit from the ortho age reader ("Age limit: None" → 99).
+- **`form_only`:**
+  - **Relation to Insured:** Self when the patient is the subscriber. A dependent can be a spouse or a child, which the portal doesn't say, so it is left to the user (the panel still sets Self when the form's names and DOB match).
+  - **Plan Type:** PPO when the plan type says PPO ("PPO Plus Premier"); HMO for DeltaCare / DHMO; any other plan type is left blank.
+  - **Calendar/Fiscal:** the service year. Jan 1 – Dec 31 is Calendar; any other year is Fiscal ("May 1, 2026 through Apr 30, 2027").
+  - **Ortho Maximum Covered and "Are Major Services Paid on Prep or Seat date?":** the audit's own readings, which NJ's spec keeps under keys the shared form map doesn't know.
+- **Not filled:** waiting-period rows. NJ's Eligible Benefits table labels its rows "Unknown", and no real export with a wait has been seen, so there is no Basic / Major mapping yet. "Is there a waiting period" is still answered, and the panel lists the details when it is Yes. The downgrade questions, which the NJ audit doesn't state either. Ortho Payment Timing (not on the portal).
+- **Star Dental** has no DD NJ folder; a Star form refuses an NJ scrape, as before.
