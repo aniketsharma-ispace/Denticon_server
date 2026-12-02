@@ -8,6 +8,7 @@ and Smile Partners has its own copy of this folder.
 
 import json
 import re
+from datetime import date, datetime, timedelta
 
 
 # D0120 Preventative / D2160 Basic / D2740 Major %: on Star's Fill Form (Sabrina
@@ -54,6 +55,47 @@ _RELATIONS = (
     (r"^\s*spouse\b|domestic\s+partner", "Spouse"),
     (r"^\s*(?:child|son|daughter)\b", "Child"),
 )
+
+
+
+# ── Frequency not available (12/02, as DD MO 12/02 and the Toolkit 12/01) ────
+# A code the portal lists as covered whose limitation states no frequency
+# ("Benefit is limited by other services performed on same date") gets no
+# Frequency from the audit's reader, so the form's cell stayed blank. It fills
+# "Frequency not available". A limitation saying there is no frequency limit
+# still fills "No Frequency"; a code at 0% / Not Covered is left alone.
+_PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%?")
+
+
+def _covered(value) -> bool:
+    text = str(value or "").strip()
+    if not text or re.search(r"not\s*covered|^nc$", text, re.IGNORECASE):
+        return False
+    m = _PCT_RE.search(text)
+    return bool(m) and float(m.group(1)) > 0
+
+
+def _frequency_not_available(values: dict) -> list[dict]:
+    from importlib import import_module
+    spec = list(import_module(f"{__package__}.spec")._SPEC) + list(globals().get("FORM_ONLY_SPEC") or [])
+    by_key = {f["key"]: f for f in spec}
+    out = []
+    for field in spec:
+        key = field["key"]
+        if field.get("aspect") != "freq" and not key.endswith("__freq"):
+            continue
+        if str(values.get(key) or "").strip():
+            continue
+        parent = by_key.get(field.get("row_key") or key[: -len("__freq")]) or {}
+        src = parent.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
+            continue
+        if not _covered(values.get(parent["key"])):
+            continue
+        code = str(src[1]).upper()
+        out.append({"code": code, "column": "frequency", "value": "Frequency not available",
+                    "level": "plan", "source": key, "label": f"{code} Frequency"})
+    return out
 
 
 def form_only(view: dict, values: dict) -> list[dict]:
@@ -124,4 +166,59 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "Lifetime" if any("lifetime" in k for k in kinds)
         else "Yearly" if any(re.search(r"calendar|contract|benefit|plan", k) for k in kinds) else None,
         "appointment", "overview.maximums[Orthodontics].type", "Ortho Maximum Covered")
+    out += _frequency_not_available(values)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WAITING PERIODS (ported from Smile's DD INS prefill, 12/02)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _parse_date(text) -> date | None:
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(str(text or "").strip(), fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _months_between(begins, ends) -> int | None:
+    """12/01/2025 – 08/31/2026 → 9: whole months from the first day to the day after the last."""
+    b, e = _parse_date(begins), _parse_date(ends)
+    if not b or not e or e < b:
+        return None
+    after = e + timedelta(days=1)
+    months = (after.year - b.year) * 12 + after.month - b.month
+    if after.day < b.day:
+        months -= 1
+    return months if months > 0 else None
+
+
+def waiting_periods(view: dict) -> list[dict]:
+    """
+    The Waiting Periods tab: each row's dates and the services it covers. A
+    Basic / Major row is given when its representative code is listed, even if
+    the waiting period has already ended (user decision, 11/26: the plan's
+    waiting period is recorded, not only one still running). Ported from
+    Smile's DD INS prefill 12/02: Star's fill answered "No" with no rows on
+    plans with a Basic or Major waiting period.
+    """
+    from ...prefill import _WAITING_CODES
+
+    raw = view.get("_raw_export") or {}
+    tab = (raw.get("tabs") or {}).get("waiting_periods") or {}
+    out = []
+    for applies_to, codes in _WAITING_CODES:
+        for row in tab.get("rows") or []:
+            months = _months_between(row.get("waiting_period_begins"), row.get("waiting_period_ends"))
+            if not months:
+                continue
+            listed = " ".join(f"{t.get('treatment_type') or ''} {t.get('procedure_codes') or ''}"
+                              for t in row.get("treatments_and_procedures") or [] if isinstance(t, dict))
+            code = next((c for c in codes if re.search(rf"\b{c}\b", listed)), None)
+            if code:
+                out.append({"applies_to": applies_to, "period": str(months), "unit": "Months",
+                            "source": f"waiting_periods ({code})"})
+                break
     return out
