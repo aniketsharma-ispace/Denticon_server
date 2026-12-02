@@ -417,3 +417,11 @@ Fill Form only; the audit's comparison rules above are unchanged. Smile and Star
 
 - **DD Toolkit [12/01, AI Automation QA 1]:** a covered code whose frequency the Toolkit doesn't state fills the form's "Frequency not available" option instead of "No Frequency" (`carriers/delta_toolkit/prefill.py`, `form_frequency`). A code the Toolkit says has no limit still fills "No Frequency". Smile also fills "When Is First Perio Maintenance Allowed After SRP ?" with "Not available in website" by default.
 - **DD MO [12/02]:** a code the coverage table lists (covered) with a blank Frequency cell fills "Frequency not available" instead of "No Frequency" (`carriers/delta_mo/prefill.py`, `form_frequency`). A code the table doesn't list stays NC; a stated frequency fills as before.
+
+# Sabrina Fill Form: DD MO D1110 / D4910 History shared (12/02)
+
+QA: "D1110 & D4910 Shares Freq But missed to capture History". User decisions, 12/02. Fill Form only, Smile and Star (`carriers/delta_mo/prefill.py`, `_shared_cleaning_history`).
+
+- **When the coverage table lists D1110 and D4910 with the same stated frequency** (both "2 per Calendar Year"), each code's History is every date either carries, newest first: D1110 04/14/2026 and no D4910 visit fill D4910 04/14/2026. With no visit under either, both stay NH. A different or blank frequency on either code leaves each code to its own dates, as before.
+- **Star:** the same plan also fills "Prophy and Perio maintenance share freq?" Yes. Smile's form has no such question.
+- **The audit is unchanged:** D4910 keeps its own dates there (team rule, 11/10), since the sheets keep D4910 NH. This follows the MetLife Fill Form change of 11/30.
