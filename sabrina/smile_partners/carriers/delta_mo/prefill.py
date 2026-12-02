@@ -117,14 +117,52 @@ def _oon_benefits(raw: dict, values: dict) -> list[dict]:
              "level": "plan", "source": "networks_paying", "label": "OON Benefits"}]
 
 
+
+# D1110 / D4910 History on the Fill Form (12/02, QA: "D1110 & D4910 Shares
+# Freq But missed to capture History"; user decision). When the coverage table
+# lists both codes with the same stated frequency, the plan counts cleanings and
+# perio maintenance together: each code's History is every date either carries,
+# newest first. Fill Form only: the audit keeps the team rule (11/10) that
+# D4910 keeps its own dates, since the sheets keep D4910 NH.
+_CLEANING_PAIR = ("D1110", "D4910")
+_DATE_RE = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})\b")
+
+
+def _cleaning_frequencies_match(raw: dict) -> bool:
+    freq = {}
+    for row in raw.get("coverage_levels") or []:
+        if isinstance(row, dict) and row.get("listed"):
+            code = str(row.get("code") or "").upper().strip()
+            if code in _CLEANING_PAIR:
+                freq[code] = " ".join(str(row.get("frequency") or "").lower().split())
+    first, second = (freq.get(c, "") for c in _CLEANING_PAIR)
+    return bool(first) and first == second
+
+
+def _shared_cleaning_history(raw: dict, values: dict) -> list[dict]:
+    if not _cleaning_frequencies_match(raw):
+        return []
+    dates = []
+    for code in _CLEANING_PAIR:
+        for m in _DATE_RE.finditer(str(values.get(f"{code.lower()}__hist") or "")):
+            if m.group(0) not in dates:
+                dates.append(m.group(0))
+    dates.sort(key=lambda d: (d[6:], d[:2], d[3:5]), reverse=True)
+    value = ", ".join(dates) or "NH"
+    return [{"code": code, "column": "history", "value": value, "level": "appointment",
+             "source": "d1110__hist + d4910__hist", "label": f"{code} History",
+             "replace": True} for code in _CLEANING_PAIR]
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     OON Benefits (above), and the Fill Form cells the member details state
     but the sheet doesn't print (11/30): Relation to Insured, Plan Type,
     Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment Timing.
+    D1110 / D4910 History shared when both state the same frequency (12/02).
     """
     raw = values.get("_raw") or {}
-    out = _oon_benefits(raw, values)
+    out = _oon_benefits(raw, values) + _shared_cleaning_history(raw, values)
     member = raw.get("member_details") or {}
     if not isinstance(member, dict):
         return out

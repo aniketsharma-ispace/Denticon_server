@@ -512,6 +512,23 @@
   const gridOnPage = () => [...document.querySelectorAll("input[name], select[name]")]
     .filter(el => GRID_NAME.test(el.name) && !el.closest("#iap-sabrina-panel") && visible(el));
 
+  // The cells of the first pass that are on the page now (a section opened
+  // since): fill them in place of their "not on this form" line.
+  function fillMissed(log) {
+    labelIndex = null;
+    const still = [];
+    for (const m of offPage) {
+      const el = findCell(m);
+      if (!el) { still.push(m); continue; }
+      const one = [];
+      fillOne(el, m.value, m.key, m.label, m.overwrite, one);
+      log[m.at] = one[0];
+    }
+    const filled = offPage.length - still.length;
+    offPage = still;
+    return filled;
+  }
+
   async function fillOnTabs(log) {
     const opened = [], seen = [];
     const tabs = offPage.length ? specialityTabs() : [];
@@ -603,8 +620,10 @@
         || buttons[0] || null;
   }
 
+  // Returns the boxes it set, for the final keep pass (setAllAndKeep).
   async function fillWaitingPeriods(wanted, log) {
-    if (!wanted || !wanted.length) return;
+    const set = [];
+    if (!wanted || !wanted.length) return set;
     await waitFor(() => waitingRows().length && !waitingRows()[0].period.disabled, 1500);
     for (const w of wanted) {
       const label = `Waiting period ${w.applies_to}`;
@@ -625,10 +644,18 @@
         rows = waitingRows();
         row = rows[rows.length - 1];
       }
-      fillOne(row.period, w.period, `wp:${w.applies_to}:period`, `${label}: period`, false, log);
-      fillOne(row.unit, w.unit, `wp:${w.applies_to}:unit`, `${label}: months/years`, false, log);
-      fillOne(row.applies, w.applies_to, `wp:${w.applies_to}:applies`, `${label}: applies to`, false, log);
+      for (const [el, value, part, what] of [[row.period, w.period, "period", "period"],
+                                             [row.unit, w.unit, "unit", "months/years"],
+                                             [row.applies, w.applies_to, "applies", "applies to"]]) {
+        const key = `wp:${w.applies_to}:${part}`;
+        const before = log.length;
+        fillOne(el, value, key, `${label}: ${what}`, false, log);
+        if (log[before] && log[before].status === "filled") {
+          set.push({ el, name: key, value: el.value, text: value, label: `${label}: ${what}` });
+        }
+      }
     }
+    return set;
   }
 
   // ── panel ─────────────────────────────────────────────────────────────────
@@ -1115,6 +1142,25 @@
       network = prefill.network;
     }
     const log = applyPrefill(prefill, mode);
+    // SPECIALITIES not on the page when the sections were opened (12/02, DD
+    // INS 333704 David Vogt: "could not open (its title was not found on the
+    // page)", every grid cell then "not on this form"): the form draws it
+    // late, after the fields above are set. Wait for its title, open it and
+    // fill the cells the first pass missed.
+    if (sections.failed.includes("SPECIALITIES") && offPage.length) {
+      say("Opening SPECIALITIES…");
+      setButtons(false);
+      await waitFor(() => clickTargets("SPECIALITIES", ["SPECIALTIES"]).length > 0, 10000);
+      const again = await openSections();
+      setButtons(true);
+      if (!again.failed.includes("SPECIALITIES")) {
+        sections.failed = sections.failed.filter(t => t !== "SPECIALITIES");
+        await sleep(300);
+        fillMissed(log);
+      } else {
+        sections.why.SPECIALITIES = again.why.SPECIALITIES || sections.why.SPECIALITIES;
+      }
+    }
     // Star Dental's SPECIALITIES tabs: only the open one is on the page.
     let tabsNote = "";
     if (String(prefill.sabrina_client_id) === "19" && offPage.length) {
@@ -1134,7 +1180,7 @@
     sections.failed.forEach(title => log.unshift({ status: "could not open", label: title,
                                                     value: sections.why[title] || "unknown" }));
     // Plan-level rows: new plans only (an existing plan already has its own).
-    if (mode !== "existing") await fillWaitingPeriods(prefill.waiting_periods, log);
+    const waitingSet = mode !== "existing" ? await fillWaitingPeriods(prefill.waiting_periods, log) : [];
     // ELIGIBILITY "New Plan" is set last (below): Sabrina clears it while the
     // rest of the form is being changed.
     const wantEligibility = mode === "new" && isEmpty(byName("noteInfo.eligibilityResult") || { value: "x" });
@@ -1161,9 +1207,14 @@
     // Set last, together, and again while Sabrina clears them as the form settles.
     const late = [relationFromForm(log), mode === "new" ? eligibilityNewPlan(log, wantEligibility) : null]
       .filter(Boolean);
-    const kept = await setAllAndKeep(late);
+    // The waiting period row too (12/02, DD INS 333704 David Vogt): on a fill
+    // that set IN OR OON itself, Sabrina emptied PERIOD / Months / APPLIES TO
+    // a moment after they were filled. They are set again until they stay.
+    const kept = await setAllAndKeep([...waitingSet, ...late], netNote && waitingSet.length ? 6 : 1);
     late.forEach(item => log.push({ status: kept.has(item.name) ? "filled" : "not kept by Sabrina",
                                     label: item.label, value: item.text }));
+    waitingSet.filter(item => !kept.has(item.name))
+      .forEach(item => log.push({ status: "not kept by Sabrina", label: item.label, value: item.text }));
     const blank = showDetails(log, prefill);
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
@@ -1192,14 +1243,17 @@
   // Set these dropdowns, wait, and set again any Sabrina cleared (it resets
   // some boxes as other fields change, including each other) until all stay.
   // Returns the names that stayed.
-  async function setAllAndKeep(items) {
+  // `minRounds`: keep checking at least this many rounds even when all stayed
+  // (Sabrina's reset after IN OR OON changes can come a few seconds later).
+  async function setAllAndKeep(items, minRounds = 1) {
     const stayed = new Set();
-    for (let round = 0; round < 6 && items.length; round++) {
-      items.forEach(it => { const box = byName(it.name); if (box && box.value !== it.value) setVal(box, it.value); });
+    for (let round = 0; round < Math.max(6, minRounds) && items.length; round++) {
+      const boxOf = it => (it.el && it.el.isConnected ? it.el : byName(it.name));
+      items.forEach(it => { const box = boxOf(it); if (box && box.value !== it.value) setVal(box, it.value); });
       await new Promise(res => setTimeout(res, 700));
       stayed.clear();
-      items.forEach(it => { const box = byName(it.name); if (box && box.value === it.value) stayed.add(it.name); });
-      if (stayed.size === items.length) break;
+      items.forEach(it => { const box = boxOf(it); if (box && box.value === it.value) stayed.add(it.name); });
+      if (stayed.size === items.length && round + 1 >= minRounds) break;
     }
     return stayed;
   }

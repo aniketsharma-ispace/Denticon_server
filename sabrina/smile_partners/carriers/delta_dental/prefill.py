@@ -51,6 +51,47 @@ def _calendar_or_fiscal(raw: dict) -> str | None:
     return None
 
 
+
+# ── Frequency not available (12/02, as DD MO 12/02 and the Toolkit 12/01) ────
+# A code the portal lists as covered whose limitation states no frequency
+# ("Benefit is limited by other services performed on same date") gets no
+# Frequency from the audit's reader, so the form's cell stayed blank. It fills
+# "Frequency not available". A limitation saying there is no frequency limit
+# still fills "No Frequency"; a code at 0% / Not Covered is left alone.
+_PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%?")
+
+
+def _covered(value) -> bool:
+    text = str(value or "").strip()
+    if not text or re.search(r"not\s*covered|^nc$", text, re.IGNORECASE):
+        return False
+    m = _PCT_RE.search(text)
+    return bool(m) and float(m.group(1)) > 0
+
+
+def _frequency_not_available(values: dict) -> list[dict]:
+    from importlib import import_module
+    spec = list(import_module(f"{__package__}.spec")._SPEC) + list(globals().get("FORM_ONLY_SPEC") or [])
+    by_key = {f["key"]: f for f in spec}
+    out = []
+    for field in spec:
+        key = field["key"]
+        if field.get("aspect") != "freq" and not key.endswith("__freq"):
+            continue
+        if str(values.get(key) or "").strip():
+            continue
+        parent = by_key.get(field.get("row_key") or key[: -len("__freq")]) or {}
+        src = parent.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
+            continue
+        if not _covered(values.get(parent["key"])):
+            continue
+        code = str(src[1]).upper()
+        out.append({"code": code, "column": "frequency", "value": "Frequency not available",
+                    "level": "plan", "source": key, "label": f"{code} Frequency"})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new plan)."""
     raw = values.get("_raw") or {}
@@ -63,6 +104,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     if cal:
         out.append({"name": "insuranceDetails.calendarorfiscal", "value": cal, "level": "plan",
                     "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
+    out += _frequency_not_available(values)
     return out
 
 
