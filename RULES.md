@@ -467,3 +467,12 @@ DD NJ had the audit only: the extension downloaded the JSON and never sent it to
   - **Ortho Maximum Covered and "Are Major Services Paid on Prep or Seat date?":** the audit's own readings, which NJ's spec keeps under keys the shared form map doesn't know.
 - **Not filled:** waiting-period rows. NJ's Eligible Benefits table labels its rows "Unknown", and no real export with a wait has been seen, so there is no Basic / Major mapping yet. "Is there a waiting period" is still answered, and the panel lists the details when it is Yes. The downgrade questions, which the NJ audit doesn't state either. Ortho Payment Timing (not on the portal).
 - **Star Dental** has no DD NJ folder; a Star form refuses an NJ scrape, as before.
+
+# Sabrina Fill Form: MetLife plan with no annual maximum → Yearly Max 99999 (Smile Partners) [12/02]
+
+User decision, 12/02. Fill Form only (`carriers/metlife/prefill.py`, `form_only`); the audit is unchanged.
+
+- **When:** the export has no Annual maximum amount (the scraper writes N/A when the page shows no Annual card), while another card on the Maximums & Deductibles tab states an amount (a deductible, or the orthodontic Lifetime card). The tab had loaded, so the plan has no annual maximum. Scrapes 546 and 676 (one member, 12/01 and 12/02: deductible $50, ortho $3,000) now fill Yearly Max 99999.
+- **Not when every card is N/A:** that's the tab read before it loaded (fixed in extension 1.76, 11/30), and three such patients had a maximum when crawled again. Yearly Max stays blank, as before, and the panel lists it. The scraper's "0.0" stand-in for a missing Lifetime card doesn't count as a card read.
+- **Paid to Date** is left as the portal states it (nothing is read for a plan with no maximum). Every other stored MetLife scrape fills exactly as before.
+- **Star Dental** has its own MetLife copy and is unchanged.

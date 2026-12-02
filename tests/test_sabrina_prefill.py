@@ -543,6 +543,20 @@ check("MetLife: a plan with no deductible still reads 0 met",
 check("MetLife: a deductible card that was read keeps its amount met",
       field(r_ml2, "benefitsInfo.individualMetAmount"), "0")
 
+# User, 12/02: a plan with no annual maximum fills Yearly Max 99999. Known by
+# the Annual card being absent (N/A) while another card on the tab was read
+# (scrapes 546 / 676: deductible $50, ortho $3,000).
+ml7 = _c25.deepcopy(ML)
+ml7["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
+ml7["metlife_data"]["financials"]["deductible_ind"] = {
+    "total": "$ 50.00 total", "used": "$ 0.00 used to date", "remaining": "$ 50.00 remaining"}
+check("MetLife: no annual maximum, other cards read → Yearly Max 99999",
+      field(build_prefill(ml7, "In"), "insuranceDetails.yearlyMaxAmount"), "99999")
+check("MetLife: every card N/A (tab not loaded; the 0.0 Lifetime stand-in is no card) → Yearly Max blank",
+      field(r_ml4, "insuranceDetails.yearlyMaxAmount"), None)
+check("MetLife: a stated annual maximum fills as before",
+      field(r_ml, "insuranceDetails.yearlyMaxAmount"), "1500")
+
 print("── GUARDIAN: BPO QA 11/30 ──")
 # A made-up Guardian export (no real patient) in the shape content_guardian.js
 # sends. BPO QA 11/30: Relation to Insured and Calendar/Fiscal not filled;
