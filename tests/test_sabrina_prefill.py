@@ -333,6 +333,14 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
+# 12/02: DD MO the same: a listed code with a blank Frequency cell (read as
+# "No Frequency") fills "Frequency not available". Smile and Star.
+from sabrina.smile_partners.carriers.delta_mo import prefill as _mopf      # noqa: E402
+from sabrina.star_dental.carriers.delta_mo import prefill as _star_mopf    # noqa: E402
+for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf)):
+    check(f"{_name} DD MO blank frequency -> Frequency not available",
+          (_mod.form_frequency("No Frequency"), _mod.form_frequency("NC"), _mod.form_frequency("2X1Year")),
+          ("Frequency not available", None, None))
 # 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
 check("Star Toolkit D8090 covered follows its %",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})

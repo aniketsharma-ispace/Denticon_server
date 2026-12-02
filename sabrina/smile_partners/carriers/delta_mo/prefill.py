@@ -44,6 +44,20 @@ def scrape_network(portal_raw: dict) -> str | None:
     return _SCRAPE_NETWORK.get(_choice(portal_raw))
 
 
+def form_frequency(value) -> str | None:
+    """
+    A code the DD MO coverage table lists (covered) with a blank Frequency
+    cell is read as "No Frequency"; the website states no frequency for it, so
+    fill the form's "Frequency not available" option instead (12/02, as the
+    Toolkit 12/01). A stated frequency, NC and any other wording go to the
+    shared reading (None).
+    """
+    text = str(value or "").strip().lower()
+    if text in ("no frequency", "frequency not available"):
+        return "Frequency not available"
+    return None
+
+
 def prefill_export(portal_raw: dict) -> dict:
     """
     A single-network export in the columns the audit's readers take.
