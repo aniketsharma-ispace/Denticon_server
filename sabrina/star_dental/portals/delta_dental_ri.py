@@ -117,7 +117,41 @@ def _procedure_rows(raw: dict) -> list[dict]:
             "benefit_line": _text(row.get("frequency_source")),
             "ddri_lookup_unavailable": unavailable,
         })
+    _share_radiograph_history(rows)
     return rows
+
+
+# Full-mouth x-rays and the panoramic film share one service history: Smile's
+# DD RI since PR #89, Star too by user decision (12/03), as the Sharing
+# Histories sheet has it for DD MO and DD Toolkit (12/02).
+_SHARED_HISTORY = ("D0210", "D0330")
+_DATE_RE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{2,4})")
+
+
+def _share_radiograph_history(rows: list[dict]) -> None:
+    """
+    D0210 and D0330 both get every date either code carries, newest first
+    (scrape 449: D0210 02/19/2025, D0330 11/19/2026 → "11/19/2026,
+    02/19/2025" on both). Neither dated: each keeps its own "—". A code the
+    crawl did not look up gets nothing. Star's frequency window still applies
+    to the shared dates where the sheet says NH (rules._ri_history_in_window).
+    """
+    pair = [r for r in rows if r["procedure_code"] in _SHARED_HISTORY]
+    dated, other = {}, []
+    for row in pair:
+        for text in row["late_date_of_service"].split(","):
+            text = text.strip()
+            m = _DATE_RE.fullmatch(text)
+            if m:
+                month, day, year = (int(g) for g in m.groups())
+                dated.setdefault((year + 2000 if year < 100 else year, month, day), text)
+            elif text and text != "—" and text not in other:
+                other.append(text)
+    if not dated:
+        return
+    merged = ", ".join([dated[k] for k in sorted(dated, reverse=True)] + other)
+    for row in pair:
+        row["late_date_of_service"] = merged
 
 
 def _entry(financials: dict, collection: str, *terms: str) -> dict:
