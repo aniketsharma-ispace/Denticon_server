@@ -708,6 +708,7 @@ def _normalize_dd_nj_portal(raw):
 
     # ── per-code benefits ──────────────────────────────────────────────────
     lookup = [r for r in (raw.get('procedure_lookup') or []) if isinstance(r, dict) and r.get('code')]
+    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     selected_network_levels = _nj_selected_network_levels(raw)
     selected_network = str(raw.get('selected_network') or '').strip().lower().replace(' ', '_')
 
@@ -731,6 +732,15 @@ def _normalize_dd_nj_portal(raw):
 
     for a, b in _NJ_SHARED_HISTORY:
         _link(a, b)
+    # The Eligible Benefits table can state that the listed procedures share
+    # frequency limits. Their treatment dates therefore apply to every code
+    # listed in that row, even when the procedure lookup reports only one.
+    for row in eligible_rows:
+        codes = re.findall(r'\bD\d{4}\b', row.get('services_and_usage') or '', re.IGNORECASE)
+        codes = list(dict.fromkeys(code.upper() for code in codes))
+        if len(codes) > 1:
+            for other in codes[1:]:
+                _link(codes[0], other)
     # A limitation or variation that names another code as sharing it.
     for row in lookup:
         code = str(row['code']).upper().strip()
@@ -900,7 +910,6 @@ def _normalize_dd_nj_portal(raw):
                            'value': f'{kind} Start Date: {period_start}'})
 
     waits = _nj_waiting_rows(raw.get('eligible_benefits'))
-    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     exam_deductible = _nj_comprehensive_exam_deductible(eligible_rows)
     if waits and all(months == 0 for _, _, months in waits):
         provisions.append({'rule': 'Waiting Period', 'value': 'No waiting period'})
