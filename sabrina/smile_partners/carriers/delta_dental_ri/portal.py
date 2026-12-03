@@ -573,7 +573,25 @@ def _portal_normalized(portal_raw: dict) -> dict:
 
 def _portal_value(field: dict, _breakdown: dict, portal_raw: dict, _sabrina=None):
     """Read a field through the same DD RI mapper used by the carrier audit."""
-    value = portal_value(field, portal_raw)
+    source = field.get("portal")
+    if (isinstance(source, tuple) and len(source) > 2
+            and source[0] == "codefield"
+            and source[1] in {"history", "late_date_of_service"}
+            and source[2].upper() in {"D0210", "D0330"}):
+        fmx = portal_value(
+            {"portal": ("codefield", source[1], "D0210")}, portal_raw,
+        )
+        pano = portal_value(
+            {"portal": ("codefield", source[1], "D0330")}, portal_raw,
+        )
+        if fmx and fmx != "NH":
+            value = fmx
+        elif pano and pano != "NH":
+            value = pano
+        else:
+            value = fmx or pano
+    else:
+        value = portal_value(field, portal_raw)
     if field.get("key") == "perio_maint_after_srp" and value is None:
         return "Not available in Website"
     return value

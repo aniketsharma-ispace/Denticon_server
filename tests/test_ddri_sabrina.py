@@ -842,5 +842,25 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
     def test_no_waiting_period_stated_adds_no_rows(self):
         self.assertEqual(self._prefill()["waiting_periods"], [])
 
+    def test_xray_history_is_shared_when_only_d0330_has_history(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].extend([
+            {
+                "procedure_code": "D0210",
+                "coverage_status": "COVERED",
+                "history": [],
+            },
+            {
+                "procedure_code": "D0330",
+                "coverage_status": "COVERED",
+                "history": [{"service_date": "12/18/2019"}],
+            },
+        ])
+
+        result = self._prefill(portal)
+        expected = "12/18/2019"
+        self.assertEqual(self._cell(result, "D0210", "history"), expected)
+        self.assertEqual(self._cell(result, "D0330", "history"), expected)
+
 if __name__ == "__main__":
     unittest.main()
