@@ -314,6 +314,39 @@ def _history_value(procedure: dict | None):
     return ", ".join(dict.fromkeys(dates)) if dates else "NH"
 
 
+# Full-mouth x-rays and the panoramic film share one service history (BPO
+# 11/30 DDRI rows: "D0210 & D0330 share frequency"; PR #89, 12/03).
+_SHARED_RADIOGRAPH_HISTORY = ("D0210", "D0330")
+
+
+def _shared_radiograph_history(raw: dict, code: str):
+    """
+    D0210's and D0330's history: every date either code carries, newest
+    first, on both codes, as the 12/02 Sharing Histories sheet does on DD
+    Toolkit and DD MO (scrape 449: D0210 02/19/2025, D0330 11/19/2026 →
+    "11/19/2026, 02/19/2025" on both). Read here, so the audit and the Fill
+    Form agree. Neither code dated: D0330 takes D0210's NH as before (its
+    own NH when the export has no D0210), D0210 keeps its own value.
+    """
+    from .vocabulary import _num_date
+
+    own = _history_value(_procedure(raw, code))
+    values = [_history_value(_procedure(raw, c)) for c in _SHARED_RADIOGRAPH_HISTORY]
+    dates = {}
+    for value in values:
+        for text in str(value or "").split(","):
+            text = text.strip()
+            date = _num_date(text)
+            if date:
+                dates.setdefault(date, text)
+    if not dates:
+        if code == "D0330" and own in {None, "NH"}:
+            return values[0] or own
+        return own
+    newest_first = sorted(dates, key=lambda d: (d[6:], d[:2], d[3:5]), reverse=True)
+    return ", ".join(dates[d] for d in newest_first)
+
+
 def _waiting_period(raw: dict) -> str | None:
     procedures = _procedures(raw)
     values = [
@@ -424,10 +457,9 @@ def _procedure_field(raw: dict, field: str, codes: tuple[str, ...]):
         return age or ("99" if code == "D1510" else None)
 
     if ddri_field == "history":
-        history = _history_value(procedure)
-        if code == "D0330" and history in {None, "NH"}:
-            return _history_value(_procedure(raw, "D0210"))
-        return history
+        if code in _SHARED_RADIOGRAPH_HISTORY:
+            return _shared_radiograph_history(raw, code)
+        return _history_value(procedure)
     if not procedure:
         return None
     return _value(procedure, ddri_field)
@@ -573,25 +605,7 @@ def _portal_normalized(portal_raw: dict) -> dict:
 
 def _portal_value(field: dict, _breakdown: dict, portal_raw: dict, _sabrina=None):
     """Read a field through the same DD RI mapper used by the carrier audit."""
-    source = field.get("portal")
-    if (isinstance(source, tuple) and len(source) > 2
-            and source[0] == "codefield"
-            and source[1] in {"history", "late_date_of_service"}
-            and source[2].upper() in {"D0210", "D0330"}):
-        fmx = portal_value(
-            {"portal": ("codefield", source[1], "D0210")}, portal_raw,
-        )
-        pano = portal_value(
-            {"portal": ("codefield", source[1], "D0330")}, portal_raw,
-        )
-        if fmx and fmx != "NH":
-            value = fmx
-        elif pano and pano != "NH":
-            value = pano
-        else:
-            value = fmx or pano
-    else:
-        value = portal_value(field, portal_raw)
+    value = portal_value(field, portal_raw)
     if field.get("key") == "perio_maint_after_srp" and value is None:
         return "Not available in Website"
     return value
