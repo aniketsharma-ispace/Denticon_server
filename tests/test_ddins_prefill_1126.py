@@ -38,14 +38,10 @@ def test_months_between():
     assert dd._months_between("", "05/31/2026") is None
 
 
-def test_not_covered_add_codes_blank_percentage():
-    grid = [{"code": "D5995", "column": "percentage", "value": "0"},
-            {"code": "D5995", "column": "frequency", "value": "NC"},
-            {"code": "D8090", "column": "percentage", "value": "0"},
-            {"code": "D6057", "column": "percentage", "value": "50%"},
-            {"code": "D4381", "column": "percentage", "value": "0"}]
-    kept = {(g["code"], g["column"]) for g in dd.adjust_grid(grid)}
-    assert kept == {("D5995", "frequency"), ("D6057", "percentage"), ("D4381", "percentage")}
+def test_not_covered_add_codes_keep_percentage_zero():
+    # 12/03 (AI Extension Findings, user): Percentage 0, as every other code.
+    # The 11/26 blank-Percentage hook is gone.
+    assert not hasattr(dd, "adjust_grid")
 
 
 def test_cob_options():

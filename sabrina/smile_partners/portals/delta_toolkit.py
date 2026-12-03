@@ -41,11 +41,13 @@ _WORD_COUNTS = {
 # procedure represented by that code.
 _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # Plans word the exam limit either way: "Oral examinations are payable …"
-    # or "Oral exams rendered by general dentists … are payable …".
-    "D0120": ("oral examinations", "oral exams"),
-    "D0140": ("oral examinations", "oral exams"),
-    "D0150": ("oral examinations", "oral exams"),
-    "D0180": ("oral examinations", "oral exams"),
+    # or "Oral exams rendered by general dentists … are payable …", or as
+    # "Comprehensive and periodic oral evaluations are limited to two per
+    # calendar year" (Sanath 12/03, App 353020: it was read as no frequency).
+    "D0120": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0140": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0150": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0180": ("oral examinations", "oral exams", "oral evaluations"),
     "D0210": ("full mouth x-rays", "panorex"),
     # "Periapical x-rays are limited to two x-rays per calendar year." under
     # All Other Radiographs (11/04 review).
@@ -77,11 +79,10 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D6245": ("bridgework",),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
-    # five-year period" covers the abutment and implant crown too (11/25, user:
-    # D6057/D6058 are 1X5Years). Same as Star.
+    # five-year period" is D6010's. D6057 / D6058 have no frequency of their own
+    # on the website, so they are "Frequency not available" (Sanath 12/03; user
+    # 12/03: Smile only, this replaces 11/25's 1X5Years; Star keeps 11/25).
     "D6056": ("implants and/or the restorations", "implants and/or restorations"),
-    "D6057": ("implants and/or the restorations", "implants and/or restorations"),
-    "D6058": ("implants and/or the restorations", "implants and/or restorations"),
     "D9944": ("occlusal guard",),   # matches "occlusal guard" and "occlusal guards"
 }
 

@@ -383,6 +383,7 @@
   // What this panel wrote, per field, so switching In ↔ Out may overwrite our
   // own values but never one the user (or the PMS) entered.
   let written = {};
+  const OPTION_FALLBACK = { child: "Dependent" };
 
   function fillOne(el, value, key, label, overwrite, log) {
     if (!el) return log.push({ status: "not on this form", label, value });
@@ -393,7 +394,10 @@
       return log.push({ status: "kept existing", label, value: `${el.value} (portal: ${value})` });
     }
     if (el.tagName === "SELECT") {
-      const v = pickOption(el, value);
+      let v = pickOption(el, value);
+      // A form with no "Child" option takes "Dependent" (DD MO relation, 12/03).
+      const fallback = OPTION_FALLBACK[String(value).trim().toLowerCase()];
+      if (v === undefined && fallback) v = pickOption(el, fallback);
       if (v === undefined) return log.push({ status: "no matching option", label, value });
       setVal(el, v);
     } else {

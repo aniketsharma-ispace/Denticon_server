@@ -153,4 +153,28 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out.append({"question": "WhenIsFirstPerioMaintenanceAllowedAfterSRP?",
                 "value": "Not available in website", "level": "plan",
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
+
+    out += _fluoride_no_age_limit(values)
+    return out
+
+
+# A covered D1206 / D1208 whose Toolkit rules state no age limit fills Age
+# Limit 99, the form's "no age limit" (AI Extension Findings 12/03, Apps
+# 350005 / 350035: left blank). A stated age, and a code at 0% / Not Covered
+# (the shared engine gives it 0), are left alone.
+_NO_AGE_LIMIT_CODES = ("D1206", "D1208")
+
+
+def _fluoride_no_age_limit(values: dict) -> list[dict]:
+    out = []
+    for code in _NO_AGE_LIMIT_CODES:
+        key = code.lower()
+        pct = str(values.get(key) or "").strip()
+        m = re.search(r"\d+(?:\.\d+)?", pct)
+        if not m or float(m.group()) <= 0 or re.search(r"not\s*covered", pct, re.IGNORECASE):
+            continue
+        if str(values.get(f"{key}__age") or "").strip():
+            continue
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{key}__age", "label": f"{code} · Age Limit"})
     return out

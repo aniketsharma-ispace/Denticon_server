@@ -42,7 +42,8 @@ class RelationToInsured(unittest.TestCase):
     def test_portal_relationship_in_smiles_options(self):
         got = [_field(build_prefill(_export(relationship=r), ""), "demographic.relationToInsured")
                for r in ("Self", "Spouse", "Child", "Dependent", "Domestic Partner", "", None)]
-        self.assertEqual(got, ["Self", "Spouse", "Dependent", "Dependent", "Spouse", None, None])
+        # 12/03: a child is "Child", as the website says (AI Extension Findings).
+        self.assertEqual(got, ["Self", "Spouse", "Child", "Dependent", "Spouse", None, None])
 
 
 class PlanTypeAndYear(unittest.TestCase):
