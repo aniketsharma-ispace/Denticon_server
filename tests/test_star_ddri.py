@@ -178,8 +178,38 @@ class StarConventions(unittest.TestCase):
         self.assertIsNone(_cell(self.result, "SubscriberAgeLimit?", "ageLimit"))
 
     def test_history_window(self):
+        # D0330 shares D0210's 05/11/2026 (12/03), inside 1X60Months: NH is wrong on both.
         rows = _audit_rows({"d0210__hist": "NH", "d0330__hist": "NH", "in_network": "In"}, _export())
-        self.assertEqual((rows["d0210__hist"]["status"], rows["d0330__hist"]["status"]), ("mismatch", "match"))
+        self.assertEqual((rows["d0210__hist"]["status"], rows["d0330__hist"]["status"]), ("mismatch", "mismatch"))
+        # A shared date outside the window still lets NH stand.
+        raw = _export()
+        for row in raw["benefit_coverage"]["procedures"]:
+            if row["procedure_code"] == "D0210":
+                row["history"] = [{"service_date": "01/15/2019"}]
+        rows = _audit_rows({"d0210__hist": "NH", "d0330__hist": "NH", "in_network": "In"}, raw)
+        self.assertEqual((rows["d0210__hist"]["status"], rows["d0330__hist"]["status"]), ("match", "match"))
+
+    def test_xray_history_shared_newest_first(self):
+        # Scrape 449 (BPO 11/30): each code dated; both keep both dates, newest first.
+        raw = _export()
+        for row in raw["benefit_coverage"]["procedures"]:
+            if row["procedure_code"] == "D0210":
+                row["history"] = [{"service_date": "02/19/2025"}]
+            if row["procedure_code"] == "D0330":
+                row["history"] = [{"service_date": "11/19/2026"}]
+        procs = {p["procedure_code"]: p for p in _normalize_ddri_portal(raw)["benefit_coverage"]["procedures"]}
+        self.assertEqual([procs[c]["late_date_of_service"] for c in ("D0210", "D0330")],
+                         ["11/19/2026, 02/19/2025"] * 2)
+        self.assertEqual(procs["D1110"]["late_date_of_service"], "05/11/2026")   # others keep their own
+        result = star_prefill(raw, "In")
+        self.assertEqual([_cell(result, c, "history") for c in ("D0210", "D0330")],
+                         ["11/19/2026, 02/19/2025"] * 2)
+        # Neither dated: both stay "—".
+        for row in raw["benefit_coverage"]["procedures"]:
+            if row["procedure_code"] in ("D0210", "D0330"):
+                row["history"] = []
+        procs = {p["procedure_code"]: p for p in _normalize_ddri_portal(raw)["benefit_coverage"]["procedures"]}
+        self.assertEqual([procs[c]["late_date_of_service"] for c in ("D0210", "D0330")], ["—", "—"])
 
     def test_no_d0150_per_provider_from_a_plain_frequency(self):
         self.assertIsNone(_cell(self.result, "D0150freqperprovider?", "frequency"))
