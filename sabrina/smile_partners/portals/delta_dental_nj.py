@@ -66,6 +66,13 @@ _NJ_SHARED_HISTORY = (
     ('D1206', 'D1208'),
 )
 
+# The Eligible Benefits cell's list of codes sharing one frequency limit:
+# "Similar procedures performed impact frequency limitations - D0120,D0140".
+_NJ_SIMILAR_PROCEDURES_RE = re.compile(
+    r'\bimpact\s+(?:the\s+)?frequency\s+limit(?:ation)?s?\s*[-:–—]?\s*'
+    r'(D\d{4}(?:\s*[,/]\s*D\d{4})*)',
+    re.IGNORECASE)
+
 # The portal's All Networks table is organized by benefit class, while the
 # comparison sheet is organized by CDT code.
 _NJ_NETWORK_CLASS_BY_CODE = {
@@ -708,6 +715,7 @@ def _normalize_dd_nj_portal(raw):
 
     # ── per-code benefits ──────────────────────────────────────────────────
     lookup = [r for r in (raw.get('procedure_lookup') or []) if isinstance(r, dict) and r.get('code')]
+    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     selected_network_levels = _nj_selected_network_levels(raw)
     selected_network = str(raw.get('selected_network') or '').strip().lower().replace(' ', '_')
 
@@ -731,6 +739,20 @@ def _normalize_dd_nj_portal(raw):
 
     for a, b in _NJ_SHARED_HISTORY:
         _link(a, b)
+    # The Eligible Benefits table can state that the listed procedures share
+    # frequency limits. Their treatment dates therefore apply to every code
+    # listed in that row, even when the procedure lookup reports only one.
+    # Only the list the portal introduces as sharing ("Similar procedures
+    # performed impact frequency limitations - D0210,D0330"); another code
+    # named elsewhere in the cell shares nothing (PR #90 review, 12/03).
+    for row in eligible_rows:
+        m = _NJ_SIMILAR_PROCEDURES_RE.search(row.get('services_and_usage') or '')
+        if not m:
+            continue
+        codes = list(dict.fromkeys(
+            code.upper() for code in re.findall(r'D\d{4}', m.group(1), re.IGNORECASE)))
+        for other in codes[1:]:
+            _link(codes[0], other)
     # A limitation or variation that names another code as sharing it.
     for row in lookup:
         code = str(row['code']).upper().strip()
@@ -900,7 +922,6 @@ def _normalize_dd_nj_portal(raw):
                            'value': f'{kind} Start Date: {period_start}'})
 
     waits = _nj_waiting_rows(raw.get('eligible_benefits'))
-    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     exam_deductible = _nj_comprehensive_exam_deductible(eligible_rows)
     if waits and all(months == 0 for _, _, months in waits):
         provisions.append({'rule': 'Waiting Period', 'value': 'No waiting period'})
