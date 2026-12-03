@@ -66,6 +66,13 @@ _NJ_SHARED_HISTORY = (
     ('D1206', 'D1208'),
 )
 
+# The Eligible Benefits cell's list of codes sharing one frequency limit:
+# "Similar procedures performed impact frequency limitations - D0120,D0140".
+_NJ_SIMILAR_PROCEDURES_RE = re.compile(
+    r'\bimpact\s+(?:the\s+)?frequency\s+limit(?:ation)?s?\s*[-:–—]?\s*'
+    r'(D\d{4}(?:\s*[,/]\s*D\d{4})*)',
+    re.IGNORECASE)
+
 # The portal's All Networks table is organized by benefit class, while the
 # comparison sheet is organized by CDT code.
 _NJ_NETWORK_CLASS_BY_CODE = {
@@ -735,12 +742,17 @@ def _normalize_dd_nj_portal(raw):
     # The Eligible Benefits table can state that the listed procedures share
     # frequency limits. Their treatment dates therefore apply to every code
     # listed in that row, even when the procedure lookup reports only one.
+    # Only the list the portal introduces as sharing ("Similar procedures
+    # performed impact frequency limitations - D0210,D0330"); another code
+    # named elsewhere in the cell shares nothing (PR #90 review, 12/03).
     for row in eligible_rows:
-        codes = re.findall(r'\bD\d{4}\b', row.get('services_and_usage') or '', re.IGNORECASE)
-        codes = list(dict.fromkeys(code.upper() for code in codes))
-        if len(codes) > 1:
-            for other in codes[1:]:
-                _link(codes[0], other)
+        m = _NJ_SIMILAR_PROCEDURES_RE.search(row.get('services_and_usage') or '')
+        if not m:
+            continue
+        codes = list(dict.fromkeys(
+            code.upper() for code in re.findall(r'D\d{4}', m.group(1), re.IGNORECASE)))
+        for other in codes[1:]:
+            _link(codes[0], other)
     # A limitation or variation that names another code as sharing it.
     for row in lookup:
         code = str(row['code']).upper().strip()
