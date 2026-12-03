@@ -32,7 +32,7 @@ _SCRAPE_NETWORK = {"ppo": "In", "premier": "In", "oon": "Out"}
 # Relation to Insured in Star's options (Self / Spouse / Child).
 _RELATIONS = (
     (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
-    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),     # Life Partner: 12/03
     (r"child|son|daughter|dependent|student", "Child"),
 )
 
@@ -48,18 +48,10 @@ def scrape_network(portal_raw: dict) -> str | None:
     return _SCRAPE_NETWORK.get(str(portal_raw.get("network_choice") or "").strip().lower())
 
 
-def form_frequency(value) -> str | None:
-    """
-    A code the DD MO coverage table lists (covered) with a blank Frequency
-    cell is read as "No Frequency"; the website states no frequency for it, so
-    fill the form's "Frequency not available" option instead (12/02, as the
-    Toolkit 12/01). A stated frequency, NC and any other wording go to the
-    shared reading (None).
-    """
-    text = str(value or "").strip().lower()
-    if text in ("no frequency", "frequency not available"):
-        return "Frequency not available"
-    return None
+# A code the DD MO coverage table lists with a blank Frequency cell fills
+# "No Frequency", as the shared reading gives it. The 12/02 change to "Frequency
+# not available" was meant for the Toolkit only (Jayarama 12/03: "this should
+# not be done for DDMO"; the insurance representative confirmed No Frequency).
 
 
 

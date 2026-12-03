@@ -44,18 +44,10 @@ def scrape_network(portal_raw: dict) -> str | None:
     return _SCRAPE_NETWORK.get(_choice(portal_raw))
 
 
-def form_frequency(value) -> str | None:
-    """
-    A code the DD MO coverage table lists (covered) with a blank Frequency
-    cell is read as "No Frequency"; the website states no frequency for it, so
-    fill the form's "Frequency not available" option instead (12/02, as the
-    Toolkit 12/01). A stated frequency, NC and any other wording go to the
-    shared reading (None).
-    """
-    text = str(value or "").strip().lower()
-    if text in ("no frequency", "frequency not available"):
-        return "Frequency not available"
-    return None
+# A code the DD MO coverage table lists with a blank Frequency cell fills
+# "No Frequency", as the shared reading gives it. The 12/02 change to "Frequency
+# not available" was meant for the Toolkit only (Jayarama 12/03: "this should
+# not be done for DDMO"; the insurance representative confirmed No Frequency).
 
 
 def prefill_export(portal_raw: dict) -> dict:
@@ -82,11 +74,15 @@ def prefill_export(portal_raw: dict) -> dict:
     return {**portal_raw, "coverage_levels": rows}
 
 
-# member_details.relationship → Smile's RELATION TO INSURED options.
+# member_details.relationship → Smile's RELATION TO INSURED options. A child
+# is "Child" as the website says (AI Extension Findings 12/03, Apps 361888 /
+# 351496); the panel falls back to "Dependent" on a form without that option.
+# "Life Partner" is Spouse (App 360474: left blank).
 _RELATIONS = (
     (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
-    (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|son|daughter|dependent|student", "Dependent"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter", "Child"),
+    (r"dependent|student", "Dependent"),
 )
 
 # member_details.ortho_pay_cycle → the form's Ortho Payment Timing option.
@@ -141,7 +137,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"name": name, "value": value, "level": level,
                         "source": source, "label": label})
 
-    # RELATION TO INSURED — the member crawled: Self, Spouse, or Dependent for a child.
+    # RELATION TO INSURED — the member crawled: Self, Spouse, Child or Dependent.
     relation = str(member.get("relationship") or "").strip()
     add("demographic.relationToInsured",
         next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)

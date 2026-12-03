@@ -65,7 +65,7 @@ The rules live in each client’s `portals/delta_toolkit.py` (reading the Toolki
 - **Frequency phrases added over Smile:**
   - D9110 matches only “emergency examinations/exams”.
   - D4341 matches either word order.
-  - D6056/57/58 match “implants and/or the restorations”. **[11/25]** Smile now does the same (user: D6057/D6058 are 1X5Years).
+  - D6056/57/58 match “implants and/or the restorations”. **[11/25]** Smile now does the same (user: D6057/D6058 are 1X5Years). **Superseded for Smile 12/03** (see the last section): Smile's D6057 / D6058 are "Frequency not available"; Star keeps 11/25.
   - D9944 also matches “night guard/nightguard”.
   - **[10/26]** D1516 matches “space maintainers”, D2642 “cast restorations/onlays”, D2750 “cast restorations/crowns”, D6240 “bridgework”, and D9946 “occlusal guard/night guard/nightguard”. The 10/23 crawl attaches these sentences to the codes themselves.
 - **“no age limitation” sentence:** it becomes 99.
@@ -395,7 +395,7 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
 - **Calendar/Fiscal Year:** Delta INS states no plan year. Benefit limitations saying "calendar year" → Calendar; "contract / benefit / plan / policy / fiscal year" → Fiscal; both or neither → blank.
 - **Waiting period:** the Waiting Periods tab is recorded even when it has already ended (user decision). Each row's begin–end dates give the period in months (12/01/2025–08/31/2026 = 9 Months); Basic (D2160, else D2391) and Major (D2740) get a row when that code is listed. Any row sets "Is there a waiting period" to Yes.
 - **Coordination of Benefits (all carriers' prefill):** the portal wording is mapped to the dropdown: non-dup → Non-Duplicate, carve-out → Carve-Out Clause, maintenance of benefits / MOB → Maintenance of Benefits, allowable → Upto the Allowable, traditional → Traditional, standard or "always considered the primary plan" → Standard. Anything else stays blank.
-- **Not Covered Add codes (Delta INS only):** D8090, D5995, D6057, D6058, D9310 not covered keep Frequency NC with a **blank** Percentage, not 0. Main-grid codes (D4381, D5899, D9230, D9243) keep 0.
+- **Not Covered Add codes (Delta INS only):** ~~D8090, D5995, D6057, D6058, D9310 not covered keep Frequency NC with a **blank** Percentage, not 0.~~ **Superseded 12/03:** Percentage 0, as every other code (see the last section). Main-grid codes (D4381, D5899, D9230, D9243) keep 0.
 - **Star (ported 12/02):** Star's DD INS fill now reads the Waiting Periods tab the same way (`star_dental/carriers/delta_dental/prefill.py`, `waiting_periods`). It used to answer "Is there a waiting period" No with no rows on plans with a Basic or Major waiting period (David Vogt: Basic 6 Months; Morgan Averitte: Major 12 Months). Plan Type, Calendar/Fiscal Year and Coordination of Benefits were already on Star. **Not ported (user decision 12/02):** the blank Percentage for not-covered Add codes. Star keeps 0%, which its "Is D8090 … a covered benefit?" row reads as No.
 - **Star, "Is D8090 … a covered benefit?" (12/02, Tracie Domino):** the Yes/No beside D8090's Percentage now follows that %, as on Star's Toolkit and DD MO (12/01): above 0% Yes, 0% / Not Covered No. Star's DD INS fill used to leave it blank.
 
@@ -410,7 +410,7 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
 
 - **The crawl takes the dependent named under the radios:** a family with one dependent gets no dependent dropdown on Member Benefits; the portal prints the name under the Subscriber / Dependent radios instead. The crawl used to fall back to the member the page loaded last. The portal loads the subscriber after the dependent, so a dependent's crawl saved the subscriber's benefits and the Fill Form refused it as another patient (Smile, a Child crawled as the Self subscriber). With Dependent picked and no dropdown, the first visible name after the radios is taken. The portal must still return that name for the member crawled, otherwise nothing is saved.
 - **Prefill (Smile Partners), from the member details (11/30):** these Fill Form cells were blank although the export states them:
-  - **Relation to Insured:** `member_details.relationship`. Self → Self, Spouse or domestic partner → Spouse, Child / Dependent → Dependent.
+  - **Relation to Insured:** `member_details.relationship`. Self → Self, Spouse or domestic partner → Spouse, Child / Dependent → Dependent. **12/03:** Child / Son / Daughter → Child, Dependent → Dependent, Life Partner → Spouse (see the last section).
   - **Plan Type:** PPO when `program_type` says PPO ("Delta Dental (PPO)"). Any other program is left to the user.
   - **Calendar/Fiscal:** `benefit_cycle` "Calendar Year …" → Calendar; any other year → Fiscal.
   - **Ortho Maximum Covered:** Lifetime for an orthodontic lifetime maximum, Yearly for a yearly one, blank without one.
@@ -421,7 +421,7 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
 Fill Form only; the audit's comparison rules above are unchanged. Smile and Star alike.
 
 - **DD Toolkit [12/01, AI Automation QA 1]:** a covered code whose frequency the Toolkit doesn't state fills the form's "Frequency not available" option instead of "No Frequency" (`carriers/delta_toolkit/prefill.py`, `form_frequency`). A code the Toolkit says has no limit still fills "No Frequency". Smile also fills "When Is First Perio Maintenance Allowed After SRP ?" with "Not available in website" by default.
-- **DD MO [12/02]:** a code the coverage table lists (covered) with a blank Frequency cell fills "Frequency not available" instead of "No Frequency" (`carriers/delta_mo/prefill.py`, `form_frequency`). A code the table doesn't list stays NC; a stated frequency fills as before.
+- **DD MO [12/02, reverted 12/03]:** ~~a code the coverage table lists (covered) with a blank Frequency cell fills "Frequency not available" instead of "No Frequency"~~ It fills "No Frequency" again since 12/03 (see the last section) (`carriers/delta_mo/prefill.py`, `form_frequency`). A code the table doesn't list stays NC; a stated frequency fills as before.
 - **DD INS [12/02]:** a code the portal lists as covered (above 0%) whose limitation states no frequency ("Benefit is limited by other services performed on same date") fills "Frequency not available"; the cell used to stay blank (`carriers/delta_dental/prefill.py`, `_frequency_not_available`). Star: D0230 on every export seen. Smile: D4341 when its limitation states quadrants only ("four quadrants per calendar year"). A limitation saying the code has no frequency limit still fills "No Frequency"; a code at 0% / Not Covered is left alone.
 
 # Sabrina Fill Form: DD MO D1110 / D4910 History shared (12/02)
@@ -522,3 +522,24 @@ Neha's PR #90, with one review fix. `portals/delta_dental_nj.py` (audit and Fill
 - **What the portal lists on the stored NJ scrapes:** exams (D0120, D0130, D0140, D0145, D0150, D0160, D0170, D0180, D9310, D9450; on one plan the Limited Evaluation row lists D0140 with D0160 / D0170 / D9310 / D9450 only, so D0140 stays apart from D0120 there); D0210 / D0330; cleanings (D1110, D1120, D1201, D1205, D4346, D4910); surgical perio (D4210–D4260).
 - **Effect on the 5 stored NJ scrapes:** D0140 takes the exam dates (720: NH → 05/05/2026, 04/21/2025). D4910 takes the cleaning dates (750: 2 dates → 30). On 929, an 11-year-old, D1110 and D4910 go from NH to 10/27/2026, 04/21/2026, from the portal's "Related" visits on D1120. Nothing else changes, in Smile or Star.
 - **Review fix:** the PR linked every code named anywhere in the cell. Now only the list after "impact frequency limitations" is linked, so a cell that also says, say, "not payable within 30 days of D4341" doesn't merge D4341's dates. The results on all stored scrapes are the same as the PR's.
+
+# AI Extension Findings 12/03 (Sanath, Smile Partners production): DD Toolkit, DD MO, DD INS
+
+Source: "AI Extension Findings.xlsx" (Sanath, 12/03), rows 12–40. Fill Form unless marked. Tests: `tests/test_smile_dd_1203_review.py` (synthetic).
+
+- **DD Toolkit, D6057 / D6058 (rows 12–19; user 12/03, Smile only):** they no longer take "Implants and/or the restorations are payable once per tooth per five-year period"; that sentence is D6010's. With no sentence of their own they are "Frequency not available" (`smile_partners/portals/delta_toolkit.py` `_FREQUENCY_PHRASES`, so the **audit changes too**). Star keeps 11/25 (1X5Years). D6056 is unchanged.
+- **DD Toolkit, exams (row 18, App 353020; Smile and Star):** "Comprehensive and periodic oral evaluations are limited to two per calendar year" is D0120 / D0140 / D0150 / D0180's frequency (2X1Year). "oral evaluations" joins "oral examinations" / "oral exams"; it was read as no frequency. Audit too.
+- **DD Toolkit, D1206 / D1208 age (rows 13, 15):** a covered D1206 / D1208 whose rules state no age limit fills Age Limit **99** (the audit's "no age limit"). A stated age is kept; a code at 0% / Not Covered gets the usual 0.
+- **DD MO, "No Frequency" again (rows 29, 35, 36; Smile and Star):** a listed code with a blank Frequency cell fills "No Frequency", as before 12/02. The 12/02 "Frequency not available" was meant for the Toolkit only (Jayarama, Teams 12/03; the insurance representative confirmed No Frequency). The `form_frequency` hook is gone from both DD MO folders.
+- **DD MO, Relation to Insured (rows 30, 32, 34):** Child / Son / Daughter → **Child**, Dependent → Dependent, Life Partner → Spouse (was blank). Star already sent Child; it now also maps Life Partner. The panel (extension 1.82) falls back to "Dependent" on a form with no "Child" option.
+- **DD INS (rows 38–40; Smile):**
+  - **Relation to Insured:** primary_patient's "Member type": Subscriber → Self, Spouse → Spouse, Dependent / Child → Dependent.
+  - **Ortho not covered:** Ortho Maximum $ and Used Amount fill 0 when the audit read none.
+  - **Ortho Maximum Covered:** Lifetime when a maximum listing Orthodontics is a "Lifetime …" one above $0 (Yearly for any other), only when ortho is covered.
+  - **Ortho Payment Timing:** from the "Orthodontic Payment" provision's wording (monthly / quarterly / semi-annual / annual / lump sum). Wording that names no schedule ("the remaining orthodontic benefit will be paid within 12 months") is left to the user. Only when ortho is covered.
+  - **D4341 Quads:** 4 when D4341 is covered and no quads are read (Delta INS never states them; as Aetna). Not covered: blank.
+  - **Not covered Add codes** (D8090, D5995, D6057, D6058, D9310): Percentage **0**, replacing 11/26's blank (user 12/03). The `adjust_grid` hook is gone.
+- **Not changed:**
+  - **DD MO Preventative Included in Yearly Max (rows 29, 35, 36):** all three are the opposite of the MAXAdvantage flag, but the 11/10 rule (MAXAdvantage as it reads) is what fixed David Olea, Maryjoe Amaihe, Tammy Swank and Avery Warren. Inverting would break those. Needs the three patients' exports.
+  - **DD MO shared histories D1206 → D1208, D1120 → D1110 / D4910, D0272 → D0274 (rows 30, 34):** the Sharing Histories sheet's DD MO section lists only D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 (user 12/03: follow the sheet). Those pairs are in its DD INS / Aetna / UCCI sections.
+  - **DD Toolkit deductibles, D4910 4X1Year vs 2X1Year (rows 18, 19):** need the Toolkit exports of Apps 353020 / 352990.

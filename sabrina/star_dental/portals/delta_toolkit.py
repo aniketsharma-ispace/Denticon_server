@@ -60,11 +60,13 @@ _WORD_COUNTS = {
 # procedure represented by that code.
 _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # Plans word the exam limit either way: "Oral examinations are payable …"
-    # or "Oral exams rendered by general dentists … are payable …".
-    "D0120": ("oral examinations", "oral exams"),
-    "D0140": ("oral examinations", "oral exams"),
-    "D0150": ("oral examinations", "oral exams"),
-    "D0180": ("oral examinations", "oral exams"),
+    # or "Oral exams rendered by general dentists … are payable …", or as
+    # "Comprehensive and periodic oral evaluations are limited to two per
+    # calendar year" (Sanath 12/03, App 353020: it was read as no frequency).
+    "D0120": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0140": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0150": ("oral examinations", "oral exams", "oral evaluations"),
+    "D0180": ("oral examinations", "oral exams", "oral evaluations"),
     # D9110 is palliative/emergency treatment.  Only use the general oral-exam
     # limitation for it when the source explicitly includes emergency exams;
     # a generic oral-exam rule must not bleed into D9110.
