@@ -842,5 +842,50 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
     def test_no_waiting_period_stated_adds_no_rows(self):
         self.assertEqual(self._prefill()["waiting_periods"], [])
 
+    def test_xray_history_is_shared_when_only_d0330_has_history(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].extend([
+            {
+                "procedure_code": "D0210",
+                "coverage_status": "COVERED",
+                "history": [],
+            },
+            {
+                "procedure_code": "D0330",
+                "coverage_status": "COVERED",
+                "history": [{"service_date": "12/18/2019"}],
+            },
+        ])
+
+        result = self._prefill(portal)
+        expected = "12/18/2019"
+        self.assertEqual(self._cell(result, "D0210", "history"), expected)
+        self.assertEqual(self._cell(result, "D0330", "history"), expected)
+
+    def test_xray_history_keeps_both_codes_dates_newest_first(self):
+        # Scrape 449 (BPO 11/30): each code dated. Neither date is dropped,
+        # and the audit reads what the Fill Form fills.
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].extend([
+            {"procedure_code": "D0210", "coverage_status": "COVERED",
+             "history": [{"service_date": "02/19/2025"}]},
+            {"procedure_code": "D0330", "coverage_status": "COVERED",
+             "history": [{"service_date": "11/19/2026"}, {"service_date": "02/19/2025"}]},
+        ])
+        expected = "11/19/2026, 02/19/2025"
+        result = self._prefill(portal)
+        for code in ("D0210", "D0330"):
+            self.assertEqual(self._cell(result, code, "history"), expected)
+            self.assertEqual(
+                portal_value({"portal": ("codefield", "late_date_of_service", code)}, portal),
+                expected)
+
+    def test_xray_history_with_no_dates_is_unchanged(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append(
+            {"procedure_code": "D0330", "coverage_status": "COVERED", "history": []})
+        self.assertEqual(portal_value({"portal": ("codefield", "history", "D0330")}, portal), "NH")
+        self.assertIsNone(portal_value({"portal": ("codefield", "history", "D0210")}, portal))
+
 if __name__ == "__main__":
     unittest.main()
