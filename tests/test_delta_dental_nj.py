@@ -43,6 +43,35 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(procedures["D7210"]["benefit_level"], "80%")
         self.assertEqual(procedures["D2980"]["benefit_level"], "50%")
 
+    def test_services_and_usage_codes_share_treatment_history(self):
+        portal = _export()
+        portal["procedure_lookup"] = [
+            {"code": "D0120", "treatment_history": "Service Date: 01/15/2025"},
+            {"code": "D0140", "treatment_history": "Service Date: 03/20/2025"},
+            {"code": "D0150", "treatment_history": ""},
+        ]
+        portal["eligible_benefits"] = [{
+            "category": "Eligible Benefits",
+            "rows": [{
+                "benefit_class": "Comprehensive and Periodic Exams",
+                "services_and_usage": (
+                    "Similar procedures performed impact frequency limitations - "
+                    "D0120,D0140,D0150"
+                ),
+            }],
+        }]
+
+        procedures = {
+            row["procedure_code"]: row
+            for row in _normalize_dd_nj_portal(portal)["benefit_coverage"]["procedures"]
+        }
+
+        self.assertEqual(
+            {procedures[code]["late_date_of_service"]
+             for code in ("D0120", "D0140", "D0150")},
+            {"03/20/2025, 01/15/2025"},
+        )
+
     def test_short_label_inside_deductible_question_is_not_parsed_as_a_field(self):
         parsed = parse_sabrina_text("Deductible Applies to Preventative No")
 
