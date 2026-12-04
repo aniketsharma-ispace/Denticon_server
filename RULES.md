@@ -543,7 +543,7 @@ Source: "AI Extension Findings.xlsx" (Sanath, 12/03), rows 12–40. Fill Form un
 - **Not changed:**
   - **DD MO Preventative Included in Yearly Max (rows 29, 35, 36):** all three are the opposite of the MAXAdvantage flag, but the 11/10 rule (MAXAdvantage as it reads) is what fixed David Olea, Maryjoe Amaihe, Tammy Swank and Avery Warren. Inverting would break those. Needs the three patients' exports.
   - **DD MO shared histories D1206 → D1208, D1120 → D1110 / D4910, D0272 → D0274 (rows 30, 34):** the Sharing Histories sheet's DD MO section lists only D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 (user 12/03: follow the sheet). Those pairs are in its DD INS / Aetna / UCCI sections. **Done 12/04 for Smile (next section).**
-  - **DD Toolkit deductibles, D4910 4X1Year vs 2X1Year (rows 18, 19):** need the Toolkit exports of Apps 353020 / 352990.
+  - **DD Toolkit deductibles, D4910 4X1Year vs 2X1Year (rows 18, 19):** need the Toolkit exports of Apps 353020 / 352990. **Done 12/04 (DD Toolkit 12/04 section).**
 
 # DD MO 12/04 (Smile Partners): AI Extension Findings 12/03, rows 29–36
 
@@ -556,3 +556,10 @@ Source: Sanath's "AI Extension Findings.xlsx" (12/03), DD MO rows. User decision
   - The 12/02 pairs D0120 ↔ D0150 and D0210 ↔ D0330 are unchanged. Star DD MO keeps the 12/02 sheet's three pairs only.
 - **Preventative Included in Yearly Max (rows 29, 35, 36: appts 359527, 352876, 352252): not changed.** It stays the member's Max advantage flag as it reads (11/10 rule, Mahesh): Max advantage No is No, Yes is Yes (user 12/04, keep as-is). The three rows remain open as reviewer findings against that rule.
 - Relation (rows 30, 32, 34) and "No Frequency" (rows 29, 35, 36) were fixed in 1.82.
+
+# DD Toolkit 12/04 (Smile Partners): AI Extension Findings 12/03, rows 18 and 19
+
+Source: Sanath's "AI Extension Findings.xlsx" (12/03); exports of Apps 353020 and 350005 (user, 12/04). Tests: `tests/test_toolkit_1204_review.py` (synthetic), local `tests/test_ai_findings_1204_local.py`.
+
+- **General deductible named "General including Orthodontic" (App 353020)** (`smile_partners/portals/delta_toolkit.py` `_general_deductible_row`): a Deductible row whose category starts with "General" is the plan's deductible. An exact "General" wins. Before, only "General" was read, so this plan's $50 / $100 deductible was left blank, and with no deductible text Deductible Applies to Preventive / Diagnostic filled Yes. Its "does not apply to oral exams, preventive services … X-rays" now gives No for both. An Orthodontic-only deductible row is not the general one.
+- **D4910 and "additional periodontal prophylaxes" (Apps 353020, 352990)**: “Prophylaxes (cleanings) are payable twice per calendar year. Four additional periodontal prophylaxes are payable per calendar year.” no longer gives D4910 the additional count (4X1Year). D4910 has no frequency of its own from that sentence and inherits D1110's 2X1Year (reviewer: “Need to capture frequency for D4910 is 2X1 Year only”). A sentence that states periodontal maintenance's own limit is still read.
