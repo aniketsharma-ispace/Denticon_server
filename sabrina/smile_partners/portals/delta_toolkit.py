@@ -300,6 +300,36 @@ def _general_deductible_row(maximums: list[dict[str, Any]]) -> dict[str, Any]:
     return {}
 
 
+# Codes that replace a missing tooth: dentures, partials, implants, bridge pontics.
+_TOOTH_REPLACEMENT_CODES = frozenset({
+    "D5110", "D5120", "D5130", "D5140", "D5211", "D5212", "D5213", "D5214",
+    "D5225", "D5226", "D5282", "D5283", "D6010", "D6240", "D6245",
+})
+
+
+def _missing_tooth_answer(replaces_missing: bool, procedures: list[dict[str, Any]]) -> str | None:
+    """
+    "Does Missing Tooth Clause Apply?" from the Toolkit limitations.
+
+    No where the plan says it pays to replace a tooth missing before the
+    effective date; otherwise Yes. But the website prints that sentence only for
+    a plan that covers tooth replacement: where the export lists replacement
+    codes and every one is Not Covered (or 0%), its absence says nothing, and
+    the clause is not stated (reviewer 12/04, Rakesh Arora: AI filled Yes, the
+    sheet No).
+    """
+    if replaces_missing:
+        return "No"
+    listed = [p for p in procedures if p.get("procedure_code") in _TOOTH_REPLACEMENT_CODES]
+    if listed and all(
+        str(p.get("benefit_level") or "").strip().lower() == "not covered"
+        or re.fullmatch(r"0+(?:\.0+)?\s*%?", str(p.get("benefit_level") or "").strip())
+        for p in listed
+    ):
+        return None
+    return "Yes"
+
+
 def _phrase_applies(code: str, sentence: str) -> bool:
     """Whether a limitation sentence explicitly governs the exact CDT code."""
     text = sentence.lower()
@@ -1768,11 +1798,13 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
         replaces_missing = _limitation_present(
             r"payment will be made to replace a tooth that has been missing prior to the effective date of coverage"
         )
-        provisions.append({
-            "rule": "Missing Tooth Clause",
-            "value": "benefits available for teeth lost prior to effective date: "
-                     + ("Yes" if replaces_missing else "No"),
-        })
+        clause = _missing_tooth_answer(replaces_missing, procedures)
+        if clause is not None:
+            provisions.append({
+                "rule": "Missing Tooth Clause",
+                "value": "benefits available for teeth lost prior to effective date: "
+                         + ("Yes" if clause == "No" else "No"),
+            })
 
     crown_downgrade = next(
         (
