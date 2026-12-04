@@ -532,6 +532,15 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             True,
         )
         self.assertIsNone(procedure_value(portal, "D6058", "frequency_limit"))
+        d6058 = next(
+            row for row in portal["benefit_coverage"]["procedures"]
+            if row["procedure_code"] == "D6058"
+        )
+        d6058.update({
+            "coverage_status": "NOT COVERED",
+            "frequency": "Frequency not available",
+        })
+        self.assertEqual(procedure_value(portal, "D6058", "frequency_limit"), "NC")
 
     def test_ddri_orthodontic_and_family_defaults_use_available_values(self):
         portal = _portal()
@@ -542,10 +551,21 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         # No family row: the derived family deductible's met mirrors the
         # individual's ($20), as the extension's own derivation did.
         self.assertEqual(portal_value({"portal": "family_ded_paid"}, portal), "20.00")
+        portal["plan_details"].update({
+            "orthodontic_deductible_amount": "0",
+            "orthodontic_deductible_met_amount": "0",
+        })
+        self.assertIsNone(portal_value({"portal": "_ortho_ded"}, portal))
+        self.assertIsNone(portal_value({"portal": "_ortho_ded_met"}, portal))
+        self.assertIsNone(portal_value({"portal": "_ortho_age"}, portal))
+        self.assertEqual(portal_value({"portal": "_prev_in_max"}, portal), "Yes")
+        portal["financials"]["deductibles"].append({
+            "category": "Orthodontic Deductible",
+            "total": "$0.00",
+            "used": "$0.00",
+        })
         self.assertEqual(portal_value({"portal": "_ortho_ded"}, portal), "0")
         self.assertEqual(portal_value({"portal": "_ortho_ded_met"}, portal), "0")
-        self.assertEqual(portal_value({"portal": "_ortho_age"}, portal), "99")
-        self.assertEqual(portal_value({"portal": "_prev_in_max"}, portal), "Yes")
         portal["plan_details"]["preventive_in_yearly_max"] = "No"
         self.assertEqual(portal_value({"portal": "_prev_in_max"}, portal), "Yes")
         self.assertEqual(portal_value({"portal": "family_ded"}, portal), "150.00")
@@ -746,11 +766,13 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
     def test_calendar_end_date_and_ortho_maximum_covered(self):
         from sabrina.smile_partners.carriers.delta_dental_ri.prefill import form_only
 
-        def form_value(plan, procedures=None, maximums=None):
+        def form_value(plan, procedures=None, maximums=None, benefits=None):
             fields = form_only({
+                "ddri_data": True,
                 "plan_details": plan,
                 "financials": {"maximums": maximums or []},
                 "benefit_coverage": {"procedures": procedures or []},
+                "benefit_categories": benefits or [],
             }, {})
             return {field["name"]: field["value"] for field in fields if "name" in field}
 
@@ -761,10 +783,9 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
 
         ortho = "benefitsInfo.orthoMaximumCovered"
         covered_codes = [{"procedure_code": "D8080", "coverage_status": "COVERED"}]
-        # Covered ortho codes with no orthodontic maximum stated: no answer
-        # (scrape 376, review 12/01), not a guessed Lifetime.
+        # This is a dropdown without a zero option; only stated periods are sent.
         self.assertNotIn(ortho, form_value({}, covered_codes))
-        # "Not Covered" on the ortho maximum row: no answer (scrape 449).
+        self.assertNotIn(ortho, form_value({}, None))
         self.assertNotIn(ortho, form_value({}, covered_codes, [{
             "category": "Elective Orthodontic Lifetime Maximum",
             "total": "Not Covered", "used": "N/A",
@@ -779,6 +800,29 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         self.assertEqual(form_value({}, None, [{
             "category": "Orthodontic Annual Maximum", "total": "$1,000",
         }])[ortho], "Yearly")
+        ortho_benefits = [{
+            "category": "ORTHODONTICS",
+            "services": [{
+                "procedure": "Elective braces and related services",
+                "frequency_limitations": (
+                    "For dependent children under the age of 19. "
+                    "Subject to a lifetime maximum. No pre-approval required."
+                ),
+            }],
+        }]
+        self.assertEqual(
+            form_value({}, covered_codes, benefits=ortho_benefits)[ortho],
+            "Lifetime",
+        )
+        self.assertEqual(
+            form_value(
+                {}, covered_codes, [{
+                    "category": "Elective Orthodontic Lifetime Maximum",
+                    "total": "Not Covered",
+                }], ortho_benefits,
+            )[ortho],
+            "Lifetime",
+        )
 
     def test_fill_form_prefill_reads_ddri_through_the_audit_resolver(self):
         # The prefill reads carriers through _portal_breakdown / _portal_value;
@@ -828,6 +872,182 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
         # The audit reads D2160 as No Frequency (above); the Fill Form says
         # "Frequency not available" for a frequency the portal does not state (12/01).
         self.assertEqual(self._cell(result, "D2160", "frequency"), "Frequency not available")
+
+    def test_as_required_is_not_replaced_with_frequency_not_available(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D0220",
+            "coverage_status": "COVERED",
+            "frequency": "No Frequency",
+            "frequency_details": "As required",
+            "frequency_source": "Single x-rays",
+        })
+
+        result = self._prefill(portal)
+
+        self.assertEqual(self._cell(result, "D0220", "frequency"), "No Frequency")
+
+    def test_not_covered_d6058_frequency_is_prefilled_as_nc(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D6058",
+            "coverage_status": "NOT COVERED",
+            "coverage_percentage": "N/A",
+            "frequency": "Frequency not available",
+            "frequency_details": "Frequency not available",
+            "frequency_source": "Default: no frequency stated for this procedure",
+        })
+
+        self.assertEqual(self._cell(self._prefill(portal), "D6058", "frequency"), "NC")
+
+    def test_varies_diagnostic_deductible_fills_yes_when_any_service_applies(self):
+        portal = _portal()
+        diagnostic = next(
+            category for category in portal["benefit_categories"]
+            if category["category"] == "DIAGNOSTIC"
+        )
+        diagnostic["services"].append({
+            "procedure": "Complete x-ray series or panoramic film",
+            "deductible_applies": "Yes",
+        })
+
+        result = self._prefill(portal)
+
+        self.assertEqual(
+            self._field(result, "insuranceDetails.individualDeductibleAppliesDiag"),
+            "Yes",
+        )
+
+    def test_relation_mapping_covers_common_ddri_relationships(self):
+        for relationship, expected in (
+            ("Subscriber", "Self"),
+            ("Spouse", "Spouse"),
+            ("Dependent child", "Dependent"),
+        ):
+            with self.subTest(relationship=relationship):
+                portal = _portal()
+                portal["patient"]["relationship"] = relationship
+                self.assertEqual(
+                    self._field(
+                        self._prefill(portal),
+                        "demographic.relationToInsured",
+                    ),
+                    expected,
+                )
+
+    def test_relation_and_ortho_age_use_explicit_portal_data(self):
+        portal = _portal()
+        portal["patient"]["relationship"] = "Spouse"
+        portal["plan_details"].update({
+            "orthodontic_deductible_amount": "0",
+            "orthodontic_deductible_met_amount": "0",
+        })
+        portal["plan_details"]["orthodontic_age_limit"] = (
+            "dependent children under the age of 19"
+        )
+        portal["financials"]["maximums"].append({
+            "category": "Elective Orthodontic Lifetime Maximum",
+            "total": "Not Covered",
+            "used": "N/A",
+        })
+        portal["benefit_coverage"]["procedures"].extend([
+            {
+                "procedure_code": "D8080",
+                "coverage_status": "COVERED",
+                "coverage_percentage": "50%",
+                "age_limit": "dependent children under the age of 19",
+            },
+            {
+                "procedure_code": "D8090",
+                "coverage_status": "COVERED",
+                "coverage_percentage": "50%",
+                "age_limit": "dependent children under the age of 19",
+            },
+        ])
+
+        result = self._prefill(portal)
+
+        self.assertEqual(
+            self._field(result, "demographic.relationToInsured"),
+            "Spouse",
+        )
+        self.assertEqual(self._cell(result, "D8080", "ageLimit"), "19")
+        self.assertIsNone(self._field(result, "benefitsInfo.orthoMaximumCovered"))
+        self.assertEqual(
+            {
+                field["source"]: field["value"]
+                for field in result["fields"]
+                if field.get("source") in {
+                    "ortho_max", "ortho_max_paid", "ortho_ded", "ortho_ded_paid",
+                }
+            },
+            {
+                "ortho_max": "0",
+                "ortho_max_paid": "0",
+                "ortho_ded": "0",
+                "ortho_ded_paid": "0",
+            },
+        )
+
+    def test_explicit_ortho_amounts_are_not_replaced_by_zero_defaults(self):
+        portal = _portal()
+        portal["financials"]["maximums"].append({
+            "category": "Orthodontic Lifetime Maximum",
+            "total": "$1,500",
+            "used": "$300",
+        })
+        portal["financials"]["deductibles"].append({
+            "category": "Orthodontic Deductible",
+            "total": "$100",
+            "used": "$25",
+        })
+
+        result = self._prefill(portal)
+        amounts = {
+            field["source"]: field["value"]
+            for field in result["fields"]
+            if field.get("source") in {
+                "ortho_max", "ortho_max_paid", "ortho_ded", "ortho_ded_paid",
+            }
+        }
+
+        self.assertEqual(amounts, {
+            "ortho_max": "1500",
+            "ortho_max_paid": "300",
+            "ortho_ded": "100",
+            "ortho_ded_paid": "25",
+        })
+
+    def test_ortho_age_is_filled_from_plan_or_procedure_for_other_patients(self):
+        for source in ("plan", "procedure"):
+            with self.subTest(source=source):
+                portal = _portal()
+                procedure = {
+                    "procedure_code": "D8080",
+                    "coverage_status": "COVERED",
+                    "coverage_percentage": "50%",
+                }
+                if source == "plan":
+                    portal["plan_details"]["orthodontic_age_limit"] = "Under age 18"
+                else:
+                    portal["plan_details"]["orthodontic_age_limit"] = "99"
+                    procedure["age_limit"] = "Under age 18"
+                portal["benefit_coverage"]["procedures"].append(procedure)
+
+                self.assertEqual(
+                    self._cell(self._prefill(portal), "D8080", "ageLimit"),
+                    "18",
+                )
+
+    def test_unknown_ortho_age_is_not_filled_as_99(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D8080",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "50%",
+        })
+
+        self.assertIsNone(self._cell(self._prefill(portal), "D8080", "ageLimit"))
 
     def test_waiting_periods_per_code(self):
         portal = _portal()

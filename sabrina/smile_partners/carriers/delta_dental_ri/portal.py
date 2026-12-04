@@ -421,7 +421,7 @@ def _procedure_field(raw: dict, field: str, codes: tuple[str, ...]):
     procedure = _procedure(raw, code)
     if ddri_field == "frequency":
         if code in _UNAVAILABLE_FREQUENCY_CODES:
-            return None
+            return "NC" if _is_not_covered(procedure) else None
         service = _benefit_service(raw, code)
         if code in {"D1510", "D1516"} and service:
             return _frequency_display(
@@ -499,12 +499,17 @@ def _field_value(field: dict, raw: dict):
         return _value(_financial_entry(raw, "maximums", "orthodont"), "used")
     if source in {"_ortho_ded", "_ortho_ded_met"}:
         key = "orthodontic_deductible_amount" if source == "_ortho_ded" else "orthodontic_deductible_met_amount"
+        entry = _financial_entry(raw, "deductibles", "orthodontic")
         value = _value(plan, key)
         if value:
-            return value
-        entry = _financial_entry(raw, "deductibles", "orthodontic")
+            try:
+                amount = Decimal(re.sub(r"[$,\s]", "", str(value)))
+            except InvalidOperation:
+                amount = None
+            if amount != 0 or entry:
+                return value
         entry_value = _value(entry, "total" if source == "_ortho_ded" else "used")
-        return entry_value or "0"
+        return entry_value
     if source == "_prev_in_max":
         return "Yes"
     if source == "_major_paid_on":
@@ -514,7 +519,8 @@ def _field_value(field: dict, raw: dict):
     if source == "_d4341_quads":
         return _value(plan, "d4341_quadrants") or "4"
     if source == "_ortho_age":
-        return _value(plan, "orthodontic_age_limit") or "99"
+        value = _value(plan, "orthodontic_age_limit")
+        return None if str(value or "").strip() == "99" else value
     if source == "ins_name":
         return _value(plan, "insurance_name") or "Delta Dental of Rhode Island"
     if source == "patient_name":
