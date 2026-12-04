@@ -134,17 +134,23 @@ def test_mo_sheet_pairs_share_both_ways(mo, a, b):
 
 
 @MO
-@pytest.mark.parametrize("a,b", [("D1206", "D1208"), ("D4341", "D4342"), ("D0120", "D0140")])
+@pytest.mark.parametrize("a,b", [("D4341", "D4342"), ("D0120", "D0140")])
 def test_mo_other_codes_keep_their_own_dates(mo, a, b):
     h = _mo_history(mo, [(a, "01/01/2026"), (b, "02/02/2026")])
     assert h(a) == ["01/01/2026"] and h(b) == ["02/02/2026"]
 
 
+def test_mo_star_fluoride_codes_keep_their_own_dates():
+    # Smile shares D1206 <-> D1208 from 12/04 (tests/test_ddmo_1204_review.py).
+    h = _mo_history(star_mo, [("D1206", "01/01/2026"), ("D1208", "02/02/2026")])
+    assert h("D1206") == ["01/01/2026"] and h("D1208") == ["02/02/2026"]
+
+
 @MO
 def test_mo_limitation_wording_no_longer_links(mo):
-    rows = [{"code": "D1208", "other_limitations": "Frequency shared with D1206"}]
-    h = _mo_history(mo, [("D1206", "03/03/2026")], rows)
-    assert h("D1208") == []
+    rows = [{"code": "D4341", "other_limitations": "Frequency shared with D4342"}]
+    h = _mo_history(mo, [("D4342", "03/03/2026")], rows)
+    assert h("D4341") == []
 
 
 # ── DD INS ──────────────────────────────────────────────────────────────────

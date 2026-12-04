@@ -490,6 +490,7 @@ Source: "Sharing frequencies & Histories- Smile Partners.xlsx" (Saisanath, 12/02
   - Kept (not on the sheet): Bitewings row → D0274; Fluoride row → D1206 and D1208.
 - **DD MO** (`portals/delta_mo.py` `_MO_SHARED_HISTORY`):
   - D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 share both ways.
+  - **[12/04, Smile only]** D1120 joins D1110 / D4910 (three ways), D1206 ↔ D1208 share, and D0272 → D0274. See the 12/04 section.
   - Every other code keeps its own dates. Dropped: D1206 ↔ D1208, D4342 → D4341, the one-way D4910 → D1110, and pairs read from limitation wording ("also applies to", "shared with", "combined with"). Star had only the limitation-wording pairs; it now has the sheet's three.
   - The Fill Form's own D1110 / D4910 history step is gone, because the audit now shares them.
 - **DD INS** (`portals/delta_dental.py` `_DD_SHEET_HISTORY_FROM`):
@@ -541,5 +542,17 @@ Source: "AI Extension Findings.xlsx" (Sanath, 12/03), rows 12–40. Fill Form un
   - **Not covered Add codes** (D8090, D5995, D6057, D6058, D9310): Percentage **0**, replacing 11/26's blank (user 12/03). The `adjust_grid` hook is gone.
 - **Not changed:**
   - **DD MO Preventative Included in Yearly Max (rows 29, 35, 36):** all three are the opposite of the MAXAdvantage flag, but the 11/10 rule (MAXAdvantage as it reads) is what fixed David Olea, Maryjoe Amaihe, Tammy Swank and Avery Warren. Inverting would break those. Needs the three patients' exports.
-  - **DD MO shared histories D1206 → D1208, D1120 → D1110 / D4910, D0272 → D0274 (rows 30, 34):** the Sharing Histories sheet's DD MO section lists only D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 (user 12/03: follow the sheet). Those pairs are in its DD INS / Aetna / UCCI sections.
+  - **DD MO shared histories D1206 → D1208, D1120 → D1110 / D4910, D0272 → D0274 (rows 30, 34):** the Sharing Histories sheet's DD MO section lists only D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 (user 12/03: follow the sheet). Those pairs are in its DD INS / Aetna / UCCI sections. **Done 12/04 for Smile (next section).**
   - **DD Toolkit deductibles, D4910 4X1Year vs 2X1Year (rows 18, 19):** need the Toolkit exports of Apps 353020 / 352990.
+
+# DD MO 12/04 (Smile Partners): AI Extension Findings 12/03, rows 29–36
+
+Source: Sanath's "AI Extension Findings.xlsx" (12/03), DD MO rows. User decisions 12/04. Tests: `tests/test_ddmo_1204_review.py`, `tests/test_history_share_1202_review.py`.
+
+- **Shared histories (rows 30, 34: appts 361888, 351496), Smile only** (`smile_partners/portals/delta_mo.py` `_MO_SHARED_HISTORY`, `_MO_HISTORY_FROM`). Audit and Fill Form both use them:
+  - D1110, D4910 and D1120 are one group. A Child Cleaning (D1120) date is D1110's and D4910's history, and D1110 and D4910 take each other's dates as before.
+  - D1206 ↔ D1208 share both ways again (dropped 12/02, back for Smile).
+  - D0272 dates reach D0274 (one way).
+  - The 12/02 pairs D0120 ↔ D0150 and D0210 ↔ D0330 are unchanged. Star DD MO keeps the 12/02 sheet's three pairs only.
+- **Preventative Included in Yearly Max (rows 29, 35, 36: appts 359527, 352876, 352252): not changed.** It stays the member's Max advantage flag as it reads (11/10 rule, Mahesh): Max advantage No is No, Yes is Yes (user 12/04, keep as-is). The three rows remain open as reviewer findings against that rule.
+- Relation (rows 30, 32, 34) and "No Frequency" (rows 29, 35, 36) were fixed in 1.82.
