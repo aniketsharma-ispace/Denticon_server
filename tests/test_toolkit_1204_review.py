@@ -78,3 +78,36 @@ def test_d4910_inherits_cleanings_2x1year():
 def test_d4910_own_maintenance_sentence_still_read():
     s = "Periodontal maintenance is payable four times per calendar year."
     assert tk._derive_frequency("D4910", [s], 40)[0] == "4X1Year"
+
+
+# ── Missing Tooth Clause when no tooth replacement is covered (12/04) ───────
+# Reviewer (12/04, Rakesh Arora): every major / prosthetic code Not Covered, so
+# the website never prints the "replace a tooth missing prior to the effective
+# date" sentence; the AI read its absence as Yes. Now not stated.
+
+def _p(code, level):
+    return {"procedure_code": code, "benefit_level": level}
+
+
+_NONE_COVERED = [_p(c, "Not Covered") for c in ("D5110", "D5211", "D5212", "D6010", "D6240")]
+
+
+def test_missing_tooth_not_stated_when_no_replacement_covered():
+    assert tk._missing_tooth_answer(False, _NONE_COVERED) is None
+
+
+def test_missing_tooth_yes_when_replacements_covered_and_no_sentence():
+    procs = _NONE_COVERED[:-1] + [_p("D6240", "50%")]
+    assert tk._missing_tooth_answer(False, procs) == "Yes"
+
+
+def test_missing_tooth_no_when_sentence_present():
+    assert tk._missing_tooth_answer(True, _NONE_COVERED) == "No"
+
+
+def test_missing_tooth_unchanged_when_no_replacement_code_listed():
+    assert tk._missing_tooth_answer(False, [_p("D0120", "100%")]) == "Yes"
+
+
+def test_zero_percent_counts_as_not_covered():
+    assert tk._missing_tooth_answer(False, [_p("D5110", "0%"), _p("D6010", "Not Covered")]) is None
