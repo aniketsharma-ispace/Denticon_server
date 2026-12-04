@@ -59,7 +59,10 @@ _PERIOD_RE = re.compile(
     r'|(?P<day>day))\b',
     re.IGNORECASE,
 )
-_NO_LIMIT_RE = re.compile(r'\bno\s+frequency\s+limitation\b', re.IGNORECASE)
+# "No Frequency Limitation" / "No Limitation": the code has no frequency
+# limit, the form's "No Frequency". A covered code that states no frequency at
+# all ("--", or only "Permanent Teeth") is "Frequency not available" instead.
+_NO_LIMIT_RE = re.compile(r'\bno\s+(?:frequency\s+)?limitations?\b', re.IGNORECASE)
 
 
 def _frequency_of_line(line):
@@ -553,6 +556,35 @@ def _history(record, allowed, full_history=()):
     return ', '.join(unique) if unique else 'NH'
 
 
+_IN_COMBINATION_RE = re.compile(r'\bin\s+combination\b', re.IGNORECASE)
+
+
+def _share_in_combination(procs, records):
+    """
+    D1110 and D4910 share their history dates when either one's limitation
+    says "In Combination" ("4 Per 12 Months ~ In Combination With Routine
+    Cleanings"): UCCI then counts cleanings and perio maintenance together,
+    though its Related Procedures list only D4910 (team rule, Sharing
+    Histories - United Concordia, 12/02). "In Addition To Routine
+    Prophylaxis" is not a combination and shares nothing.
+    """
+    pair = ('D1110', 'D4910')
+    if not all(code in procs for code in pair):
+        return
+    if not any(_IN_COMBINATION_RE.search(line) for code in pair
+               for line in _limitations(records.get(code) or {})):
+        return
+    dates = []
+    for code in pair:
+        value = procs[code].get('late_date_of_service') or ''
+        dates += [d.strip() for d in value.split(',') if re.match(r'\s*\d{2}/\d{2}/\d{4}\s*$', d)]
+    if not dates:
+        return
+    merged = sorted(set(dates), key=lambda d: (d[6:10], d[0:2], d[3:5]), reverse=True)
+    for code in pair:
+        procs[code]['late_date_of_service'] = ', '.join(merged)
+
+
 _AGE_EXCLUDED_RE = re.compile(r'no\s+coverage\s+due\s+to\s+age', re.IGNORECASE)
 # D8080 / D8090 word it without "Age": "No Coverage Due to Limitation |
 # Dependent ~ Age 19 And Older ~ Ortho Related". With an age stated beside it,
@@ -693,6 +725,7 @@ def _normalize_ucci_portal(raw):
         if proc:
             procedures.append(proc)
     procs = {p['procedure_code']: p for p in procedures}
+    _share_in_combination(procs, records)
 
     relationship = clean(info.get('relationship')).title()
     is_self = relationship.lower() in ('self', 'subscriber', 'member')
