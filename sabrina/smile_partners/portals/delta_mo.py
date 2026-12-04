@@ -56,19 +56,30 @@ def _mo_export_network(raw):
 # Every other code keeps its own dates. This replaces the 11/10 team pairs
 # (D1206/D1208, D4342 -> D4341, D4910 -> D1110 one way) and the pairs read
 # from limitation wording ("also applies to D0330").
+#
+# 12/04 (AI Extension Findings 12/03, rows 30 and 34; user decision, Smile
+# only): D1120 joins D1110 / D4910 as a three-way group, D1206 and D1208
+# share both ways, and D0272 dates reach D0274 one way.
 _MO_SHARED_HISTORY = (
     ('D0120', 'D0150'),
     ('D0210', 'D0330'),
-    ('D1110', 'D4910'),
+    ('D1110', 'D4910', 'D1120'),
+    ('D1206', 'D1208'),
+)
+# (code, the codes whose dates it also takes) — one way only.
+_MO_HISTORY_FROM = (
+    ('D0274', ('D0272',)),
 )
 
 
 def _mo_shared_history_groups(coverage_levels=None):
-    """Each code's history group: itself and its sheet pair."""
+    """Each code's history group: itself, its sheet group and its one-way sources."""
     groups = {}
-    for pair in _MO_SHARED_HISTORY:
-        for code in pair:
-            groups[code] = set(pair)
+    for group in _MO_SHARED_HISTORY:
+        for code in group:
+            groups[code] = set(group)
+    for code, sources in _MO_HISTORY_FROM:
+        groups[code] = groups.get(code, {code}) | set(sources)
     return groups
 
 # The orthodontic codes, which carry the plan's orthodontic age rather than one

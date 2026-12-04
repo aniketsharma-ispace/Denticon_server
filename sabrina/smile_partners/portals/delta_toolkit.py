@@ -283,6 +283,23 @@ def _all_source_limitations(raw: dict[str, Any]) -> list[str]:
     return out
 
 
+def _general_deductible_row(maximums: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The plan's general deductible row. Its category is usually "General"; some
+    plans name it "General including Orthodontic" (AI Extension Findings 12/03,
+    App 353020), which is the same deductible. An exact "General" wins.
+    """
+    deductibles = [r for r in maximums if isinstance(r, dict)
+                   and str(r.get("type", "")).strip().lower() == "deductible"]
+    for r in deductibles:
+        if str(r.get("category", "")).strip().lower() == "general":
+            return r
+    for r in deductibles:
+        if re.match(r"general\b", str(r.get("category", "")).strip().lower()):
+            return r
+    return {}
+
+
 def _phrase_applies(code: str, sentence: str) -> bool:
     """Whether a limitation sentence explicitly governs the exact CDT code."""
     text = sentence.lower()
@@ -292,6 +309,12 @@ def _phrase_applies(code: str, sentence: str) -> bool:
     # mouth x-rays; the aside must not hand its five-year limit to bitewings.
     text = re.sub(r"\(\s*which\s+include[^)]*\)", " ", text)
     if code == "D4910" and "in addition to periodontal" in text:
+        return False
+    # "Four additional periodontal prophylaxes are payable per calendar year"
+    # grants extra visits on top of the cleanings; D4910 takes the cleanings'
+    # count (inherited from D1110), not the additional one (AI Extension
+    # Findings 12/03, Apps 353020 / 352990: 2X1Year, not 4X1Year).
+    if code == "D4910" and re.search(r"\badditional\s+periodontal\b", text):
         return False
     return any(phrase in text for phrase in _FREQUENCY_PHRASES.get(code, ()))
 
@@ -1536,8 +1559,7 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
         if str(r.get("type", "")).lower() == "maximum"
         and str(r.get("category", "")).lower() == "orthodontic"
     ), {})
-    general_ded = next((r for r in maximums if str(r.get("type", "")).lower() == "deductible" and
-                        str(r.get("category", "")).lower() == "general"), {})
+    general_ded = _general_deductible_row(maximums)
 
     annual = general_max.get("individual") or {}
     ortho_individual = ortho_max.get("individual") or {}
