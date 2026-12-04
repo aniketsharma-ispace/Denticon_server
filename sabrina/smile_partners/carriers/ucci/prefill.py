@@ -41,6 +41,18 @@ def scrape_network(portal_raw: dict) -> str | None:
     return {"in": "In", "out": "Out"}.get(status)
 
 
+def form_frequency(value) -> str | None:
+    """
+    "Frequency not available" stays as it is on the form (BPO QA 12/04: UCCI
+    shows no frequency for D9110, D4346, D2980, D0140, and the form has its
+    own option for that). The shared reading turns it into "No Frequency",
+    which is for "No Frequency Limitation". Anything else: the shared reading.
+    """
+    if str(value or "").strip().lower() == "frequency not available":
+        return "Frequency not available"
+    return None
+
+
 # Patient Relationship ("SELF", "SPOUSE", "CHILD", "HANDICAPPED", "STUDENT")
 # → the form's Relation to Insured.
 _RELATION = (

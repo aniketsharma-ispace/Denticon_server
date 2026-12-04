@@ -3291,19 +3291,11 @@ check("and refused for jobs that need a Denticon export",
 check("the server runs its own package",
       _main.client_module(_main.CLIENTS["star_dental"]).__name__,
       "sabrina.star_dental")
-# Guardian, United Concordia, and Delta Dental NJ are Smile Partners-specific
-# carriers. Delta Dental of Missouri and of Rhode Island were too until 11/30,
-# when Star got its own folders.
+# Delta Dental of Missouri, Guardian, United Concordia and DD RI are
+# Smile Partners-specific carriers.
 check("Star keeps shared portals while Smile Partners adds its own carriers",
       _ns.CARRIERS, {k: v for k, v in _CARRIERS.items()
-                     if k not in ("guardian", "ucci", "delta_dental_nj")})
-check("Star's DD RI rules come from Star's own folder (11/30)",
-      (_ns.carrier_rules({"ddri_data": True})[1].__name__, _sp.carrier_rules({"ddri_data": True})[1].__name__),
-      ("sabrina.star_dental.carriers.delta_dental_ri", "sabrina.smile_partners.carriers.delta_dental_ri"))
-check("Star's DD MO rules come from Star's own folder (11/30)",
-      (_ns.carrier_rules({"carrier": "DELTA_MO", "coverage_levels": []})[1].__name__,
-       _sp.carrier_rules({"carrier": "DELTA_MO", "coverage_levels": []})[1].__name__),
-      ("sabrina.star_dental.carriers.delta_mo", "sabrina.smile_partners.carriers.delta_mo"))
+                     if k not in ("delta_mo", "guardian", "ucci", "delta_dental_ri")})
 check("a carrier's rules come from its own folder, not Smile Partners'",
       (_ns.carrier_rules(_tk)[1].__name__, _sp.carrier_rules(_tk)[1].__name__),
       ("sabrina.star_dental.carriers.delta_toolkit",
@@ -4501,6 +4493,22 @@ check("ucci: Under N is N - 1; And Older keeps its age",
 check("ucci: history counts the own frequency group (D0150 takes D0120's exam)",
       _ucp["D0150"]["late_date_of_service"], "04/29/2026")
 check("ucci: and the fluoride sibling (D1206 takes D1208's)", _ucp["D1206"]["late_date_of_service"], "04/29/2026")
+_uc_combo = dict(_UC, procedures=dict(_UC["procedures"],
+    D1110=_ucci_proc("Yes", ["100%"], ["2 Per 12 Months"], [("2 Per 12 Months", ["D1110", "D1120"])],
+                     [("01/21/2026", "D1110")]),
+    D4910=_ucci_proc("Yes", ["100%"], ["4 Per 12 Months ~ In Combination With Routine Cleanings"],
+                     [("4 Per 12 Months ~ In Combination With Routine Cleanings", ["D4910"])],
+                     [("09/01/2025", "D4910")])))
+_uc_combo_p = {p["procedure_code"]: p for p in _up._normalize_ucci_portal(_uc_combo)["benefit_coverage"]["procedures"]}
+check("ucci: 'In Combination' shares history between D1110 and D4910 both ways",
+      (_uc_combo_p["D1110"]["late_date_of_service"], _uc_combo_p["D4910"]["late_date_of_service"]),
+      ("01/21/2026, 09/01/2025", "01/21/2026, 09/01/2025"))
+_uc_addition = dict(_uc_combo, procedures=dict(_uc_combo["procedures"],
+    D4910=_ucci_proc("Yes", ["100%"], ["2 Per 12 Months ~ In Addition To Routine Prophylaxis"],
+                     [("2 Per 12 Months ~ In Addition To Routine Prophylaxis", ["D4910"])])))
+check("ucci: 'In Addition To' shares nothing",
+      {p["procedure_code"]: p for p in _up._normalize_ucci_portal(_uc_addition)["benefit_coverage"]["procedures"]}
+      ["D4910"]["late_date_of_service"], "NH")
 check("ucci: but not other related codes (a sealant does not take a filling)",
       _ucp["D1351"]["late_date_of_service"], "NH")
 check("ucci: a failed lookup is not stated", "D9999" in _ucp, False)
@@ -4538,6 +4546,10 @@ check("ucci: clauses from Coordination and Other Benefits",
       (_ucm["missing_tooth"], _ucm["cob"], _ucm["waiting_period"]), ("No", "Standard", "No"))
 check("ucci: No Alternate Benefit on D2391 is no composite downgrade", _ucm["posterior_composite_downgrade"], "No")
 check("ucci: Are Posterior Crowns Downgraded is always left blank", _ucm["porcelain_posterior_downgrade"], "")
+from sabrina.smile_partners.carriers.ucci import prefill as _ucpf
+check("ucci: Frequency not available stays as it is on the form; other frequencies use the shared reading",
+      (_ucpf.form_frequency("Frequency not available"), _ucpf.form_frequency("2X12Months")),
+      ("Frequency not available", None))
 _uc_past = dict(_UC, procedures=dict(_UC["procedures"], D8080=_ucci_proc(
     "No", ["0%"], ["No Coverage Due to Age Limitation"], policy=[
         ("Canceled Enrollment Benefits Cease", "Dependent ~ Age 19 And Older ~ Ortho related")])))
