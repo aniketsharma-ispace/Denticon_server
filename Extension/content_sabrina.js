@@ -441,7 +441,9 @@
 
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
-    const wanted = x => !existing || x.level === "appointment";
+    // existing_only: a cell for "Fill as Existing plan" only, e.g. NH on an
+    // Aetna code left blank because it is Not Covered (BPO feedback 12/03).
+    const wanted = x => existing ? x.level === "appointment" : !x.existing_only;
     const log = [];
     offPage = [];
     labelIndex = null;

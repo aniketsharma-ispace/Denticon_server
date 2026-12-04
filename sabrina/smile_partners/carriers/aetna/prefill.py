@@ -175,14 +175,24 @@ def scrape_network(portal_raw: dict) -> str | None:
     return None
 
 
-# Codes left completely blank on the Fill Form when Aetna marks them Not
-# Covered: no NC, no 0%, no 0 age, no NH (BPO feedback 12/02, Smile only).
-BLANK_WHEN_NOT_COVERED = ("D1206", "D1208", "D1351")
+# Codes left blank on the Fill Form when Aetna marks them Not Covered (BPO
+# feedback 12/02 and 12/03, Smile only): no NC, no 0%, no 0 age. Their History
+# stays NH, but only for "Fill as Existing plan"; "Fill as New plan" leaves
+# History blank too (the cell is sent with existing_only, which the extension
+# skips on a new plan).
+BLANK_WHEN_NOT_COVERED = ("D1206", "D1208", "D1351", "D1510")
 
 
 def adjust_grid(grid: list[dict]) -> list[dict]:
-    """Drop every cell of a BLANK_WHEN_NOT_COVERED code whose frequency is NC."""
+    """Blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC, except
+    its History (NH), which is kept for an existing plan only."""
     not_covered = {g["code"] for g in grid
                    if g.get("column") == "frequency" and g.get("value") == "NC"
                    and g.get("code") in BLANK_WHEN_NOT_COVERED}
-    return [g for g in grid if g.get("code") not in not_covered]
+    out = []
+    for g in grid:
+        if g.get("code") not in not_covered:
+            out.append(g)
+        elif g.get("column") == "history":
+            out.append({**g, "existing_only": True})
+    return out
