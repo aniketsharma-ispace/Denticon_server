@@ -693,6 +693,31 @@
         return null;
     }
 
+    // [12/07] Name printed under the radios when Subscriber is selected, or null. The portal also
+    // loads the other family members' benefits in the background, so the member it loaded last
+    // can be the spouse while the subscriber is on screen: the crawl saved the spouse (Smile,
+    // 12/07). Like a dependent's, the shown name is confirmed by the
+    // portal (resolveSelectedMember) before anything is crawled.
+    function selectedSubscriberLabel() {
+        const radios = [...document.querySelectorAll("input[type='radio'], [role='radio']")];
+        const text = r => (r.labels?.[0]?.textContent || r.closest("label")?.textContent || r.parentElement?.textContent || r.getAttribute("aria-label") || "").trim();
+        const isOn = r => r.checked === true || r.getAttribute("aria-checked") === "true";
+        const sub = radios.find(r => /^subscriber$/i.test(text(r)));
+        if (!sub || !isOn(sub)) return null;
+        const NAME = /^[A-Za-z][A-Za-z'.-]*(\s+[A-Za-z][A-Za-z'.-]*){1,2}$/;
+        for (const node of document.body.querySelectorAll("*")) {
+            if (node.children.length || !(sub.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) || !node.getClientRects().length) continue;
+            if (node.closest("button, a, mat-paginator, [class*='paginator'], [class*='tooltip']")) continue;
+            const label = (node.textContent || "").trim();
+            if (NAME.test(label)) return label;
+        }
+        return null;
+    }
+
+    function shownMemberLabel() {
+        return selectedDependentLabel() || selectedSubscriberLabel();
+    }
+
     function findInDirectory(state, label) {
         return [...state.directory.values()].find(m => (m.firstName || m.lastName) && sameName(label, `${m.firstName} ${m.lastName}`)) || null;
     }
@@ -824,15 +849,15 @@
         // relationship/eligibility details when those fields are available.
         harvestPortalMemberOptions(state);
 
-        const portalLabel = selectedDependentLabel();
+        const portalLabel = shownMemberLabel();
         const run = { requestId, startedAt: Date.now(), acknowledged: false };
         state.activeRun = run;
         let ctx = { ...state.ctx };
         if (portalLabel) {
-            setStatus("Matching the selected dependent…", "working", { state: "RUNNING" });
+            setStatus("Matching the member shown in the portal…", "working", { state: "RUNNING" });
             const match = await resolveSelectedMember(state, nativeFetch, portalLabel);
             if (!match) {
-                throw new Error("Could not match the dependent selected in the portal. Select the dependent again, wait for the page to finish loading, then retry.");
+                throw new Error("Could not match the member shown in the portal. Select the member again, wait for the page to finish loading, then retry.");
             }
             ctx = match;
         }
@@ -850,7 +875,7 @@
                 failed.push({ endpoint: ep.path, section: ep.label, error: error.message });
                 if (error.authFailed) break; // remaining calls would fail the same way
             }
-            const shownNow = portalLabel ? selectedDependentLabel() : null;
+            const shownNow = portalLabel ? shownMemberLabel() : null;
             const switched = portalLabel
                 ? Boolean(shownNow && shownNow !== portalLabel)
                 : (state.ctx.enrolleeId != null && String(state.ctx.enrolleeId) !== String(ctx.enrolleeId));
@@ -876,7 +901,7 @@
             const row = raw.general.find(r => String(r.enrolleeId) === String(ctx.enrolleeId));
             const returned = row ? `${row.firstName || ""} ${row.lastName || ""}`.trim() : "";
             if (!row || !sameName(portalLabel, returned)) {
-                throw new Error("The member returned by the portal does not match the dependent selected on screen. Nothing was saved. Select the dependent again and retry.");
+                throw new Error("The member returned by the portal does not match the member shown on screen. Nothing was saved. Select the member again and retry.");
             }
         }
 
