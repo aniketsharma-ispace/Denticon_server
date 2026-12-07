@@ -146,6 +146,18 @@ def _financial_entry(raw: dict, collection: str, *terms: str) -> dict | None:
     return None
 
 
+def _orthodontic_services(raw: dict) -> list[dict]:
+    """The services listed under the export's ORTHODONTICS benefit category."""
+    return [
+        service
+        for category in (ddri_export(raw).get("benefit_categories") or [])
+        if isinstance(category, dict)
+        and "orthodont" in str(category.get("category") or "").casefold()
+        for service in category.get("services") or []
+        if isinstance(service, dict)
+    ]
+
+
 def _family_deductible_default(raw: dict):
     individual = _value(_financial_entry(raw, "deductibles", "individual"), "total")
     if individual is None:
@@ -509,7 +521,14 @@ def _field_value(field: dict, raw: dict):
             if amount != 0 or entry:
                 return value
         entry_value = _value(entry, "total" if source == "_ortho_ded" else "used")
-        return entry_value
+        if entry_value:
+            return entry_value
+        # The scraper writes "0" with no orthodontic row at all, so its 0 alone
+        # is no statement. A deductibles table that was read and lists no
+        # orthodontic deductible still means $0 (review 12/07; every stored DD
+        # RI scrape, as the Delta Dental 11/10 team rule); none read: unknown.
+        financials = _normalized(raw).get("financials") or {}
+        return "0" if financials.get("deductibles") else None
     if source == "_prev_in_max":
         return "Yes"
     if source == "_major_paid_on":
@@ -520,7 +539,12 @@ def _field_value(field: dict, raw: dict):
         return _value(plan, "d4341_quadrants") or "4"
     if source == "_ortho_age":
         value = _value(plan, "orthodontic_age_limit")
-        return None if str(value or "").strip() == "99" else value
+        if str(value or "").strip() != "99":
+            return value
+        # The scraper writes 99 both when the ORTHODONTICS benefits name no age
+        # ("For all covered members": no age limit, the sheet's 99, team rule
+        # 11/05) and when it found no orthodontic benefits at all (unknown).
+        return "99" if _orthodontic_services(raw) else None
     if source == "ins_name":
         return _value(plan, "insurance_name") or "Delta Dental of Rhode Island"
     if source == "patient_name":

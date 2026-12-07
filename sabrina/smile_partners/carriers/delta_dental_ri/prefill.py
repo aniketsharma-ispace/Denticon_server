@@ -109,14 +109,27 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "appointment", "financials.maximums", "Ortho Maximum Covered")
 
     from ...prefill import _age_limit, _money
-    from .portal import _procedure
+    from .portal import _is_not_covered, _procedure
+
+    ortho_procedures = [_procedure(view, code) for code in ("D8080", "D8090", "D8010")]
+    has_ortho_coverage = any(
+        str((procedure or {}).get("coverage_status") or "").strip().casefold() == "covered"
+        for procedure in ortho_procedures
+    )
+    ortho_not_covered = not has_ortho_coverage and any(
+        _is_not_covered(procedure) for procedure in ortho_procedures
+    )
+    tables = raw.get("financials") or {}
 
     # Default missing numeric amounts only; an unlimited maximum is not zero.
-    for key, name, label in (
-        ("ortho_max", "benefitsInfo.orthoMaximumAmount", "Ortho Maximum Amount"),
-        ("ortho_max_paid", "benefitsInfo.orthoUsedAmount", "Ortho Used Amount"),
-        ("ortho_ded", "benefitsInfo.orthoDedAmount", "Ortho Deductible Amount"),
-        ("ortho_ded_paid", "benefitsInfo.orthoDedMetAmount", "Ortho Deductible Met Amount"),
+    # A table the crawl never read (scrapes 376 / 664: no maximums at all, not
+    # even the annual one, with ortho covered at 50%) says nothing, unless the
+    # ortho codes themselves are Not Covered (review 12/07).
+    for key, table, name, label in (
+        ("ortho_max", "maximums", "benefitsInfo.orthoMaximumAmount", "Ortho Maximum Amount"),
+        ("ortho_max_paid", "maximums", "benefitsInfo.orthoUsedAmount", "Ortho Used Amount"),
+        ("ortho_ded", "deductibles", "benefitsInfo.orthoDedAmount", "Ortho Deductible Amount"),
+        ("ortho_ded_paid", "deductibles", "benefitsInfo.orthoDedMetAmount", "Ortho Deductible Met Amount"),
     ):
         value = values.get(key)
         text = str(value or "").strip().casefold()
@@ -125,13 +138,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
             text,
         ):
             continue
+        if not (tables.get(table) or ortho_not_covered):
+            continue
         add(name, "0", "appointment", key, label)
-
-    ortho_procedures = [_procedure(view, code) for code in ("D8080", "D8090", "D8010")]
-    has_ortho_coverage = any(
-        str((procedure or {}).get("coverage_status") or "").strip().casefold() == "covered"
-        for procedure in ortho_procedures
-    )
     age_limit = None
     shared_age_limit = None
     if has_ortho_coverage:

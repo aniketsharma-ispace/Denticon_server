@@ -555,8 +555,18 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             "orthodontic_deductible_amount": "0",
             "orthodontic_deductible_met_amount": "0",
         })
-        self.assertIsNone(portal_value({"portal": "_ortho_ded"}, portal))
-        self.assertIsNone(portal_value({"portal": "_ortho_ded_met"}, portal))
+        # The scraper's "0" with no orthodontic row: a deductibles table that
+        # was read and lists none is $0; no table read at all is unknown.
+        self.assertEqual(portal_value({"portal": "_ortho_ded"}, portal), "0")
+        self.assertEqual(portal_value({"portal": "_ortho_ded_met"}, portal), "0")
+        no_table = _portal()
+        no_table["financials"]["deductibles"] = []
+        no_table["plan_details"].update({
+            "orthodontic_deductible_amount": "0",
+            "orthodontic_deductible_met_amount": "0",
+        })
+        self.assertIsNone(portal_value({"portal": "_ortho_ded"}, no_table))
+        self.assertIsNone(portal_value({"portal": "_ortho_ded_met"}, no_table))
         self.assertIsNone(portal_value({"portal": "_ortho_age"}, portal))
         self.assertEqual(portal_value({"portal": "_prev_in_max"}, portal), "Yes")
         portal["financials"]["deductibles"].append({
@@ -1048,6 +1058,68 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
         })
 
         self.assertIsNone(self._cell(self._prefill(portal), "D8080", "ageLimit"))
+        # The scraper's 99 with no ORTHODONTICS benefits read: still unknown.
+        portal["plan_details"]["orthodontic_age_limit"] = "99"
+        self.assertIsNone(self._cell(self._prefill(portal), "D8080", "ageLimit"))
+        self.assertIsNone(portal_value({"portal": "_ortho_age"}, portal))
+
+    def test_ortho_for_all_covered_members_is_no_age_limit_99(self):
+        # Scrapes 371 / 528 / 741 …: "For all covered members. Subject to a
+        # lifetime maximum." names no age, which is no age limit (team rule
+        # 11/05): the scraper's 99 stands, on the form and in the audit.
+        portal = _portal()
+        portal["plan_details"]["orthodontic_age_limit"] = "99"
+        portal["benefit_categories"].append({
+            "category": "ORTHODONTICS",
+            "services": [{
+                "procedure": "Elective braces and related services",
+                "frequency_limitations": (
+                    "For all covered members. Subject to a lifetime maximum. "
+                    "No pre-approval required."
+                ),
+            }],
+        })
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D8080",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "50 %",
+            "age_limit": "N/A",
+        })
+
+        self.assertEqual(portal_value({"portal": "_ortho_age"}, portal), "99")
+        result = self._prefill(portal)
+        self.assertEqual(self._cell(result, "D8080", "ageLimit"), "99")
+        self.assertEqual(
+            len([g for g in result["grid"]
+                 if (g["code"], g["column"]) == ("D8080", "ageLimit")]),
+            1,
+        )
+
+    def test_ortho_amounts_stay_blank_when_no_maximums_table_was_read(self):
+        # Scrapes 376 / 664: no maximums at all (not even the annual one) and
+        # ortho covered at 50%: the ortho maximum is unknown, not $0.
+        def amounts(portal):
+            return {
+                field["source"]: field["value"]
+                for field in self._prefill(portal)["fields"]
+                if field.get("source") in {"ortho_max", "ortho_max_paid"}
+            }
+
+        portal = _portal()
+        portal["financials"]["maximums"] = []
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D8080",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "50 %",
+        })
+        self.assertEqual(amounts(portal), {})
+
+        # Ortho stated Not Covered (scrape 911): $0 even with no table read.
+        portal["benefit_coverage"]["procedures"][-1].update({
+            "coverage_status": "NOT COVERED",
+            "coverage_percentage": "N/A",
+        })
+        self.assertEqual(amounts(portal), {"ortho_max": "0", "ortho_max_paid": "0"})
 
     def test_waiting_periods_per_code(self):
         portal = _portal()
