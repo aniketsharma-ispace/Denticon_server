@@ -1030,7 +1030,9 @@
 
   function showDetails(log, prefill) {
     lastDetails = { log, prefill };
-    const issues = log.filter(r => r.status !== "filled" && r.status !== "already same"
+    const isNj = String(prefill.carrier || "").toLowerCase() === "delta_dental_nj";
+    const issues = log.filter(r => !(isNj && r.status === "not on this form")
+                                   && r.status !== "filled" && r.status !== "already same"
                                    && !(r.status === "not ticked" && tickedNow(r)));
     const blankEls = stillBlank();
     // A blank field the portal has a suggestion for: say it once, with the value.
