@@ -46,6 +46,7 @@ def _is_ucci_portal(raw):
 #     "1 Per 6 Months ~ Under 14 Years Of Age"
 #     "2 Per Calendar Year ~ All Members To Any Age"
 #     "1 Per Tooth ~ Per Lifetime ~ Age 18 And Older"
+#     "1 Per Tooth ~ Per 3 Contract Years 01/01 - 12/31 ~ Under 19 Years Of Age"
 # and lines that are not a frequency at all:
 #     "In Network", "No Coverage Due to Age Limitation", "Age 5 And Older",
 #     "Permanent Teeth", "No Alternate Benefit", "--"
@@ -55,7 +56,7 @@ def _is_ucci_portal(raw):
 _PERIOD_RE = re.compile(
     r'\bper\s+(?:(?P<life>lifetime)'
     r'|(?:calendar|benefit|plan|contract)\s+(?:year|period)'
-    r'|(?P<n>\d+)\s+(?P<unit>month|year)s?'
+    r'|(?P<n>\d+)\s+(?:(?:calendar|benefit|plan|contract)\s+)?(?P<unit>month|year)s?'
     r'|(?P<day>day))\b',
     re.IGNORECASE,
 )
