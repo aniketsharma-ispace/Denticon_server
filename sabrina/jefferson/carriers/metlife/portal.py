@@ -508,6 +508,42 @@ def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return value if value.isdigit() else None
 
 
+def _portal_srp_two_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    Jefferson's "Restricts to only 2 quads per day?" (under D4341 and D4342),
+    from the plan's same-day quadrant cap (`_portal_d4341_quads`): a cap of 1
+    or 2 quadrants is Yes, 3 or more No. No stated cap: not on the portal.
+    """
+    quads = _portal_d4341_quads(bd, portal_raw, sab_raw)
+    if not quads or not str(quads).isdigit():
+        return None
+    return "Yes" if int(quads) <= 2 else "No"
+
+
+def _portal_cob_nondup(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    Jefferson's "Is Coordination of Benefits Nonduplication": Yes when the
+    portal's COB is non-duplication, No for any other rule it names.
+    """
+    import re
+    cob = _portal_cob(bd, portal_raw, sab_raw)
+    if not cob or not str(cob).strip() or str(cob).strip() in ("—", "-"):
+        return None
+    return "Yes" if re.search(r"non[\s-]*dup", str(cob), re.IGNORECASE) else "No"
+
+
+def _portal_major_paid_prep(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """Jefferson's "Are Major Services Paid on Prep": Yes for Prep Date, No for Seat Date."""
+    paid = str(_portal_major_paid_on(bd, portal_raw, sab_raw) or "").lower()
+    return "Yes" if "prep" in paid else "No" if "seat" in paid else None
+
+
+def _portal_major_paid_seat(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """Jefferson's "Or Seat": Yes for Seat Date, No for Prep Date."""
+    paid = str(_portal_major_paid_on(bd, portal_raw, sab_raw) or "").lower()
+    return "Yes" if "seat" in paid else "No" if "prep" in paid else None
+
+
 # Portal values that must be computed rather than read from one breakdown key.
 # All three share the (breakdown, raw_portal) signature so `_portal_value` can
 # call them uniformly, even where one of the two arguments isn't needed.
@@ -528,6 +564,10 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
+    "_srp_two_quads": _portal_srp_two_quads,
+    "_cob_nondup": _portal_cob_nondup,
+    "_major_paid_prep": _portal_major_paid_prep,
+    "_major_paid_seat": _portal_major_paid_seat,
     "_dep_age_limit": _portal_dep_age_limit,
 }
 

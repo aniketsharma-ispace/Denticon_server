@@ -1,0 +1,232 @@
+"""
+Aetna (ClaimConnect)'s part of Jefferson's Sabrina Fill Form prefill.
+
+Copied from sabrina/star_dental/carriers/aetna/prefill.py on 12/03/2026
+for Jefferson's Fill Form (Sabrina ClientID 11). Question names are
+Jefferson's; notes naming Star say where a rule came from. Fields
+Jefferson's form does not have (Calendar/Fiscal, Plan Start Day, Plan
+Type, Family Preventative/Diagnostic?) are dropped in
+sabrina/jefferson/prefill.py, so this file can stay close to Star's.
+
+sabrina/jefferson/prefill.py does the common work and calls these.
+Change Aetna (ClaimConnect) here; other carriers have their own carriers/<carrier>/prefill.py,
+and Smile Partners has its own copy of this folder.
+
+form_only answers what Star's audit list has no Aetna reader for, from the
+export's own wording (BPO data check 11/27, Stephen Shearin): Relation to
+Subscriber, Coordination of Benefits, the three "share freq?" questions and
+Ortho Maximum Covered. Filled only, never audited.
+"""
+
+import re
+
+# Jefferson's plan percentages (Preventative (D0120), Diagnostics (D0220),
+# Basic (D2160), Major (D2740)) are read for every carrier alike in
+# sabrina/jefferson/prefill.py, so this carrier adds none of its own.
+FORM_ONLY_SPEC: list[dict] = []
+
+# A member's relationship as ClaimConnect words it → Relation to Subscriber,
+# in Star's options: Self / Spouse / Child ("Dependent", Smile Partners'
+# option, has no match on Star's form — 11/30, as Star's other carriers).
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"child|son|daughter|dependent|student", "Child"),
+)
+
+# Coverage tiers that cover one person only: the patient is then the insured.
+# A tier covering several ("Employee and Spouse", "Family") says who is
+# covered, not which of them the patient is.
+_ONE_PERSON_TIERS = (
+    (r"employee|subscriber|individual|self|member", "Self"),
+    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"child|children|dependent", "Child"),
+)
+
+# Star's "share freq?" questions → the two codes whose Service Level rows say
+# whether they share a frequency ("Shares frequency with D0330,…").
+_SHARED = (
+    ("DoesitshareFreqwithRoutineExams?",             "D0120", "D0140", "Does it share Freq with Routine Exams?"),
+    ("D4910_Shared_Freq_Prophy", "D1110", "D4910", "D4910_Shared_Freq_Prophy"),
+)
+
+
+def _export(values: dict) -> dict:
+    raw = values.get("_raw") or {}
+    for key in ("aetna_data", "portal_data"):
+        if isinstance(raw.get(key), dict) and raw[key].get("in_network"):
+            return raw[key]
+    return raw
+
+
+def _name(member) -> str:
+    return re.sub(r"[^A-Z]", "", str((member or {}).get("name") or "").upper())
+
+
+def _relation(raw: dict) -> tuple[str | None, str | None]:
+    """(Relation to Subscriber, where it was read) for the patient, or (None, None)."""
+    def word(text):
+        return next((v for pattern, v in _RELATIONS if re.search(pattern, str(text or ""), re.I)), None)
+
+    patient = raw.get("patient") or raw.get("patient_information") or {}
+    # 1. The member picked on the eligibility page.
+    found = word((raw.get("selected_member") or {}).get("relationship"))
+    if found:
+        return found, "selected_member.relationship"
+    # 2. The patient's own row in the eligibility member list.
+    for member in raw.get("eligibility_members") or []:
+        if isinstance(member, dict) and _name(member) and _name(member) == _name(patient):
+            found = word(member.get("relationship"))
+            if found:
+                return found, "eligibility_members.relationship"
+    # 3. The patient is the subscriber: same name and date of birth.
+    subscriber = raw.get("subscriber") or {}
+    dob = lambda m: str((m or {}).get("date_of_birth") or "").strip()
+    if _name(patient) and _name(patient) == _name(subscriber) and dob(patient) and dob(patient) == dob(subscriber):
+        return "Self", "patient = subscriber"
+    # 4. A coverage tier that covers one person only.
+    tier = str((raw.get("payer") or {}).get("coverage") or "").strip()
+    for pattern, value in _ONE_PERSON_TIERS:
+        if re.fullmatch(rf"(?:{pattern})(?:\s+only)?", tier, re.I):
+            return value, "payer.coverage"
+    return None, None
+
+
+def _cob(raw: dict) -> str | None:
+    """COB from the plan remarks ("Standard COB", "Non-duplicating COB")."""
+    from ...prefill import _cob_option
+    for remark in raw.get("plan_level_remarks") or []:
+        for part in str(remark).split(","):
+            if re.search(r"\bCOB\b|coordination\s+of\s+benefits", part, re.I):
+                option = _cob_option(part)
+                if option:
+                    return option
+    return None
+
+
+def _service_rows(raw: dict) -> dict:
+    """The Service Level rows by code: in-network first, else out-of-network."""
+    rows = {}
+    for table in ("out_of_network", "in_network"):
+        for row in (raw.get(table) or {}).get("service_level_benefits") or []:
+            if isinstance(row, dict) and row.get("procedure_code"):
+                rows[str(row["procedure_code"]).upper()] = row
+    return rows
+
+
+def _shares_with(row: dict) -> set[str]:
+    """The codes a row says it shares its frequency with — nothing else it mentions."""
+    text = str(row.get("shares_frequency_with") or "")
+    if not text.strip():
+        m = re.search(r"shares\s+frequency\s+with\s+([^.;]*)", str(row.get("message") or ""), re.I)
+        text = m.group(1) if m else ""
+    return set(re.findall(r"\bD\d{4}\b", text.upper()))
+
+
+def _share_answer(rows: dict, a: str, b: str) -> str | None:
+    """Yes when either code's row names the other, No when both rows are listed and neither does."""
+    if a not in rows or b not in rows:
+        return None
+    return "Yes" if b in _shares_with(rows[a]) or a in _shares_with(rows[b]) else "No"
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    """
+    Relation to Subscriber, COB, the share-freq questions, Ortho Maximum
+    Covered, Plan Type, Calendar/Fiscal Year, Day and Family Preventative /
+    Diagnostic? (the last four added 11/30 with the other carriers).
+    """
+    raw = _export(values)
+    out = []
+
+    relation, source = _relation(raw)
+    if relation:
+        out.append({"name": "demographic.relationToInsured", "value": relation, "level": "appointment",
+                    "source": source, "label": "Relation to Subscriber"})
+
+    # Star's sheet: "Is Coordination of Benefits Nonduplication". The spec's
+    # own reader answers first, if it ever does for Aetna.
+    if not values.get("cob"):
+        cob = _cob(raw)
+        if cob:
+            out.append({"name": "insuranceDetails.coordinationOfBenefits", "value": cob, "level": "plan",
+                        "source": "plan_level_remarks", "label": "Coordination of Benefits"})
+
+    rows = _service_rows(raw)
+    # An export that states no shared frequency anywhere is silent, not "No".
+    if not any(_shares_with(row) for row in rows.values()):
+        rows = {}
+    for question, a, b, label in _SHARED:
+        answer = _share_answer(rows, a, b)
+        if answer:
+            out.append({"question": question, "value": answer, "level": "plan",
+                        "source": f"service_level_benefits[{a},{b}].shares_frequency_with", "label": label})
+
+    def add(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    network = raw.get("in_network") or {}
+
+    # Ortho Maximum Covered — the Orthodontics maximum's message ("Lifetime",
+    # "Calendar Year"). A form field, as every other carrier fills it (sent as
+    # a grid question until 11/30, which Star's form doesn't have).
+    for row in network.get("maximums") or []:
+        if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower():
+            msg = str(row.get("message") or "").lower()
+            add("benefitsInfo.orthoMaximumCovered",
+                "Lifetime" if "lifetime" in msg
+                else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None,
+                "appointment", "maximums[Orthodontics].message", "Ortho Maximum Covered")
+            break
+
+    # Plan Type — Medicare first (a Medicare plan can also call itself PPO),
+    # then PPO / Indemnity, as Smile Partners' Aetna copy reads it (11/30).
+    from shared.portals.aetna import _aetna_is_medicare_export
+    plan_type = str((raw.get("payer") or {}).get("plan_type") or "")
+    add("insuranceDetails.planType",
+        "Medicare" if _aetna_is_medicare_export(raw)
+        else "PPO" if re.search(r"\bPPO\b|preferred provider", plan_type, re.I)
+        else "Indemnity" if re.search(r"indemnity", plan_type, re.I) else None,
+        "plan", "payer.plan_type", "Plan Type")
+
+    # Calendar / Fiscal and Day — the Maximums / Deductibles messages
+    # ("Calendar Year"): a calendar year starts on the 1st. Else a plan year
+    # starting in another month is a fiscal one, whose start day Aetna doesn't state.
+    messages = " ".join(str(r.get("message") or "") for table in ("maximums", "deductibles")
+                        for r in network.get(table) or [] if isinstance(r, dict)).lower()
+    if "calendar" in messages:
+        add("insuranceDetails.calendarorfiscal", "Calendar", "plan", "maximums.message", "Calendar/Fiscal Year")
+        add("insuranceDetails.planDay", "1", "plan", "maximums.message", "Plan Start Day")
+    elif values.get("plan_year_start") and values["plan_year_start"] != "January":
+        add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "plan_year_start", "Calendar/Fiscal Year")
+
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — whether the deductible
+    # applies is stated per code, for the plan's one deductible, so the family
+    # answers are the individual ones (as Star's Toolkit, 11/30). Only where
+    # Aetna lists a family deductible.
+    family = re.sub(r"[^\d.]", "", str(values.get("family_ded") or ""))
+    if family and float(family or 0) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            add(f"insuranceDetails.{name}", {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                "plan", key, label)
+    return out
+
+
+# The In / Out the operator picked on ClaimConnect's benefits page (extension
+# 1.66+). The scrape still holds both networks, so this only sets IN OR OON
+# when the form has none yet (see build_prefill); "Decide in Sabrina" sends
+# nothing and the form asks as before.
+SCRAPE_HOLDS_BOTH_NETWORKS = True
+
+
+def scrape_network(portal_raw: dict) -> str | None:
+    if not isinstance(portal_raw, dict):
+        return None
+    for candidate in (portal_raw, portal_raw.get("aetna_data"), portal_raw.get("portal_data")):
+        if isinstance(candidate, dict):
+            choice = str(candidate.get("network_choice") or "").strip().title()
+            if choice in ("In", "Out"):
+                return choice
+    return None

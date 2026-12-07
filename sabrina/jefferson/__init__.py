@@ -8,12 +8,14 @@ builder in `breakdown.py` belong to Jefferson alone: DCA, Smile Partners and
 Star Dental keep their own copies, so a change made for one client can never
 reach another.
 
-Everything here began on 2026-10-26 as a copy of `sabrina/star_dental/`, with the
-field list replaced by Jefferson's own (the "Jefferson " tab of "Updated
-Sabrina Codes & C Q's Data - All Clients.xlsx"). The portal readers and every
-carrier's rules are Star Dental's, and none of it has yet been checked against
-a Jefferson sheet. Where their sheet or their rules differ, change this folder
-only.
+Everything here began on 2026-10-26 as a copy of `sabrina/star_dental/`. On
+2026-12-03 the field list was rebuilt from the live "Jefferson Dental" tab of
+"Updated Sabrina Codes & C Q's Data - All Clients.xlsx" (the older "Jefferson"
+tab does not fit the live Fill Form) and checked against a real Jefferson
+Insurance Plan Breakdown (Austin, 11/25/2026); each row also names its Fill
+Form label (Aniket's mapping), which `prefill.py` uses to fill Sabrina's Fill
+Form (ClientID 11). The portal readers and carrier rules are still Star
+Dental's. Where their sheet or their rules differ, change this folder only.
 
 A BPO team working in Sabrina exports a patient insurance-breakdown PDF.
 There is nothing to plan-match — Sabrina gives one record, not a list of

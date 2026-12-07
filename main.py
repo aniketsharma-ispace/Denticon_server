@@ -133,7 +133,10 @@ CLIENTS = {
         "system":   "Sabrina",
         "package":  "sabrina.jefferson",
         "hint":     "Portal export + Sabrina breakdown PDF",
-        "supports": {"sabrina_audit", "parse_pdf"},
+        # sabrina_prefill: sabrina/jefferson/prefill.py (12/03), from the
+        # "Jefferson Dental" tab and Aniket's map of the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 11,
     },
     "park_dental": {
         "label":    "Park Dental",
