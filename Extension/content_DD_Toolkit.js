@@ -89,6 +89,23 @@
     // Set by startCrawl from the user's pick; the extraction reads it throughout.
     let selectedNetwork = null;
 
+    // [12/07] Only a name that says so is out of network ("Nonparticipating
+    // Dentist", "Non-PPO Dentist", "MN Non-NPF Non Par Dentist"). Every other
+    // network is in network: PPO, Premier, and plan networks of their own name
+    // such as "Michigan TriState Advantage", which used to count as
+    // Non-participating, so the plan could not be crawled.
+    const OUT_OF_NETWORK_RE = /\bnon[\s-]?(?:participating|par|ppo)\b/i;
+    // Option A (user, 12/07): an in-network plan network that is neither PPO
+    // nor Premier is exported as "PPO Dentist", which the server reads as In;
+    // its own name goes in plan_network.
+    const OTHER_IN_NETWORK = Object.freeze({ key: "other", name: "PPO Dentist", label: "In-network", otherwise: false });
+
+    // The key of the network picked before the crawl ("ppo" | "premier" | "oon" | "other"),
+    // and the plan's own network object for it when the pop-up offered one.
+    let selectedNetworkKey = null;
+    let selectedPlanNetwork = null;
+
+
     // The source workbook is converted to a bundled, versioned specification at build time.
     // Never assume the browser extension can read an arbitrary workbook from the development machine.
     const TOOLKIT_REQUIREMENTS_SPEC = globalThis.__DELTA_TOOLKIT_REQUIREMENTS_SPEC__ || null;
@@ -243,7 +260,13 @@
         typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id
     );
 
-    if (hasExtensionRuntime) {
+    // Node tests (tests/js) load this file in a bare context: nothing is
+    // installed, and the network helpers are handed over at the end of the file.
+    const testHook = typeof globalThis.__DDTK_TEST_HOOK__ === "function" ? globalThis.__DDTK_TEST_HOOK__ : null;
+
+    if (testHook) {
+        // tests only
+    } else if (hasExtensionRuntime) {
         installIsolatedBridge();
     } else {
         installMainWorldExtractor();
@@ -260,6 +283,21 @@
 
         const pendingStarts = new Map();
         const pendingStatus = new Map();
+        const pendingNetworks = new Map();
+
+        // [12/07] The networks the member's plan offers, from the MAIN world's
+        // Member Benefits response; [] when it does not answer in time.
+        function requestPlanNetworks() {
+            return new Promise(resolve => {
+                const requestId = makeId();
+                const timer = setTimeout(() => {
+                    pendingNetworks.delete(requestId);
+                    resolve([]);
+                }, 1500);
+                pendingNetworks.set(requestId, { resolve, timer });
+                window.postMessage({ source: EXT_SOURCE, type: "GET_NETWORKS", requestId }, window.location.origin);
+            });
+        }
 
         window.addEventListener("message", event => {
             if (event.source !== window || event.origin !== window.location.origin) return;
@@ -278,6 +316,16 @@
                     });
                 }
                 sendPopupStatus(message.status || "Delta Toolkit crawl started.", "working");
+                return;
+            }
+
+            if (message.type === "NETWORKS") {
+                const wait = pendingNetworks.get(message.requestId);
+                if (wait) {
+                    clearTimeout(wait.timer);
+                    pendingNetworks.delete(message.requestId);
+                    wait.resolve(Array.isArray(message.networks) ? message.networks : []);
+                }
                 return;
             }
 
@@ -349,7 +397,7 @@
                     status: "Choose the provider network on the Toolkit page to start the crawl.",
                     started: true
                 });
-                askProviderNetwork().then(choice => {
+                requestPlanNetworks().then(askProviderNetwork).then(choice => {
                     const requestId = makeId();
                     const timer = setTimeout(() => {
                         if (!pendingStarts.has(requestId)) return;
@@ -359,7 +407,10 @@
                     // STARTED and ERROR answer the popup through sendPopupStatus too.
                     pendingStarts.set(requestId, { sendResponse: () => {}, timer });
                     sendPopupStatus(`Starting the ${choice.name} crawl…`, "working");
-                    window.postMessage({ source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key }, window.location.origin);
+                    window.postMessage({
+                        source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key,
+                        planNetwork: choice.planNetwork || null
+                    }, window.location.origin);
                 });
                 return false;
             }
@@ -387,7 +438,15 @@
 
         // The same pop-up as the DD INS extractor: the crawl waits until one of
         // the three networks is picked.
-        function askProviderNetwork() {
+        function askProviderNetwork(planNetworks) {
+            const choices = popupNetworkChoices(planNetworks).map(item => ({
+                key: item.key,
+                name: item.name,
+                // The label the page's own tab shows, so the pop-up reads as the website does.
+                label: networkTabLabel(item) || item.name,
+                hint: item.inNetwork ? "In network" : "Out of network",
+                planNetwork: { name: item.name, alternateName: item.alternateName }
+            }));
             return new Promise(resolve => {
                 document.getElementById("dd-toolkit-network-choice")?.remove();
 
@@ -414,11 +473,11 @@
                 title.style.cssText = "font-weight:700;font-size:16px;margin-bottom:6px;color:#075985";
 
                 const text = document.createElement("div");
-                text.textContent = "Which network does this office participate in? Only that network's benefits are exported.";
+text.textContent = "Which of this plan's networks does the office participate in? Only that network's benefits are exported.";
                 text.style.cssText = "margin-bottom:14px;color:#475569";
 
                 box.append(title, text);
-                const buttons = NETWORK_CHOICES.map(choice => {
+                const buttons = choices.map(choice => {
                     const button = document.createElement("button");
                     button.type = "button";
                     button.style.cssText = [
@@ -430,7 +489,7 @@
                     name.textContent = choice.label;
                     name.style.cssText = "font-weight:700";
                     const hint = document.createElement("div");
-                    hint.textContent = choice.name;
+                    hint.textContent = choice.hint;
                     hint.style.cssText = "font-size:12px;color:#64748b";
                     button.append(name, hint);
                     button.addEventListener("click", () => {
@@ -996,12 +1055,22 @@
                 return;
             }
 
+            if (message.type === "GET_NETWORKS") {
+                postPageMessage("NETWORKS", {
+                    requestId: message.requestId,
+                    networks: toArray(state.memberBenefitsResponse?.networks)
+                        .map(item => typeof item === "string" ? { name: item } : { name: item?.name, alternateName: item?.alternateName || null })
+                        .filter(item => cleanText(item.name))
+                });
+                return;
+            }
+
             if (message.type === "START_CRAWL") {
                 postPageMessage("STARTED", {
                     requestId: message.requestId,
                     status: "[+] Delta Toolkit crawl requested. Validating member/API context…"
                 });
-                startCrawl(state, nativeFetch, message.requestId, message.network).catch(error => {
+                startCrawl(state, nativeFetch, message.requestId, message.network, message.planNetwork).catch(error => {
                     setStatus(state, error.message, "error", { state: "FAILED" });
                     postPageMessage("ERROR", { requestId: message.requestId, error: error.message });
                 });
@@ -2749,13 +2818,13 @@
         };
     }
 
-    async function startCrawl(state, nativeFetch, requestId, network) {
+    async function startCrawl(state, nativeFetch, requestId, network, planNetwork = null) {
         // Always extract the global workbook-wide scope. The portal's current
         // member/plan context is captured separately; no workbook client is selected.
         if (state.activeRun && !state.activeRun.done) {
             state.activeRun.cancelled = true;
         }
-        const choice = useSelectedNetwork(network);
+        const choice = useSelectedNetwork(network, planNetwork);
 
         const run = {
             id: makeId(), requestId, cancelled: false, done: false,
@@ -3570,9 +3639,10 @@
             page: "Member Details & Benefits",
             captured_at: new Date().toISOString(),
             // The network picked before the crawl; every benefit below is that network's.
-            selected_network: selectedNetwork,
-            // "ppo" | "premier" | "oon"
-            network_choice: selectedNetworkChoice()?.key || null,
+            // "ppo" | "premier" | "oon" | "other" (an in-network plan network of its own
+            // name, exported as "PPO Dentist": option A, 12/07); plan_network is the
+            // network's name on the plan ("Michigan TriState Advantage").
+            ...exportNetworkFields(state.memberBenefitsResponse),
             patient_and_plan: patientAndPlan,
             run_context: {
                 run_id: run.id,
@@ -6019,34 +6089,109 @@
 
     // ── Provider network helpers ─────────────────────────────────────────────
 
-    function useSelectedNetwork(value) {
+    function networkTexts(network) {
+        const raw = typeof network === "string" ? [network] : [network?.name, network?.alternateName];
+        return raw.map(text => cleanText(text).toLowerCase()).filter(Boolean);
+    }
+
+    function useSelectedNetwork(value, planNetwork = null) {
         const wanted = cleanText(value).toLowerCase();
+        const plan = planNetwork && cleanText(planNetwork.name || planNetwork)
+            ? (typeof planNetwork === "string" ? { name: cleanText(planNetwork) }
+                : { name: cleanText(planNetwork.name), alternateName: cleanText(planNetwork.alternateName) || null })
+            : null;
+        if (wanted === OTHER_IN_NETWORK.key) {
+            if (!plan) throw new Error("No plan network came with the in-network pick. Click Crawl again and pick the network from the list.");
+            selectedNetwork = OTHER_IN_NETWORK.name;
+            selectedNetworkKey = OTHER_IN_NETWORK.key;
+            selectedPlanNetwork = plan;
+            return { ...OTHER_IN_NETWORK, name: plan.name };
+        }
         const choice = NETWORK_CHOICES.find(item => item.key === wanted || item.name.toLowerCase() === wanted);
-        if (!choice) throw new Error(`No provider network was chosen (got "${cleanText(value)}"). Click Crawl again and pick PPO, Premier or Non-participating.`);
+        if (!choice) throw new Error(`No provider network was chosen (got "${cleanText(value)}"). Click Crawl again and pick a network.`);
         selectedNetwork = choice.name;
+        selectedNetworkKey = choice.key;
+        selectedPlanNetwork = plan;
         return choice;
     }
 
     function selectedNetworkChoice() {
-        return NETWORK_CHOICES.find(item => item.name === selectedNetwork) || null;
+        if (selectedNetworkKey === OTHER_IN_NETWORK.key) return OTHER_IN_NETWORK;
+        return NETWORK_CHOICES.find(item => item.key === selectedNetworkKey) || null;
     }
 
     // The NETWORK_CHOICES entry a network goes by, from its names (a name, or a
     // network object's name and alternateName): PPO or Premier when one of the
-    // names is exactly theirs, otherwise Non-participating. Null with no name.
+    // names is exactly theirs, Non-participating when a name says so, otherwise
+    // null (an in-network network of the plan's own name).
     function networkChoiceForNames(names) {
         const texts = toArray(names).map(text => cleanText(text).toLowerCase()).filter(Boolean);
         if (!texts.length) return null;
         return NETWORK_CHOICES.find(item => !item.otherwise && texts.includes(item.name.toLowerCase())) ||
-            NETWORK_CHOICES.find(item => item.otherwise) || null;
+            (texts.some(text => OUT_OF_NETWORK_RE.test(text)) ? NETWORK_CHOICES.find(item => item.otherwise) : null);
     }
 
     // True for a network name, or a {name, alternateName} network object, that
-    // is the picked network.
+    // is the picked network. A plan network of its own name matches only by
+    // its own names.
     function isSelectedNetworkName(name) {
         if (!selectedNetwork) return false;
-        const texts = typeof name === "string" ? [name] : [name?.name, name?.alternateName];
-        return networkChoiceForNames(texts)?.name === selectedNetwork;
+        const texts = networkTexts(name);
+        if (selectedNetworkKey === OTHER_IN_NETWORK.key) {
+            const own = networkTexts(selectedPlanNetwork);
+            return texts.some(text => own.includes(text));
+        }
+        return networkChoiceForNames(texts)?.key === selectedNetworkKey;
+    }
+
+    // The pop-up's buttons: one per network the plan offers, in the plan's
+    // order, with the key the crawl uses and whether it is in network. PPO,
+    // Premier and Non-participating are offered once each. With no network
+    // list, the three fixed choices.
+    function popupNetworkChoices(networks) {
+        const out = [];
+        const seen = new Set();
+        for (const item of toArray(networks)) {
+            const name = cleanText(typeof item === "string" ? item : item?.name);
+            if (!name) continue;
+            const alternateName = typeof item === "string" ? null : (cleanText(item?.alternateName) || null);
+            const key = networkChoiceForNames([name, alternateName])?.key || OTHER_IN_NETWORK.key;
+            const sig = key === OTHER_IN_NETWORK.key ? `other:${name.toLowerCase()}` : key;
+            if (seen.has(sig)) continue;
+            seen.add(sig);
+            out.push({ key, name, alternateName, inNetwork: key !== "oon" });
+        }
+        if (out.length) return out;
+        return NETWORK_CHOICES.map(item => ({ key: item.key, name: item.name, alternateName: null, inNetwork: !item.otherwise }));
+    }
+
+    // The text of the Member Benefits tab showing a plan network (its name or
+    // alternateName: "Non-PPO Dentist" for "Nonparticipating Dentist"), or null.
+    function networkTabLabel(network) {
+        try {
+            const wanted = networkTexts(network);
+            if (!wanted.length) return null;
+            const scope = document.querySelector("app-memberdetails-benefits") || document;
+            for (const selector of ["[role='tab']", "button", "a", "li", "span", "div"]) {
+                const hit = [...scope.querySelectorAll(selector)]
+                    .find(element => wanted.includes(cleanText(element.textContent || "").toLowerCase()));
+                if (hit) return cleanText(hit.textContent);
+            }
+        } catch (_) { /* the label is cosmetic */ }
+        return null;
+    }
+
+    // selected_network / network_choice / plan_network for the export.
+    function exportNetworkFields(benefitRoot) {
+        const offered = toArray(benefitRoot?.networks).find(isSelectedNetworkName);
+        const planName = selectedPlanNetwork?.name
+            || cleanText(typeof offered === "string" ? offered : offered?.name)
+            || selectedNetwork;
+        return {
+            selected_network: selectedNetwork,
+            network_choice: selectedNetworkChoice()?.key || null,
+            plan_network: planName || null
+        };
     }
 
     // The networks the member's plan offers, as the Member Benefits response names them.
@@ -6059,7 +6204,9 @@
     // gives it ("MN Non-NPF Non Par Dentist"). Only exact labels are matched,
     // so a container holding every tab never matches.
     function selectedNetworkTabNames(benefitRoot) {
-        const names = [selectedNetwork];
+        // A plan network of its own name is looked for by its own names only:
+        // its export name ("PPO Dentist") may be another tab on the page.
+        const names = selectedNetworkKey === OTHER_IN_NETWORK.key ? [] : [selectedNetwork];
         for (const item of toArray(benefitRoot?.networks)) {
             if (!isSelectedNetworkName(item)) continue;
             if (typeof item === "string") names.push(item);
@@ -6602,6 +6749,7 @@
         // The network picked before the crawl; every benefit in the file is its.
         if (data?.selected_network) output.selected_network = data.selected_network;
         if (data?.network_choice) output.network_choice = data.network_choice;
+        if (data?.plan_network) output.plan_network = data.plan_network;
 
         const memberDetails = sectionBase("member_details", ["section_title", "memberAlternateId", "columns", "members", "selectedMember"]);
         if (memberDetails) output.member_details = memberDetails;
@@ -6796,5 +6944,12 @@
 
     function sleep(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    if (testHook) {
+        testHook({
+            popupNetworkChoices, useSelectedNetwork, isSelectedNetworkName,
+            networkChoiceForNames, selectedNetworkTabNames, exportNetworkFields
+        });
     }
 })();
