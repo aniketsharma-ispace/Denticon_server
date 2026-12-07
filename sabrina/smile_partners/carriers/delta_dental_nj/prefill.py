@@ -17,6 +17,20 @@ from datetime import datetime
 
 _SCRAPE_NETWORK = {"ppo": "In", "premier": "In", "out_of_network": "Out"}
 
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"\b(?:spouse|husband|wife|domestic\s+partner)\b", "Spouse"),
+    (r"\b(?:child|children|son|daughter|dependent|student)\b", "Dependent"),
+)
+
+
+def _relation_to_insured(value: object) -> str | None:
+    text = str(value or "").strip()
+    return next(
+        (option for pattern, option in _RELATIONS if re.search(pattern, text, re.IGNORECASE)),
+        None,
+    )
+
 
 def scrape_network(portal_raw: dict) -> str | None:
     """
@@ -148,12 +162,11 @@ def form_only(view: dict, values: dict) -> list[dict]:
     ml = (view or {}).get("metlife_data") or {}
     meta = (view or {}).get("_nj_meta") or {}
 
-    # RELATION TO INSURED — the patient is the subscriber when the portal's
-    # "Benefits for <name>" is the subscriber. A dependent may be a spouse or
-    # a child, which the portal doesn't say: left to the user.
-    if str((ml.get("patient") or {}).get("relationship") or "").strip().lower() == "subscriber":
-        add("demographic.relationToInsured", "Self", "appointment",
-            "patient_info.patient_name", "Relation to Insured")
+    # RELATION TO INSURED — use only a relationship explicitly stated by the portal.
+    patient_info = (values.get("_raw") or {}).get("patient_info") or {}
+    relationship = patient_info.get("relationship") or (ml.get("patient") or {}).get("relationship")
+    add("demographic.relationToInsured", _relation_to_insured(relationship), "appointment",
+        "patient_info.relationship", "Relation to Insured")
 
     # PLAN TYPE — "PPO Plus Premier" / "Delta Dental PPO" → PPO; DeltaCare
     # (a DHMO) → HMO. Any other plan type is left to the user.

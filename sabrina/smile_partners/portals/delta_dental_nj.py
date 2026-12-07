@@ -678,18 +678,13 @@ def _normalize_dd_nj_portal(raw):
     name = _nj_text(info.get('patient_name'))
     subscriber_name = _nj_text(info.get('subscriber_name'))
     dob = _nj_text(info.get('date_of_birth'))
-    # The portal prints "Benefits for <patient>" and a separate subscriber. The
-    # patient is the subscriber when the two names match (or the subscriber is
-    # the only name given).
-    same = (not name) or (not subscriber_name) or (
-        re.sub(r'\W+', '', name).lower() == re.sub(r'\W+', '', subscriber_name).lower())
-    relationship = 'Subscriber' if same else 'Dependent'
+    relationship = _nj_text(info.get('relationship'))
+    is_subscriber = relationship.casefold() in {
+        'self', 'subscriber', 'employee', 'member', 'insured',
+    }
     if not name:
         name = subscriber_name
-    if not subscriber_name:
-        subscriber_name = name
-    # The portal prints a date of birth for the member being read only.
-    subscriber_dob = dob if relationship == 'Subscriber' else ''
+    subscriber_dob = dob if is_subscriber else ''
 
     # ── coverage dates ─────────────────────────────────────────────────────
     start_date = _nj_text(info.get('effective_date'))
