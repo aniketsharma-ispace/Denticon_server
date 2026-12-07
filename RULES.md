@@ -209,6 +209,13 @@ The rules live in each client’s `portals/delta_toolkit.py` (reading the Toolki
   - Max type is “Lifetime” if isLifetime.
   - The age cap comes from the sentence “orthodontic age limit … covered for age N”. Otherwise it takes the highest positive cap for the “ppo dentist” network, then ortho_age_limit_under.
 
+## Toolkit extension: the plan's own networks in the pop-up [12/07, extension 1.83]
+
+- **The pop-up lists the networks the plan offers**, labelled as the page's tabs label them, instead of the fixed PPO / Premier / Non-participating. Each button keeps the network's name and alternateName, so a tab reading "Non-PPO Dentist" still matches the "Nonparticipating Dentist" buckets. With no network list captured, the three fixed choices are shown as before.
+- **Only a non-participating name is Out** (Nonparticipating, Non-Par, Non-PPO, e.g. "MN Non-NPF Non Par Dentist"). PPO, Premier and every other network are In (user, 12/07). Before, every name that was not exactly PPO or Premier counted as Non-participating, so a plan offering "Michigan TriState Advantage" and "Nonparticipating Dentist" could not be crawled: PPO / Premier were refused ("This plan has no PPO Dentist network"), and Non-participating took both networks.
+- **Another in-network network (option A, user 12/07):** a network that is neither PPO, Premier nor non-participating is crawled by its own names only (its tab, buckets and faxback column). The export records `selected_network` "PPO Dentist" and `network_choice` "other", so the server reads it as In and audits it as an in-network sheet with no server change; `plan_network` holds its real name ("Michigan TriState Advantage"). Every export now carries `plan_network`.
+- Tests: `tests/js/toolkit_network_1207.test.js` (run by `tests/test_toolkit_extension_js.py`).
+
 # Delta Dental of Missouri comparator rules (Smile Partners) [10/30]
 
 The rules live in `sabrina/smile_partners/portals/delta_mo.py` (reading the export of providers.deltadentalmo.com, made by the extension’s `content_DD_MO.js`) and `sabrina/smile_partners/carriers/delta_mo/` (the audit, begun as a copy of `delta_dental/`; this portal’s own rules are in its `rules.py`). Star Dental has its own folder since 11/30 (next section), with the portal-reading rules only.
