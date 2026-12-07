@@ -91,6 +91,35 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(relation_fields, [])
         self.assertIsNone(comparison_rows["relation_to_subscriber"]["portal"])
 
+    def test_patient_stated_as_subscriber_is_the_subscriber(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "patient_name": "Larry Powell",
+            "date_of_birth": "Oct 13, 1986",
+            "relationship": "Subscriber",
+        })
+
+        normalized = _normalize_dd_nj_portal(portal)
+        relation = [
+            field["value"] for field in build_prefill(portal, "In")["fields"]
+            if field["name"] == "demographic.relationToInsured"
+        ]
+
+        self.assertEqual(normalized["subscriber_info"]["name"], "Larry Powell")
+        self.assertEqual(normalized["subscriber_info"]["dob"], "Oct 13, 1986")
+        self.assertEqual(relation, ["Self"])
+
+    def test_relation_wording_maps_spouse_and_child_before_self(self):
+        from sabrina.smile_partners.carriers.delta_dental_nj.prefill import _relation_to_insured
+
+        for wording, expected in (
+            ("Self", "Self"), ("Subscriber", "Self"), ("Spouse", "Spouse"),
+            ("Dependent Child", "Dependent"), ("Child of Insured", "Dependent"),
+            ("Spouse of Member", "Spouse"), ("", None), ("N/A", None),
+        ):
+            with self.subTest(wording=wording):
+                self.assertEqual(_relation_to_insured(wording), expected)
+
     def test_services_and_usage_codes_share_treatment_history(self):
         portal = _export()
         portal["procedure_lookup"] = [

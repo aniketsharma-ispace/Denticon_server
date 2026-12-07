@@ -1030,6 +1030,8 @@
 
   function showDetails(log, prefill) {
     lastDetails = { log, prefill };
+    // DD NJ only (PR #97): values for cells this form has no row for are not
+    // listed under Details.
     const isNj = String(prefill.carrier || "").toLowerCase() === "delta_dental_nj";
     const issues = log.filter(r => !(isNj && r.status === "not on this form")
                                    && r.status !== "filled" && r.status !== "already same"

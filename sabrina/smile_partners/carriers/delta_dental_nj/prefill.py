@@ -114,6 +114,23 @@ def form_frequency(value) -> str | None:
 _GRID = "Coverage by CDT Code"
 
 
+# The portal's Relationship wording → the form's Relation to Insured option.
+# Spouse and child are tried first, so "Child of Insured" is not Self.
+_RELATIONS = (
+    (r"\b(?:spouse|husband|wife|domestic\s+partner)\b", "Spouse"),
+    (r"\b(?:child|children|son|daughter|dependent|student)\b", "Dependent"),
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+)
+
+
+def _relation_to_insured(value: object) -> str | None:
+    text = str(value or "").strip()
+    return next(
+        (option for pattern, option in _RELATIONS if re.search(pattern, text, re.IGNORECASE)),
+        None,
+    )
+
+
 def _cell(key, row_key, label, aspect, portal):
     return {"key": key, "label": label, "kind": {"age": "agelimit", "freq": "frequency"}[aspect],
             "section": _GRID, "portal": portal, "derived": True, "row_key": row_key,
@@ -162,7 +179,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     ml = (view or {}).get("metlife_data") or {}
     meta = (view or {}).get("_nj_meta") or {}
 
-    # RELATION TO INSURED — use only a relationship explicitly stated by the portal.
+    # Use only a relationship explicitly stated by the portal; otherwise leave it blank.
     patient_info = (values.get("_raw") or {}).get("patient_info") or {}
     relationship = patient_info.get("relationship") or (ml.get("patient") or {}).get("relationship")
     add("demographic.relationToInsured", _relation_to_insured(relationship), "appointment",

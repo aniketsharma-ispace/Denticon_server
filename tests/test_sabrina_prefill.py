@@ -978,7 +978,7 @@ def _nj_export(network="premier", service_year="May 1, 2026 through Apr 30, 2027
         "scraped_at": "2026-12-01T06:20:39.386Z", "data_warnings": [],
         "patient_info": {
             "patient_name": "TEST PATIENT", "subscriber_name": "Test Patient",
-            "relationship": "Self",
+            "relationship": "Subscriber",
             "subscriber_number": "900111", "date_of_birth": "Oct 13, 1986",
             "coverage_status": "Active", "effective_date": "Jan 1, 2026", "eligible_through": "Dec 31, 9999",
             "cob_coverage_type": "Standard", "plan_type": "PPO Plus Premier",
@@ -1022,9 +1022,13 @@ check("DD NJ: 'Jan 1, 2026' fills Patient Eff Date", field(r_nj, "benefitsInfo.e
 check("DD NJ: the patient's DOB is checked as MM/DD/YYYY", r_nj["checks"].get("patient_dob"), "10/13/1986")
 check("DD NJ: Preventive / Basic / Major % from D0120 / D2160 / D2740",
       [field(r_nj, f"insuranceDetails.{k}") for k in ("preventive", "basic", "major")], ["100", "80", "50"])
-check("DD NJ: Relation Self, Plan Type PPO, Fiscal for a May service year",
+check("DD NJ: Relation Self (portal's Relationship: Subscriber), Plan Type PPO, Fiscal for a May service year",
       [field(r_nj, n) for n in ("demographic.relationToInsured", "insuranceDetails.planType",
                                 "insuranceDetails.calendarorfiscal")], ["Self", "PPO", "Fiscal"])
+_nj_no_rel = _nj_export()
+_nj_no_rel["patient_info"].pop("relationship")
+check("DD NJ: no Relationship in the export (builds before PR #97) → Relation left blank, names not compared",
+      field(build_prefill(_nj_no_rel, ""), "demographic.relationToInsured"), None)
 check("DD NJ: a January–December service year is Calendar",
       field(build_prefill(_nj_export(service_year="Jan 1, 2026 through Dec 31, 2026"), ""),
             "insuranceDetails.calendarorfiscal"), "Calendar")
