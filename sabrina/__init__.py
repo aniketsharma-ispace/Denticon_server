@@ -4,7 +4,7 @@ The Sabrina clients — one folder each.
     sabrina/
       smile_partners/   Smile Partners   (Sabrina ClientID 26)
       star_dental/      Star Dental      (Sabrina ClientID 19)
-      jefferson/        Jefferson
+      jefferson/        Jefferson        (Sabrina ClientID 11)
       park_dental/      Park Dental
 
 Every client folder has the same shape and keeps all of its own logic:
@@ -17,7 +17,7 @@ Every client folder has the same shape and keeps all of its own logic:
       portals/             reading each portal's export
       breakdown.py         the breakdown built from a portal export
       sheet/               recognising an uploaded sheet before the portal is known
-      prefill.py           the Sabrina Fill Form prefill (Smile Partners, Star Dental)
+      prefill.py           the Sabrina Fill Form prefill (Smile Partners, Star Dental, Jefferson)
       cli.py               run an audit from the command line
 
 The folders are copies on purpose: a change for one client never reaches

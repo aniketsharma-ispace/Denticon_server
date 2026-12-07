@@ -16,8 +16,9 @@ import re
 from .common import _UNLIMITED_MAX
 from .vocabulary import (_blank, _coalesce_keys, _norm_network, _num_cob, _num_money,
                          _num_yesno)
-from .rules import (_dd_code_override, _dd_export, _dd_major_paid_on,
-                    _dd_network_export, _dd_perio_after_srp, _dd_selected_network)
+from .rules import (_dd_basic_and_major_not_covered, _dd_code_override, _dd_export,
+                    _dd_major_paid_on, _dd_network_export, _dd_perio_after_srp,
+                    _dd_selected_network)
 
 
 def _portal_for_sheet(portal_raw: dict, sab_fields: dict, fee_schedule=None) -> dict:
@@ -34,8 +35,15 @@ def _portal_for_sheet(portal_raw: dict, sab_fields: dict, fee_schedule=None) -> 
 def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     """
     The breakdown as this sheet reads it. Delta Dental's answers are read as
-    the New Plan PDF reads them; a sheet-specific answer would go here.
+    the New Plan PDF reads them, except where the sheet answers differently:
+
+    A plan that covers neither basic nor major services has no downgrade to
+    ask about, and the sheet leaves both downgrade questions blank.
     """
+    if _dd_basic_and_major_not_covered(bd):
+        bd = dict(bd)
+        bd["posterior_composite_downgrade"] = ""
+        bd["porcelain_posterior_downgrade"] = ""
     return bd
 
 
@@ -420,18 +428,6 @@ def _portal_eff_date(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None if _blank(value) else str(value)
 
 
-def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    The plan's dependent age limit. The breakdown writes "NAL" both when the
-    plan has no limit and when the export never mentions one, so it is read as
-    unstated rather than as "no limit" — either reading could invent a verdict.
-    """
-    value = bd.get("dep_age_limit")
-    if _blank(value) or str(value).strip().upper() == "NAL":
-        return None
-    return str(value)
-
-
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Whether major services are paid on the prep or the seat date.
@@ -453,9 +449,13 @@ def _portal_perio_after_srp(bd: dict, portal_raw: dict, sab_raw=None) -> str | N
     """
     When the first perio maintenance is allowed after SRP.
 
-    Delta Dental: the post-operative period D4910's limitation names.
+    Delta Dental: the post-operative period D4910's limitation names — left
+    blank where the plan covers neither basic nor major services, as the
+    sheet leaves it.
     """
     if _dd_export(portal_raw):
+        if _dd_basic_and_major_not_covered(bd):
+            return None
         return _dd_perio_after_srp(portal_raw)
     return None
 
@@ -488,7 +488,6 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
-    "_dep_age_limit": _portal_dep_age_limit,
 }
 
 
@@ -507,3 +506,16 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import jefferson_value as _jefferson_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _jefferson_value(field, _portal_value_smile(field, *args, **kwargs))

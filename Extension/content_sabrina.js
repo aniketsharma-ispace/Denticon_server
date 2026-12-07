@@ -40,10 +40,11 @@
     firstByEnding([q, ...(QUESTION_ALIASES[q] || []), ...more].map(x => `_${x}_covered`));
 
   // Whose Fill Form this is: Sabrina's ClientID (19 Star Dental, 26 Smile
-  // Partners), from the page address (…?clientId=19) or a field on the page.
+  // Partners, 11 Jefferson), from the page address (…?clientId=19) or a field
+  // on the page.
   // The server fills the form by that client's rules. "" when the page
   // doesn't say: the client picked in Settings is used then.
-  const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners" };
+  const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners", "11": "Jefferson Dental & Orthodontics" };
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -84,7 +85,11 @@
   // SPECIALITIES is drawn yet (12/02, DD INS Tracie Domino: SPECIALITIES not
   // drawn when Fill chose the client, so Star's form was filled by Smile's
   // rules from Settings, 33 cells "not on this form").
-  const HEADER_CLIENTS = [[/^star\s*dental$/i, "19"], [/^smile\s*partners$/i, "26"]];
+  // Jefferson (12/03): "Jefferson Dental & Orthodontics", or Jefferson alone.
+  // Its form shares rows with Plum, Beacon, KidsCare and Marquee (below), so
+  // it is known by its ClientID or this header only, never by its rows.
+  const HEADER_CLIENTS = [[/^star\s*dental$/i, "19"], [/^smile\s*partners$/i, "26"],
+                          [/^jefferson(\s+dental)?(\s*(&|and)\s*orthodontics)?$/i, "11"]];
   function clientByHeader() {
     for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
       if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
@@ -478,7 +483,9 @@
   // on the page (UAT, 11/30: the four other tabs stayed blank). Each tab is
   // opened in turn and the cells that were not on the page are filled there;
   // then the tab that was open is shown again.
-  const SPECIALITY_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS"];
+  const SPECIALITY_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS",
+                           // Jefferson's breakdown sections (12/03), in case its form tabs them.
+                           "DIAGNOSTIC", "PREVENTIVE", "RESTORATIVE", "CROWNS", "DENTURES", "ADJUNCTIVE SERVICES"];
   const tabText = el => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
 
   // The innermost element of a tab box that carries its whole title (a click
@@ -752,6 +759,7 @@
               <select id="clientPick">
                 <option value="smile_partners">Smile Partners</option>
                 <option value="star_dental">Star Dental</option>
+                <option value="jefferson">Jefferson Dental &amp; Orthodontics</option>
               </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
@@ -830,8 +838,9 @@
   }
   const OTHER_CLIENT_FORM = () =>
     `This Fill Form is not Star Dental's or Smile Partners' (it has ${otherRows.slice(0, 3).join(", ")}, ` +
-    "which neither of their forms has). Fill from portal is set up for those two clients only, " +
-    "so nothing was filled.";
+    "which neither of their forms has), and the page doesn't say whose it is. Fill from portal is set up " +
+    "for Star Dental, Smile Partners and Jefferson; a Jefferson form is known by its ClientID or by " +
+    "Sabrina's header naming Jefferson. Nothing was filled.";
 
   // ── is the last scrape this patient? ──────────────────────────────────────
   // The panel fills only from the scrape this browser made last, and only when
@@ -1197,8 +1206,10 @@
       }
     }
     // Star Dental's SPECIALITIES tabs: only the open one is on the page.
+    // Jefferson's form (12/03) is tried the same way; a form without tabs
+    // just lists the cells it could not find.
     let tabsNote = "";
-    if (String(prefill.sabrina_client_id) === "19" && offPage.length) {
+    if (["19", "11"].includes(String(prefill.sabrina_client_id)) && offPage.length) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
       const { opened, seen } = await fillOnTabs(log);

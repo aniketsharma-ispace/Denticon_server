@@ -54,18 +54,19 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Jefferson's list
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
+    "Pre-Authorize over",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
     "Frequency", "Percentage", "Age Limit", "History", "Insurance Plan Breakdown",
+    # Jefferson's table header wraps "Age" / "Limit" onto lines of their own.
+    "Age", "Limit",
     "Verification Date",
 )}
 
@@ -225,6 +226,30 @@ def _any_label_at(words: list[str], i: int) -> bool:
     return False
 
 
+def _is_section_title(lines: list[str], i: int) -> bool:
+    """
+    Whether line i is a Benefit Details section title ("Dentures", "Crowns"):
+    Sabrina prints the table's column headers right under it, starting with
+    "Frequency". Jefferson names a row like its section ("Dentures"), so the
+    title must never be read as the row.
+    """
+    return i + 1 < len(lines) and _norm_label(lines[i + 1]) == "frequency"
+
+
+def _label_hit(lines: list[str], field: dict, i: int, p: int, span: int) -> bool:
+    """
+    Whether a label found at words[p] of line i is this field's row.
+    `line_start` fields (Jefferson's "Fillings", "Dentures", "Coverage": words
+    that also sit inside other labels or headers) must open their line, and
+    never on a section title.
+    """
+    if not span:
+        return False
+    if field.get("line_start"):
+        return p == 0 and not _is_section_title(lines, i)
+    return True
+
+
 def _refine_inline(kind: str, inline: str) -> str | None:
     """
     Validate an inline (same-line) value against the kind of cell expected.
@@ -343,10 +368,12 @@ def _capture_benefit_rows(lines: list[str]) -> dict[str, dict]:
             key=lambda t: -len(t.split()))
 
         at = None
+        start = _anchor_line(lines, field["after"]) if field.get("after") else 0
         for target in targets:
-            for i, line in enumerate(lines):
-                words = line.split()
-                if any(_label_span(words, p, target) for p in range(len(words))):
+            for i in range(start, len(lines)):
+                words = lines[i].split()
+                if any(_label_hit(lines, field, i, p, _label_span(words, p, target))
+                       for p in range(len(words))):
                     at = i
                     break
             if at is not None:
@@ -409,7 +436,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not span:
+                if not _label_hit(lines, field, i, p, span):
                     continue
 
                 # (a) value on the label's own line, up to the next label
@@ -458,6 +485,11 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             else:
                 continue
             break  # label found on line i; stop scanning further lines
+        if blank_at is not None:
+            # The label is on the sheet with its cell left blank: an alias must
+            # not go on to claim another field's line (Jefferson's blank
+            # "Amount used to date ($)" took the deductible's "Paid to Date ($)").
+            break
 
     return None, blank_at
 

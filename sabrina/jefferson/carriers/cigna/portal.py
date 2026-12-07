@@ -376,6 +376,18 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     before that was added simply have nothing here, and the row stays unstated
     rather than guessed at.
     """
+    # Cigna (business rule): look up D0120 on its own — a Maximum section on
+    # its benefits means preventive counts toward the yearly max (Yes); no
+    # Maximum section means No. When D0120 itself is not covered or failed,
+    # the Benefit Maximums card below decides.
+    cigna = _cigna_export(portal_raw)
+    if cigna:
+        d0120 = next((r for r in (cigna.get("procedures") or {}).get("results") or []
+                      if isinstance(r, dict) and r.get("procedure_code") == "D0120"), None)
+        if d0120 and d0120.get("covered") is True:
+            maximum = str(d0120.get("maximum_total") or "").strip().upper()
+            return "No" if maximum in ("", "N/A", "NA", "-") else "Yes"
+
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
@@ -388,7 +400,10 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
         # Cigna states the same thing as the maximum's class description.
         applies = _cigna_annual_max_classes(portal_raw)
     if _blank(applies):
-        return None
+        # Cigna (business rule): Yes only when "Preventive" is listed under the
+        # Benefit Maximums card. A plan with no yearly maximum at all ("No
+        # ADVANTAGE Benefit Maximums") has nothing listed, so the answer is No.
+        return "No" if _cigna_export(portal_raw) else None
     text = str(applies).lower()
     return "Yes" if ("preventive" in text or "preventative" in text) else "No"
 
@@ -461,18 +476,6 @@ def _portal_eff_date(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None if _blank(value) else str(value)
 
 
-def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    The plan's dependent age limit. The breakdown writes "NAL" both when the
-    plan has no limit and when the export never mentions one, so it is read as
-    unstated rather than as "no limit" — either reading could invent a verdict.
-    """
-    value = bd.get("dep_age_limit")
-    if _blank(value) or str(value).strip().upper() == "NAL":
-        return None
-    return str(value)
-
-
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Whether major services are paid on the prep or the seat date.
@@ -510,6 +513,11 @@ def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     standard = _cigna_standard_answer(portal_raw, "d4341_quads")
     if standard:
+        # No quads to state when D4341 itself is not covered — the sheet
+        # leaves the cell blank then.
+        d4341 = (bd.get("procs") or {}).get("D4341") or {}
+        if d4341.get("_cigna_covered") is not True:
+            return None
         return standard
     value = str(bd.get("d4341_number_of_quads") or "").strip()
     return value if value.isdigit() else None
@@ -533,12 +541,34 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
-    "_dep_age_limit": _portal_dep_age_limit,
+}
+
+
+# Business rule (Cigna): an amount the portal does not state is recorded as 0
+# on the sheet (no deductible card -> deductible 0, no ortho maximum -> 0, ...),
+# so it is compared as 0 rather than reported as "not on portal".
+# Yearly Max is not included: the sheet records an unstated maximum as 99999
+# (unlimited), not 0.
+_CIGNA_ZERO_WHEN_ABSENT = {
+    "yearly_max_paid",
+    "indiv_ded", "indiv_ded_paid",
+    "family_ded", "family_ded_paid",
+    "ortho_max", "ortho_max_paid",
+    "ortho_ded", "ortho_ded_paid",
 }
 
 
 def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Resolve one spec'd field's value on the portal side."""
+    value = _portal_value_stated(field, bd, portal_raw, sab_raw)
+    if (value is None and field.get("key") in _CIGNA_ZERO_WHEN_ABSENT
+            and _cigna_export(portal_raw)):
+        return "0.00"
+    return value
+
+
+def _portal_value_stated(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """The value the portal itself states for one spec'd field, or None."""
     src = field.get("portal")
     if src is None:
         return None
@@ -556,3 +586,16 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import jefferson_value as _jefferson_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _jefferson_value(field, _portal_value_smile(field, *args, **kwargs))
