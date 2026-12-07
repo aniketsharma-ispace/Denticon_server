@@ -163,7 +163,9 @@ print("── BPO FEEDBACK 11/19 ──")
 check("unlimited max 9999999.99 → 99999", _money("$9,999,999.99"), "99999")
 check("ordinary amounts untouched by the cap", _money("$2,500.00"), "2500")
 hist = {g["code"]: g["value"] for g in r_in["grid"] if g["column"] == "history"}
-check("Aetna: Not Covered D1206 gets no NH either (12/02)", hist.get("D1206", "no box"), "no box")
+_h1206 = next((g for g in r_in["grid"] if g["code"] == "D1206" and g["column"] == "history"), {})
+check("Aetna: Not Covered D1206 History NH, existing plan only (12/03)",
+      (_h1206.get("value"), _h1206.get("existing_only")), ("NH", True))
 check("answered code without a service date → NH",
       [hist.get(c) for c in ("D0274",) if c in hist], ["NH"])
 check("a service date still wins over NH", hist.get("D0120"), "03/04/2026")
@@ -353,16 +355,39 @@ fb = _c25.deepcopy(EXPORT)
 fb["in_network"]["service_level_benefits"] += [
     _row("D1351", message="Not Covered", age="Maximum Age: 99"),
     _row("D1510", message="Not Covered"),
+    _row("D8080", message="Not Covered"),
     _row("D4355", "100% / 0%", "1 Unit, per 999 Months PER FULL MOUTH."),
     _row("D1208", "0% / 100%", "1 Unit, for 1 Calendar Year PER FULL MOUTH.", age="Maximum Age: 14"),
 ]
 r_fb = build_prefill(fb, "In")
 check("Aetna: Not Covered D1351 left blank, its printed age too (12/02)",
-      [cell(r_fb, "D1351", c) for c in ("frequency", "percentage", "ageLimit", "history")], [None] * 4)
-check("not covered with no age printed → Age 0", cell(r_fb, "D1510", "ageLimit"), "0")
+      [cell(r_fb, "D1351", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
+check("Aetna: Not Covered D1351 History NH, existing plan only (12/03)",
+      [(g["value"], g.get("existing_only")) for g in r_fb["grid"]
+       if g["code"] == "D1351" and g["column"] == "history"], [("NH", True)])
+check("Aetna: Not Covered D1510 left blank too (12/03)",
+      [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
 check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
-check("other Not Covered codes still NC / 0 / Age 0 (D1510)",
-      [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], ["NC", "0", "0"])
+check("other Not Covered codes still 0 / Age 0 (D8080)",
+      [cell(r_fb, "D8080", c) for c in ("percentage", "ageLimit")], ["0", "0"])
+from sabrina.smile_partners.carriers.aetna.rules import _aetna_history as _ah12  # noqa: E402
+_h12 = {"service_level_benefits": [
+    _row("D1110", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="2 Visits Remaining.",
+         message="Shares frequency with D1120,D4346,D4355"),
+    _row("D4355", "0% / 100%", "1 Unit, per 24 Months", hist="Last paid date: 01/15/25"),
+    _row("D4346", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 02/02/26"),
+    _row("D4910", "50% / 50%", "2 Units, for 1 Calendar Year", hist="Last paid date: 06/10/26")]}
+check("Aetna: D1110 history only from D1110, D1120 and D4910, not D4346/D4355 (12/07)",
+      _ah12(_h12, "D1110"), "06/10/26")
+_h12["service_level_benefits"].append(
+    _row("D1120", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 04/04/26"))
+check("Aetna: D1110 still counts D1120's date (12/07)", _ah12(_h12, "D1110"), "04/04/26\n06/10/26")
+_h12["service_level_benefits"].pop()
+_h12["service_level_benefits"][3]["history"] = "N/A"
+check("Aetna: D1110 with no D1110/D1120/D4910 date → NH, even when D4355 has one (12/07)",
+      _ah12(_h12, "D1110"), "NH")
+check("only these codes are existing_only",
+      sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
 check("D4341's age column is Quads, not touched", cell(r_fb, "D4341", "quads"), "4")
 check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime")

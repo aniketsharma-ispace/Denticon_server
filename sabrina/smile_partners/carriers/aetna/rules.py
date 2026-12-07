@@ -302,19 +302,30 @@ _HISTORY_ALWAYS_SHARED = {
     "D0270": ("D0272", "D0274"),
 }
 
+# Codes whose history comes only from a fixed set, whatever the Message column
+# lists (BPO feedback 12/07): D1110 takes only D1110's, D1120's and D4910's
+# dates, not those of D4346 / D4355 even when Aetna says they share a frequency.
+_HISTORY_ONLY_FROM = {
+    "D1110": ("D1110", "D1120", "D4910"),
+}
+
 
 def _aetna_history(portal_raw: dict, code: str) -> str | None:
     """
     The code's service history, counting every code it shares a frequency
     with: the ones its Message column lists, plus the fixed pairs (D1110 =
-    D1120; D0274 = D0272 = D0270). Dates joined by newlines, or NH when none
+    D1120; D0274 = D0272 = D0270), except codes in _HISTORY_ONLY_FROM (D1110:
+    D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
     of them was ever paid. None when the code is not on the page or is not
     covered (no history to state).
     """
     row = _aetna_row(portal_raw, code)
     if not row or not _aetna_row_covered(row):
         return None
-    related = {code.upper()} | _aetna_row_shared_codes(row) | set(_HISTORY_ALWAYS_SHARED.get(code.upper(), ()))
+    if code.upper() in _HISTORY_ONLY_FROM:
+        related = set(_HISTORY_ONLY_FROM[code.upper()])
+    else:
+        related = {code.upper()} | _aetna_row_shared_codes(row) | set(_HISTORY_ALWAYS_SHARED.get(code.upper(), ()))
     dates: list[str] = []
     for other in sorted(related):
         for d in _aetna_history_dates(_aetna_row(portal_raw, other)):
