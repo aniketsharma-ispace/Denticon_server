@@ -84,16 +84,6 @@ def _first(table, text):
     return next((value for pattern, value in table if re.search(pattern, text, re.IGNORECASE)), None)
 
 
-# An amount a Maximums & Deductibles card states ("$ 50.00 total"). The
-# scraper's "0.0" stand-in for a plan with no Lifetime card is not one.
-_CARD_AMOUNT_RE = re.compile(r"\$\s*\d[\d,]*(?:\.\d+)?")
-
-
-def _card_has_amount(card) -> bool:
-    return isinstance(card, dict) and any(
-        _CARD_AMOUNT_RE.search(str(card.get(k) or "")) for k in ("total", "remaining", "used"))
-
-
 def _no_annual_maximum(financials: dict) -> bool:
     """
     True when the plan has no annual maximum: the export has no Annual card
@@ -103,6 +93,7 @@ def _no_annual_maximum(financials: dict) -> bool:
     maximum). When every card is N/A the tab was read before it loaded
     (extension 1.76's fix, 11/30), so nothing is said about the maximum.
     """
+    from .portal import _card_has_amount
     if _card_has_amount(financials.get("annual_max")):
         return False
     return any(_card_has_amount(card) for key, card in financials.items() if key != "annual_max")
@@ -110,8 +101,9 @@ def _no_annual_maximum(financials: dict) -> bool:
 
 def form_only(view: dict, values: dict) -> list[dict]:
     """
-    Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 when
-    the plan has none, Ortho Maximum Covered, Ortho Payment Timing.
+    Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 and
+    Yearly Max Used 0 when the plan has none, Ortho Maximum Covered, Ortho
+    Payment Timing.
     """
     from .portal import _ortho_is_covered
     from ...prefill import _money
@@ -148,9 +140,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "provisions.Benefit Period", "Calendar/Fiscal Year")
 
-    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02).
+    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02), and
+    # Yearly Max Used 0: nothing is used against a maximum the plan doesn't
+    # have, and the page shows no used amount (BPO 12/07, appointment 324361,
+    # left blank). Aetna and UCCI fill 0 under an unlimited maximum too.
     if "yearly_max" not in values and _no_annual_maximum(ml.get("financials") or {}):
         add("insuranceDetails.yearlyMaxAmount", "99999", "plan", "financials.annual_max", "Yearly Max($)")
+        if "yearly_max_paid" not in values:
+            add("benefitsInfo.yearlyMaxUsed", "0", "appointment", "financials.annual_max", "Yearly Max Used")
 
     if _ortho_is_covered(raw) is True:
         # Ortho Maximum Covered — MetLife's orthodontic maximum is its Lifetime card.
