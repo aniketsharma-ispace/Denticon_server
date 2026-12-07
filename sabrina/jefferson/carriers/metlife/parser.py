@@ -54,14 +54,13 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Jefferson's list
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
+    "Pre-Authorize over",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",

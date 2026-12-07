@@ -1,16 +1,8 @@
 """
-Delta Dental Office Toolkit's part of Jefferson's Sabrina Fill Form prefill.
-
-Copied from sabrina/star_dental/carriers/delta_toolkit/prefill.py on 12/03/2026
-for Jefferson's Fill Form (Sabrina ClientID 11). Question names are
-Jefferson's; notes naming Star say where a rule came from. Fields
-Jefferson's form does not have (Calendar/Fiscal, Plan Start Day, Plan
-Type, Family Preventative/Diagnostic?) are dropped in
-sabrina/jefferson/prefill.py, so this file can stay close to Star's.
+Delta Dental Office Toolkit's part of the Sabrina Fill Form prefill.
 
 sabrina/jefferson/prefill.py does the common work and calls these.
-Change the Toolkit here; other carriers have their own carriers/<carrier>/prefill.py,
-and Smile Partners has its own copy of this folder.
+Change the Toolkit here; other carriers have their own carriers/<carrier>/prefill.py.
 """
 
 import re
@@ -40,26 +32,12 @@ def scrape_network(portal_raw: dict) -> str | None:
     return None
 
 
-# Jefferson's plan percentages (Preventative (D0120), Diagnostics (D0220),
-# Basic (D2160), Major (D2740)) are read for every carrier alike in
-# sabrina/jefferson/prefill.py, so this carrier adds none of its own.
-FORM_ONLY_SPEC: list[dict] = []
-
-
-# The Toolkit's relationship words → Star's RELATION TO INSURED options.
-_RELATIONS = (
-    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
-    (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|son|daughter|dependent|student", "Child"),
-)
-
-
 def form_frequency(value) -> str | None:
     """
     A covered code whose frequency the Toolkit doesn't state is read as
     "Frequency not available", and the form has that option: fill it as is,
-    not as "No Frequency" (AI Automation QA 1, 12/01; same as Smile Partners).
-    "No Frequency" stays for a code the Toolkit says has no limit. None hands
+    not as "No Frequency" (AI Automation QA 1, 12/01). "No Frequency" stays for
+    a code the Toolkit says has no limit ("no time limitation"). None hands
     every other value to the shared reading.
     """
     if str(value or "").strip().lower() == "frequency not available":
@@ -67,12 +45,61 @@ def form_frequency(value) -> str | None:
     return None
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  FILL FORM CELLS THE SHEET DOESN'T PRINT (11/25 review)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Read exactly like the audit's spec rows (same readers, same rules), but only
+# filled: the Sabrina sheet has no such cell, so the audit never sees them.
+
+_GRID = "Coverage by CDT Code"
+
+
+def _cell(key, row_key, label, aspect, portal, **extra):
+    return {"key": key, "label": label, "kind": {"age": "agelimit", "freq": "frequency"}[aspect],
+            "section": _GRID, "portal": portal, "derived": True, "row_key": row_key,
+            "aspect": aspect, **extra}
+
+
+FORM_ONLY_SPEC = [
+    # PREVENTIVE(D0120)% / BASIC(D2160)% / MAJOR(D2740)%: the exact code's %;
+    # a Not Covered code gives 0 (RULES.md, plan-level % rows).
+    {"key": "pct_prev",  "label": "Preventive (D0120)%", "kind": "pct", "section": "Insurance",
+     "portal": ("code", "D0120")},
+    {"key": "pct_basic", "label": "Basic (D2160)%",      "kind": "pct", "section": "Insurance",
+     "portal": ("code", "D2160")},
+    {"key": "pct_major", "label": "Major (D2740)%",      "kind": "pct", "section": "Insurance",
+     "portal": ("code", "D2740")},
+    # D4381 Arestin: on the form, not on the sheet.
+    {"key": "d4381", "label": "D4381 Arestin", "kind": "pct", "section": _GRID,
+     "portal": ("code", "D4381")},
+    _cell("d4381__freq", "d4381", "D4381 Arestin · Frequency", "freq",
+          ("codefield", "frequency_limit", "D4381")),
+    # The sheet prints no Frequency for D4260 and no Age Limit for D1510; the form has both.
+    _cell("d4260__freq", "d4260", "D4260 Osseous Surgery · Frequency", "freq",
+          ("codefield", "frequency_limit", "D4260")),
+    _cell("d1510__age", "d1510", "D1510 Space Maintainer · Age Limit", "age",
+          ("codefield", "age_limit", "D1510", "D1516"), toolkit_fallback=True),
+    # Ortho Coverage's Age Limit: the audit's ortho age reader (orthoAgeLimitConfig).
+    _cell("ortho_coverage__age", "ortho_coverage", "Ortho Coverage · Age Limit", "age", "_ortho_age"),
+]
+
+
+# The Toolkit's ortho payment frequency → the form's Ortho Payment Timing option.
+_ORTHO_TIMING = {
+    "monthly": "Monthly", "quarterly": "Quarterly",
+    "semi-annual": "Semi Yearly", "semiannual": "Semi Yearly", "semi annual": "Semi Yearly",
+    "semi yearly": "Semi Yearly", "semi-yearly": "Semi Yearly",
+    "annual": "Yearly", "annually": "Yearly", "yearly": "Yearly",
+    "one time": "One Time", "lump sum": "One Time",
+}
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
-    Star's Fill Form cells the Toolkit export states but Star's sheet doesn't
-    print (11/30): Plan Type, Calendar/Fiscal Year and Ortho Maximum Covered (as
-    Smile Partners' copy reads them), plus two cells only Star's form has —
-    the plan year's start Day and Family Preventative / Diagnostic?.
+    Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment
+    Timing, from the Toolkit export itself (11/25), and the perio maintenance
+    after SRP default (12/01).
     """
     raw = values.get("_raw") or {}
     out = []
@@ -81,15 +108,6 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if value:
             out.append({"name": name, "value": value, "level": level,
                         "source": source, "label": label})
-
-    # RELATION TO INSURED — the member picked in All Family Members
-    # (member_details.selectedMember.relationship), in Star's options: Self,
-    # Spouse, Child (11/30: Spouse patient left blank). Anything else is left.
-    picked = (raw.get("member_details") or {}).get("selectedMember") or {}
-    relation = str(picked.get("relationship") or "").strip()
-    relation = next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)
-    add("demographic.relationToInsured", relation, "appointment",
-        "member_details.selectedMember.relationship", "Relation to Insured")
 
     # Plan Type — Client Benefit Information's product, e.g. "Delta Dental PPO
     # (Point-of-Service)" → PPO. Other products are left to the user.
@@ -102,57 +120,61 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Calendar / Fiscal — Maximums and Deductibles' accumulation period:
     # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
-    md = raw.get("maximums_and_deductibles") or {}
-    period = str(md.get("accumulationPeriodType") or "").lower()
+    period = str((raw.get("maximums_and_deductibles") or {}).get("accumulationPeriodType") or "").lower()
     cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
 
-    rows = [r for r in (md.get("rows") or []) if isinstance(r, dict)]
-
-    # Day — the plan year's start day, from the general maximum's benefit
-    # period ("from": "01/01/2026" → 1). PLAN START MONTH is filled already.
-    general = [r for r in rows if str(r.get("type") or "").lower() == "maximum"
-               and "ortho" not in str(r.get("category") or "").lower()]
-    for r in general or rows:
-        m = re.match(r"\s*\d{1,2}/(\d{1,2})/\d{2,4}", str(r.get("from") or ""))
-        if m and 1 <= int(m.group(1)) <= 31:
-            add("insuranceDetails.planDay", str(int(m.group(1))), "plan",
-                "maximums_and_deductibles.rows.from", "Plan Start Day")
-            break
-
     # Ortho Maximum Covered — the Orthodontic maximum row: lifetime → Lifetime,
     # otherwise Yearly.
-    ortho = [r for r in rows if str(r.get("type") or "").lower() == "maximum"
+    rows = (raw.get("maximums_and_deductibles") or {}).get("rows") or []
+    ortho = [r for r in rows if isinstance(r, dict)
+             and str(r.get("type") or "").lower() == "maximum"
              and "ortho" in str(r.get("category") or "").lower()]
     if ortho:
         lifetime = str(ortho[0].get("isLifetime")).strip().lower() == "true"
         add("benefitsInfo.orthoMaximumCovered", "Lifetime" if lifetime else "Yearly",
             "appointment", "maximums_and_deductibles.rows", "Ortho Maximum Covered")
 
-    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — the Toolkit prints one
-    # deductible row with an individual and a family amount and one list of
-    # exempt services, so the family answers are the individual ones. Only
-    # when the plan has a family deductible.
-    family = re.sub(r"[^\d.]", "", str(values.get("family_ded") or ""))
-    if family and float(family or 0) > 0:
-        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
-                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
-            answer = str(values.get(key) or "").strip().lower()
-            answer = {"yes": "Yes", "no": "No"}.get(answer)
-            add(f"insuranceDetails.{name}", answer, "plan", key, label)
+    # Ortho Payment Timing — the ortho payment schedule's frequency, only when
+    # the plan covers ortho (the schedule is printed even when it doesn't).
+    covered = values.get("ortho_coverage")
+    if covered and not re.search(r"not\s*covered|^0+%?$", str(covered), re.IGNORECASE):
+        sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
+        freq = str((sched.get("paymentFrequencyType") or {}).get("value") or "").strip().lower()
+        timing = _ORTHO_TIMING.get(freq)
+        if timing:
+            out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
+                        "source": "ortho_information.orthoPaymentSchedule",
+                        "label": "Ortho Payment Timing"})
 
-    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
-    # covered benefit?" — its Percentage is filled from D8090's %; the Yes/No
-    # beside it follows that % (12/01, as Star's DD MO): above 0% Yes,
-    # 0% / Not Covered No.
-    pct = str(values.get("d8090") or "").strip()
-    if re.search(r"not\s*covered", pct, re.I):
-        covered = "No"
-    else:
-        m = re.search(r"(\d+(?:\.\d+)?)", pct)
-        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
-    if covered:
-        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
-                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
+    # When Is First Perio Maintenance Allowed After SRP? — the Toolkit never
+    # states it: "Not available in website" by default (AI Automation QA 1, 12/01).
+    out.append({"question": "WhenIsFirstPerioMaintenanceAllowedAfterSRP?",
+                "value": "Not available in website", "level": "plan",
+                "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
+
+    out += _fluoride_no_age_limit(values)
+    return out
+
+
+# A covered D1206 / D1208 whose Toolkit rules state no age limit fills Age
+# Limit 99, the form's "no age limit" (AI Extension Findings 12/03, Apps
+# 350005 / 350035: left blank). A stated age, and a code at 0% / Not Covered
+# (the shared engine gives it 0), are left alone.
+_NO_AGE_LIMIT_CODES = ("D1206", "D1208")
+
+
+def _fluoride_no_age_limit(values: dict) -> list[dict]:
+    out = []
+    for code in _NO_AGE_LIMIT_CODES:
+        key = code.lower()
+        pct = str(values.get(key) or "").strip()
+        m = re.search(r"\d+(?:\.\d+)?", pct)
+        if not m or float(m.group()) <= 0 or re.search(r"not\s*covered", pct, re.IGNORECASE):
+            continue
+        if str(values.get(f"{key}__age") or "").strip():
+            continue
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{key}__age", "label": f"{code} · Age Limit"})
     return out

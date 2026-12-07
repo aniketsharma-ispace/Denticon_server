@@ -54,14 +54,13 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Jefferson's list
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
+    "Pre-Authorize over",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
@@ -142,6 +141,9 @@ def _reflow_wrapped(lines: list[str]) -> list[str]:
 
     Only a first piece that is NOT itself a complete label may absorb a
     follower, so two genuinely separate labels are never fused.
+
+    A long question can wrap over four lines on a narrow column — Rachel
+    Dent's "Are Posterior / Composites / Downgraded To / Amalgam?".
     """
     out = list(lines)
     for _ in range(3):                      # a cell can wrap more than once
@@ -151,7 +153,7 @@ def _reflow_wrapped(lines: list[str]) -> list[str]:
         while i < len(out):
             joined = None
             if _norm_label(out[i]) not in _STOP_LABELS:
-                for take in (3, 2):         # longest wrap first
+                for take in (4, 3, 2):      # longest wrap first
                     if i + take > len(out):
                         continue
                     cand = " ".join(out[i:i + take])
@@ -169,6 +171,68 @@ def _reflow_wrapped(lines: list[str]) -> list[str]:
         if not changed:
             break
     return out
+
+
+def _rejoin_page_split_labels(lines: list[str]) -> list[str]:
+    """
+    Put back a label that a page break cut in two.
+
+    A row near the bottom of a page keeps its first words and its values there,
+    and the rest of its label is printed alone at the top of the next page,
+    under the repeated table header:
+
+        D4910 Perio / 4X1Year / 100% / NH / Benefit Name / Frequency / … /
+        History / Maintenance                                  (Rachel Dent)
+
+        When Is First Perio / 30 DAYS / Benefit Name / … / History /
+        Maintenance Allowed / After SRP ?                    (Raquel Goshe)
+
+    Where a label is nowhere on the sheet whole, a line reading exactly its
+    first words is that label, provided the rest of it turns up — on one to
+    three lines — straight after a "Benefit Name" header within the next few
+    lines. The line is given its full label and the orphan removed. The head
+    must be at least two words.
+    """
+    out = list(lines)
+    normed = [_norm_label(line) for line in out]
+    for field in _SPEC:
+        if field.get("derived"):
+            continue
+        for label in [field["label"], *field.get("aliases", ())]:
+            words = label.split()
+            if len(words) < 3:
+                continue
+            if _norm_label(label) in normed:
+                break                       # the full label is on the sheet
+            if _join_split_label(out, normed, label, words):
+                break
+    return out
+
+
+def _join_split_label(out: list[str], normed: list[str], label: str, words: list[str]) -> bool:
+    """Rejoin one page-split label in place; True when it was found and joined."""
+    for k in range(len(words) - 1, 1, -1):
+        head, tail = _norm_label(" ".join(words[:k])), _norm_label(" ".join(words[k:]))
+        if not head or not tail:
+            continue
+        for i, line in enumerate(normed):
+            if line != head:
+                continue
+            window_end = min(i + 16, len(out))
+            if "benefit name" not in normed[i + 1:window_end]:
+                continue
+            first = normed.index("benefit name", i + 1)
+            for j in range(first + 1, window_end):
+                for span in (1, 2, 3):
+                    if j + span > len(out):
+                        break
+                    if _norm_label(" ".join(out[j:j + span])) == tail:
+                        out[i] = label
+                        normed[i] = _norm_label(label)
+                        del out[j:j + span]
+                        del normed[j:j + span]
+                        return True
+    return False
 
 
 # Page furniture that sits directly after the last table row.
@@ -545,7 +609,7 @@ def sabrina_marker_count(text: str) -> int:
 
 def parse_sabrina_text(text: str) -> dict:
     """Pull every spec'd field out of already-extracted Sabrina PDF text."""
-    lines = _reflow_wrapped(_split_lines(text))
+    lines = _rejoin_page_split_labels(_reflow_wrapped(_split_lines(text)))
 
     values: dict[str, str | None] = {}
     cursor: dict[int, int] = {}     # line index → words already claimed
@@ -573,11 +637,15 @@ def parse_sabrina_text(text: str) -> dict:
         log.warning("Sabrina labels not found in PDF (%d): %s",
                     len(missing_labels), ", ".join(missing_labels))
 
-    # The fee schedule also says which Delta network an in-network office
-    # belongs to — "GA - DD GP Premier B" is Premier, "#3 MI - DD LITE Pr Reg6"
-    # is PPO — and so which Benefits Search the sheet is read against.
-    # Jefferson lists it as a field, so it has already been read above.
-    fee_schedule = values.get("fee_schedule")
+    # The fee schedule is not audited, but it says which Delta network an
+    # in-network office belongs to — "GA - DD GP Premier B" is Premier,
+    # "#3 MI - DD LITE Pr Reg6" is PPO — and so which Benefits Search the
+    # sheet is read against. Kept beside the fields, not among them.
+    fee_schedule, _ = _find_value(lines, {"key": "fee_schedule", "label": "Fee Schedule",
+                                          "kind": "text"}, cursor)
+    # Jefferson's sheet reads "Fee Schedule" as a row of its own, which
+    # uses the line up before this lookup.
+    fee_schedule = fee_schedule or values.get("fee_schedule")
 
     return {
         "fields": values,

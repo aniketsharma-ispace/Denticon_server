@@ -1,27 +1,13 @@
 """
-Delta Dental's part of Jefferson's Sabrina Fill Form prefill.
-
-Copied from sabrina/star_dental/carriers/delta_dental/prefill.py on 12/03/2026
-for Jefferson's Fill Form (Sabrina ClientID 11). Question names are
-Jefferson's; notes naming Star say where a rule came from. Fields
-Jefferson's form does not have (Calendar/Fiscal, Plan Start Day, Plan
-Type, Family Preventative/Diagnostic?) are dropped in
-sabrina/jefferson/prefill.py, so this file can stay close to Star's.
+Delta Dental's part of the Sabrina Fill Form prefill.
 
 sabrina/jefferson/prefill.py does the common work and calls these.
-Change Delta Dental here; other carriers have their own carriers/<carrier>/prefill.py,
-and Smile Partners has its own copy of this folder.
+Change Delta Dental here; other carriers have their own carriers/<carrier>/prefill.py.
 """
 
 import json
 import re
 from datetime import date, datetime, timedelta
-
-
-# Jefferson's plan percentages (Preventative (D0120), Diagnostics (D0220),
-# Basic (D2160), Major (D2740)) are read for every carrier alike in
-# sabrina/jefferson/prefill.py, so this carrier adds none of its own.
-FORM_ONLY_SPEC: list[dict] = []
 
 
 def scrape_network(portal_raw: dict) -> str | None:
@@ -37,24 +23,32 @@ def scrape_network(portal_raw: dict) -> str | None:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  FILL FORM CELLS STAR'S AUDIT DOESN'T READ (11/30)
+#  FILL FORM CELLS THE AUDIT DOESN'T READ (11/26 review, DDINS QA sheet)
 # ══════════════════════════════════════════════════════════════════════════════
-# Blank on every Star fill from Delta Dental, while Star's Toolkit, Cigna,
-# DD MO and DD RI fill them. Read only from what Delta's site states.
 
-# "Calendar Individual Maximum Accumulation period for this program
-# (1/1/2026 - 12/31/2026)", "Contract Family Deductible … (7/1/2026 - 6/30/2027)".
-_PERIOD_RE = re.compile(r"^\s*(calendar|contract|benefit|plan|policy|fiscal)\b.*?\((\d{1,2})/(\d{1,2})/\d{4}",
-                        re.IGNORECASE)
 _CALENDAR_RE = re.compile(r"\bcalendar\s+year\b", re.IGNORECASE)
 _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
-# Member type → Relation to Insured in Star's options. "Dependent" also covers
-# a spouse on Delta's site, so it is left to the user.
-_RELATIONS = (
-    (r"^\s*(?:subscriber|self|primary)\b", "Self"),
-    (r"^\s*spouse\b|domestic\s+partner", "Spouse"),
-    (r"^\s*(?:child|son|daughter)\b", "Child"),
-)
+
+
+def _plan_type(raw: dict) -> str | None:
+    """The member's plan ("Delta Dental PPO") → PPO. Other products are left to the user."""
+    plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
+    plans += [str(m.get("plan") or "") for m in ((raw.get("tabs") or {}).get("family_members") or [])
+              if isinstance(m, dict)]
+    return "PPO" if any(re.search(r"\bPPO\b", p, re.IGNORECASE) for p in plans) else None
+
+
+def _calendar_or_fiscal(raw: dict) -> str | None:
+    """
+    Delta INS has no plan-year field. The benefit limitations say which year a
+    limit counts in: "within a calendar year" → Calendar; contract / benefit /
+    plan year → Fiscal. Both or neither → left to the user (user decision, 11/26).
+    """
+    text = json.dumps((raw.get("tabs") or {}).get("benefits_search") or {})
+    cal, fis = bool(_CALENDAR_RE.search(text)), bool(_FISCAL_RE.search(text))
+    if cal != fis:
+        return "Calendar" if cal else "Fiscal"
+    return None
 
 
 
@@ -98,94 +92,127 @@ def _frequency_not_available(values: dict) -> list[dict]:
     return out
 
 
-def form_only(view: dict, values: dict) -> list[dict]:
-    """
-    Relation to Insured, Plan Type, Calendar/Fiscal Year, the plan year's start
-    Day, Family Preventative / Diagnostic? and Ortho Maximum Covered.
-    """
-    raw = values.get("_raw") or {}
-    tabs = raw.get("tabs") or {}
-    overview = tabs.get("overview") or {}
-    maximums = [r for r in overview.get("maximums") or [] if isinstance(r, dict)]
-    deductibles = [r for r in overview.get("deductibles") or [] if isinstance(r, dict)]
+# ── AI Extension Findings 12/03 (Apps 363880, 353217, 351299) ───────────────
+
+# primary_patient's "Member type" → Smile's RELATION TO INSURED options (as the
+# other Smile carriers: a child is Dependent).
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter|dependent|student", "Dependent"),
+)
+
+# The "Orthodontic Payment" provision's wording → the form's Ortho Payment
+# Timing option. Wording that names no schedule ("the remaining orthodontic
+# benefit will be paid within 12 months") is left to the user.
+_ORTHO_TIMING = (
+    (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full", "One Time"),
+    (r"semi[\s-]*annual|semi[\s-]*yearly|every\s+six\s+months", "Semi Yearly"),
+    (r"quarterly|every\s+three\s+months", "Quarterly"),
+    (r"monthly|each\s+month|every\s+month", "Monthly"),
+    (r"\bannual(?:ly)?\b|\byearly\b|once\s+a\s+year", "Yearly"),
+)
+
+
+def _relation(raw: dict) -> str | None:
+    member = str(((raw.get("primary_patient") or {}).get("static_fields") or {}).get("Member type") or "")
+    if not member.strip():
+        return None
+    return next((option for pattern, option in _RELATIONS if re.search(pattern, member, re.IGNORECASE)), None)
+
+
+def _ortho_covered(values: dict) -> bool | None:
+    """Ortho Coverage's %: True above 0, False at 0 / Not Covered, None when not stated."""
+    text = str(values.get("ortho_coverage") or "").strip()
+    if not text:
+        return None
+    return _covered(text)
+
+
+def _ortho_maximum_type(raw: dict) -> str | None:
+    """A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly."""
+    for row in ((raw.get("tabs") or {}).get("overview") or {}).get("maximums") or []:
+        if not isinstance(row, dict):
+            continue
+        if not any("orthodont" in str(t).lower() for t in row.get("treatment_types") or []):
+            continue
+        m = re.search(r"\d[\d,]*(?:\.\d+)?", str(row.get("amount") or ""))
+        if not m or float(m.group().replace(",", "")) <= 0:
+            continue
+        return "Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly"
+    return None
+
+
+def _ortho_payment_timing(raw: dict) -> str | None:
+    tab = (raw.get("tabs") or {}).get("plan_provisions") or []
+    rows = tab.get("rows") if isinstance(tab, dict) else tab
+    for row in rows or []:
+        if not isinstance(row, dict) or "orthodontic payment" not in str(row.get("provision_name") or "").lower():
+            continue
+        text = str(row.get("description") or "")
+        return next((option for pattern, option in _ORTHO_TIMING if re.search(pattern, text, re.IGNORECASE)), None)
+    return None
+
+
+def _findings_1203(raw: dict, values: dict) -> list[dict]:
     out = []
 
-    def add(name, value, level, source, label):
-        if value:
-            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+    def field(name, value, level, source, label):
+        out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
 
-    fields = (raw.get("primary_patient") or {}).get("static_fields") or {}
-    member_type = next((str(v) for k, v in fields.items() if str(k).strip().lower() == "member type"), "")
-    add("demographic.relationToInsured",
-        next((v for pattern, v in _RELATIONS if re.search(pattern, member_type, re.I)), None),
-        "appointment", "primary_patient.static_fields.Member type", "Relation to Insured")
+    relation = _relation(raw)
+    if relation:
+        field("demographic.relationToInsured", relation, "appointment",
+              "primary_patient.static_fields.Member type", "Relation to Insured")
 
-    # Plan Type — the member's plan ("Delta Dental PPO") → PPO, as Smile
-    # Partners' copy reads it. Other products are left to the user.
-    plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
-    plans += [str(m.get("plan") or "") for m in tabs.get("family_members") or [] if isinstance(m, dict)]
-    if any(re.search(r"\bPPO\b", p, re.I) for p in plans):
-        add("insuranceDetails.planType", "PPO", "plan", "primary_patient.plan", "Plan Type")
+    covered = _ortho_covered(values)
+    if covered is False:
+        # Ortho not covered: the ortho maximum and amount used are 0, as the
+        # audit already says where it reads them (App 363880: left blank).
+        for key, name, label in (("ortho_max", "benefitsInfo.orthoMaximumAmount", "Ortho Maximum$"),
+                                 ("ortho_max_paid", "benefitsInfo.orthoUsedAmount",
+                                  "Orthodontics Used Amount $")):
+            if not str(values.get(key) or "").strip():
+                field(name, "0", "appointment", "ortho_coverage (Not Covered)", label)
+    elif covered:
+        kind = _ortho_maximum_type(raw)
+        if kind:
+            field("benefitsInfo.orthoMaximumCovered", kind, "appointment",
+                  "overview.maximums", "Ortho Maximum Covered")
+        timing = _ortho_payment_timing(raw)
+        if timing:
+            out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
+                        "source": "plan_provisions (Orthodontic Payment)", "label": "Ortho Payment Timing"})
 
-    # Calendar / Fiscal and Day — the maximum's / deductible's accumulation
-    # period ("Calendar … (1/1/2026 - 12/31/2026)"); without one, the benefit
-    # limitations' "within a calendar year" / "contract year", as Smile reads them.
-    period = next((m for m in (_PERIOD_RE.search(str(r.get("type") or "")) for r in maximums + deductibles) if m),
-                  None)
-    if period:
-        add("insuranceDetails.calendarorfiscal", "Calendar" if period.group(1).lower() == "calendar" else "Fiscal",
-            "plan", "overview accumulation period", "Calendar/Fiscal Year")
-        add("insuranceDetails.planDay", str(int(period.group(3))), "plan", "overview accumulation period",
-            "Plan Start Day")
-    else:
-        text = json.dumps(tabs.get("benefits_search") or {})
-        cal, fis = bool(_CALENDAR_RE.search(text)), bool(_FISCAL_RE.search(text))
-        if cal != fis:
-            add("insuranceDetails.calendarorfiscal", "Calendar" if cal else "Fiscal", "plan",
-                "benefits_search limitations", "Calendar/Fiscal Year")
-
-    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — whether the deductible applies
-    # to preventive / diagnostic work is decided code by code (D0120's, D0220's
-    # benefit), for the plan's one deductible, so the family answers are the
-    # individual ones (as Star's other carriers, 11/30). Not the deductible's
-    # treatment-type list: that is its general scope, which names Diagnostic on
-    # plans that waive it for diagnostic codes. Only where Delta lists a
-    # family deductible.
-    if any(re.search(r"\bfamily\b", str(r.get("type") or ""), re.I) for r in deductibles):
-        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
-                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
-            add(f"insuranceDetails.{name}", {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
-                "plan", key, label)
-
-    # Ortho Maximum Covered — a lifetime maximum naming Orthodontics (the one
-    # whose amount fills Ortho Maximum$) → Lifetime; orthodontics only under a
-    # calendar / contract maximum → Yearly.
-    ortho = [r for r in maximums if any("orthodont" in str(t).lower() for t in r.get("treatment_types") or [])]
-    kinds = [str(r.get("type") or "").lower() for r in ortho]
-    add("benefitsInfo.orthoMaximumCovered",
-        "Lifetime" if any("lifetime" in k for k in kinds)
-        else "Yearly" if any(re.search(r"calendar|contract|benefit|plan", k) for k in kinds) else None,
-        "appointment", "overview.maximums[Orthodontics].type", "Ortho Maximum Covered")
-    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
-    # covered benefit?" — the Yes/No beside D8090's Percentage follows that %,
-    # as on Star's Toolkit and DD MO (12/01; DD INS 12/02, Tracie Domino: 50%
-    # filled, Yes/No left blank): above 0% Yes, 0% / Not Covered No.
-    pct = str(values.get("d8090") or "").strip()
-    if re.search(r"not\s*covered", pct, re.I):
-        covered = "No"
-    else:
-        m = re.search(r"(\d+(?:\.\d+)?)", pct)
-        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
-    if covered:
-        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
-                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
-    out += _frequency_not_available(values)
+    # D4341 Quads: Delta INS never states them; a covered D4341 is 4, as
+    # Aetna's standard value (Apps 353217 / 351299). Not covered: left blank.
+    # Jefferson (12/07): Smile's default, not applied; quads only where stated.
+    if False and _covered(values.get("d4341")) and not str(values.get("d4341__age") or "").strip():
+        out.append({"code": "D4341", "column": "quads", "value": "4", "level": "plan",
+                    "source": "default (D4341 covered)", "label": "D4341 Quads"})
     return out
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  WAITING PERIODS (ported from Smile's DD INS prefill, 12/02)
-# ══════════════════════════════════════════════════════════════════════════════
+def form_only(view: dict, values: dict) -> list[dict]:
+    """
+    Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
+    plan); Relation to Insured, ortho maximum / used / covered / payment
+    timing and D4341 Quads (12/03).
+    """
+    raw = values.get("_raw") or {}
+    out = []
+    plan_type = _plan_type(raw)
+    if plan_type:
+        out.append({"name": "insuranceDetails.planType", "value": plan_type, "level": "plan",
+                    "source": "primary_patient.plan", "label": "Plan Type"})
+    cal = _calendar_or_fiscal(raw)
+    if cal:
+        out.append({"name": "insuranceDetails.calendarorfiscal", "value": cal, "level": "plan",
+                    "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
+    out += _findings_1203(raw, values)
+    out += _frequency_not_available(values)
+    return out
+
 
 def _parse_date(text) -> date | None:
     for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
@@ -213,9 +240,7 @@ def waiting_periods(view: dict) -> list[dict]:
     The Waiting Periods tab: each row's dates and the services it covers. A
     Basic / Major row is given when its representative code is listed, even if
     the waiting period has already ended (user decision, 11/26: the plan's
-    waiting period is recorded, not only one still running). Ported from
-    Smile's DD INS prefill 12/02: Star's fill answered "No" with no rows on
-    plans with a Basic or Major waiting period.
+    waiting period is recorded, not only one still running).
     """
     from ...prefill import _WAITING_CODES
 
@@ -235,3 +260,9 @@ def waiting_periods(view: dict) -> list[dict]:
                             "source": f"waiting_periods ({code})"})
                 break
     return out
+
+
+# The Add codes below the grid (D8090, D5995, D6057, D6058, D9310): one not
+# covered keeps Frequency NC and Percentage 0, as every other code (AI
+# Extension Findings 12/03, Apps 363880 / 353217 / 351299; user 12/03). This
+# replaces 11/26's blank Percentage, so the 11/26 `adjust_grid` hook is gone.

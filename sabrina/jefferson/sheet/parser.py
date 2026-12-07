@@ -54,14 +54,13 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Jefferson's list
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
+    "Pre-Authorize over",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
@@ -224,6 +223,21 @@ def _any_label_at(words: list[str], i: int) -> bool:
     for lbl in _LABELS_BY_FIRST.get(norm.split()[0], ()):
         if _label_span(words, i, lbl):
             return True
+    return False
+
+
+def _inside_known_label(words: list[str], position: int, target: str) -> bool:
+    """Prevent a short field label from matching inside a longer printed label."""
+    for start in range(position):
+        first = _norm_label(words[start]).split()
+        if not first:
+            continue
+        for label in _LABELS_BY_FIRST.get(first[0], ()):
+            if label == target:
+                continue
+            span = _label_span(words, start, label)
+            if span and position < start + span:
+                return True
     return False
 
 
@@ -437,7 +451,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not _label_hit(lines, field, i, p, span):
+                if not _label_hit(lines, field, i, p, span) or _inside_known_label(words, p, target):
                     continue
 
                 # (a) value on the label's own line, up to the next label

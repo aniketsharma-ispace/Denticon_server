@@ -1,21 +1,23 @@
 """
-Jefferson — a Sabrina client.
+Jefferson Dental & Orthodontics — the Sabrina client (ClientID 11).
 
-This client works in Sabrina rather than Denticon and exports a patient
-insurance-breakdown PDF from it, which this folder audits field by field
-against the insurance portal. The portal readers under `portals/` and the breakdown
-builder in `breakdown.py` belong to Jefferson alone: DCA, Smile Partners and
-Star Dental keep their own copies, so a change made for one client can never
-reach another.
+Rebuilt 12/07/2026 from Smile Partners' folder, the client built for all 10
+payers (Aetna, Cigna, Delta Dental INS, DD NJ, DD RI, DD MO, DD Toolkit,
+Guardian, MetLife, UCCI): the portal readers (`portals/`), the breakdown
+builder, each carrier's parser, rules and Fill Form extras are Smile's copies,
+kept in this folder so a change here never reaches Smile or Star. On top of
+that, Jefferson's own:
 
-Everything here began on 2026-10-26 as a copy of `sabrina/star_dental/`. On
-2026-12-03 the field list was rebuilt from the live "Jefferson Dental" tab of
-"Updated Sabrina Codes & C Q's Data - All Clients.xlsx" (the older "Jefferson"
-tab does not fit the live Fill Form) and checked against a real Jefferson
-Insurance Plan Breakdown (Austin, 11/25/2026); each row also names its Fill
-Form label (Aniket's mapping), which `prefill.py` uses to fill Sabrina's Fill
-Form (ClientID 11). The portal readers and carrier rules are still Star
-Dental's. Where their sheet or their rules differ, change this folder only.
+  * each carrier's `spec.py` is Jefferson's sheet ("Jefferson Dental" tab,
+    144 rows; its Insurance Plan Breakdown's labels; its Fill Form's rows from
+    Aniket's mapping), generated so a row reads its value the way Smile's
+    copy of that carrier does;
+  * `transforms.py` turns a carrier's reading into the Yes/No Jefferson asks
+    (Prep / Seat, COB nonduplication, 2 quads per day);
+  * `prefill.py` sends everything onto Jefferson's Fill Form and leaves out
+    what it has no row for;
+  * Smile's own business decisions are left out (RULES.md, "Jefferson"): the
+    rules about reading a portal stay, Smile's team defaults do not.
 
 A BPO team working in Sabrina exports a patient insurance-breakdown PDF.
 There is nothing to plan-match — Sabrina gives one record, not a list of
@@ -56,6 +58,19 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     return result
 
 
+def read_portal_pdf(pdf_bytes: bytes) -> dict | None:
+    """
+    A carrier PDF this client reads itself, as that carrier's export — or None
+    to leave it to the shared PDF parser.
+
+    Guardian's Dental Eligibility page saved as a PDF is read into the same
+    shape the extension downloads (`portals/guardian_pdf.py`); the shared
+    parser's Guardian reading is DCA's, too thin for this audit.
+    """
+    from .portals.guardian_pdf import read_guardian_eligibility_pdf
+    return read_guardian_eligibility_pdf(pdf_bytes)
+
+
 async def audit_sabrina_pdf(pdf_bytes: bytes, portal_raw: dict) -> dict:
     """
     Full path: Sabrina PDF bytes + portal export → comparison payload, run
@@ -82,5 +97,6 @@ __all__ = [
     "detect_carrier",
     "is_sabrina_pdf",
     "parse_sabrina_pdf",
+    "read_portal_pdf",
     "sabrina_marker_count",
 ]

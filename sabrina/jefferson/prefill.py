@@ -2,9 +2,15 @@
 Jefferson Dental & Orthodontics — prefilling Sabrina's Fill Form from a
 portal export.
 
-Jefferson's own copy of sabrina/star_dental/prefill.py (one folder per client:
-a change here never reaches Star Dental or Smile Partners). Sabrina ClientID
-11; main.py sends a Fill Form here when the page says so.
+Sabrina ClientID 11; main.py sends a Fill Form here when the page says so.
+
+Rebuilt 12/07 on Smile Partners' engine and carrier layer (all 10 payers:
+Aetna, Cigna, Delta Dental INS, DD NJ, DD RI, DD MO, DD Toolkit, Guardian,
+MetLife, UCCI), so every carrier's portal is read as Smile's copy reads it,
+minus Smile's own business decisions (RULES.md, "Jefferson"). Jefferson's own
+form is the target: everything a carrier hook sends in Smile's names goes
+through `_to_jefferson` onto Jefferson's rows, or is dropped where Jefferson's
+form has no such row.
 
 Jefferson's form, as Aniket mapped the live Fill Form against the "Jefferson
 Dental" tab of the All Clients Excel (12/03/2026), and as its Insurance Plan
@@ -57,6 +63,7 @@ from importlib import import_module
 
 from .carriers import carrier_rules
 from .sheet.spec import _SPEC as _SHEET_SPEC
+from .transforms import jefferson_value
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -98,6 +105,8 @@ FORM_FIELDS: dict[str, tuple[str, str]] = {
     # Lifetime Maximum $ / ORTHO USED AMOUNT. No ortho deductible on Jefferson's form.
     "ortho_max":       ("benefitsInfo.orthoMaximumAmount",                  "appointment"),
     "ortho_max_paid":  ("benefitsInfo.orthoUsedAmount",                     "appointment"),
+    # "Is Orthodontics a Lifetime or Yearly Benefit?" (NJ's reader states it).
+    "ortho_lifetime_or_yearly": ("benefitsInfo.orthoMaximumCovered",          "appointment"),
 }
 
 # On every carrier's Fill Form but not Jefferson's (Aniket, 12/03: "In the
@@ -152,7 +161,10 @@ def _squash(label: str) -> str:
 # Every question on Jefferson's sheet, named by its form label without spaces
 # and found by that label as a fallback (`*`: anything after it).
 _SHEET_QUESTIONS = {f["key"]: f for f in _SHEET_SPEC
-                    if f["section"] == "Clauses" and f.get("kind") in ("yesno", "text") and f.get("form_label")}
+                    if f["section"] == "Clauses" and f.get("kind") in ("yesno", "text") and f.get("form_label")
+                    # Printed as a question on the sheet, but it is Sabrina's Ortho
+                    # Maximum Covered field (FORM_FIELDS), which the carriers fill.
+                    and f["key"] != "ortho_lifetime_or_yearly"}
 
 # Questions that are a cell on a code's row rather than a row of their own
 # (the Excel's Confirmative column on that code): spec key → (code, column).
@@ -282,13 +294,26 @@ def carrier_prefill(portal_raw: dict):
                                               audited: Fill Form cells the sheet
                                               doesn't print (optional)
       waiting_periods(view)   -> [row, …]     Basic / Major rows    (optional)
+      adjust_grid(grid)       -> grid         carrier-only grid rules (optional)
       scrape_network(raw)     -> "In"/"Out"   the network the scrape was taken
                                               for, when the portal scrapes one
                                               network only (Cigna)   (optional)
+      prefill_export(raw)     -> raw          the export recast into the shape the
+                                              audit's readers take, when the
+                                              extension exports a newer shape the
+                                              audit has not caught up with (DD MO
+                                              1.67 single-network)   (optional)
       form_frequency(value)   -> str | None   a grid Frequency in the carrier's
                                               own words ("1X60Months" for MetLife's
                                               "1 TIME IN 60 MONTHS"); None falls
                                               back to the shared reading (optional)
+      unusable(raw)           -> str | None   why this export cannot fill the form
+                                              at all (Guardian's answer with no
+                                              benefits in it); the fill is refused
+                                              with that message (optional)
+
+    A form_only grid item with "replace": True takes the place of the cell the
+    spec read for the same code and column, instead of being added beside it.
     """
     try:
         _key, rules = carrier_rules(portal_raw)
@@ -342,8 +367,13 @@ def portal_values(portal_raw: dict, network: str) -> tuple[str, dict, list[dict]
     key, rules = carrier_rules(portal_raw)
     portal = import_module(f"{rules.__name__}.portal")
     spec = import_module(f"{rules.__name__}.spec")._SPEC
+    hooks = carrier_prefill(portal_raw)
+    # A newer export the audit's readers don't take yet, recast for them (DD MO 1.67).
+    recast = _hook(hooks, "prefill_export")
+    if recast:
+        portal_raw = recast(portal_raw)
     # Fill Form cells the sheet doesn't print: read the same way, never audited.
-    extra = list(getattr(carrier_prefill(portal_raw), "FORM_ONLY_SPEC", None) or []) + FORM_ONLY_SPEC
+    extra = list(getattr(hooks, "FORM_ONLY_SPEC", None) or []) + FORM_ONLY_SPEC
     for f in extra:
         if f["key"] not in {s["key"] for s in spec}:
             spec = list(spec) + [f]
@@ -475,7 +505,9 @@ def _history(value) -> str | None:
     text = str(value).strip()
     if text.upper() in ("NH", "NO HISTORY"):
         return "NH"
-    dates = [_date(d) for d in re.split(r"[,;]\s*", text)]
+    # Cigna gives several visits one per line ("08/04/2026\n01/28/2026");
+    # other portals separate them with commas.
+    dates = [_date(d) for d in re.split(r"[,;\n]\s*", text)]
     dates = [d for d in dates if d]
     return ", ".join(dates) if dates else None
 
@@ -527,7 +559,11 @@ def _frequency(value, vocab=None) -> str | None:
         if span == "lifetime":
             return f"{count}XLifetime"
         span = int(span)
-        return f"{count}X{span // 12}Year" if span % 12 == 0 else f"{count}X{span}Month"
+        # Keep the unit the portal states (BPO feedback, 12/02): Cigna's
+        # "Once Per 36 Consecutive Months" is 1X36Months, not 1X3Year.
+        if re.search(r"\bmonths?\b", text, re.IGNORECASE) or span % 12:
+            return f"{count}X{span}Months"
+        return f"{count}X{span // 12}Year"
     return text
 
 
@@ -554,7 +590,7 @@ def _yesno(value) -> str | None:
 
 
 # COORDINATION OF BENEFITS is a dropdown: the portal's wording → its option.
-# Star's copy of the team rule of 11/26 (RULES.md; Smile Partners has its own).
+# A plain "always the primary plan" / standard rule is Standard (user, 11/26).
 _COB_OPTIONS = (
     (r"non[\s-]*dup", "Non-Duplicate"),
     (r"carve[\s-]*out", "Carve-Out Clause"),
@@ -567,14 +603,14 @@ _COB_OPTIONS = (
 
 def _cob_option(value) -> str | None:
     text = str(value or "").strip()
-    return next((option for pattern, option in _COB_OPTIONS
-                 if re.search(pattern, text, re.IGNORECASE)), None)
+    for pattern, option in _COB_OPTIONS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return option
+    return None
 
 
 def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None) -> str | None:
     """A portal value rewritten for its Fill Form input, or None to leave it empty."""
-    if spec_key == "cob":
-        return _cob_option(value)
     if aspect == "hist":
         return _history(value)
     if aspect == "freq":
@@ -591,6 +627,8 @@ def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None)
         return _date(value)
     if kind in ("yesno", "network"):
         return _yesno(value)
+    if spec_key == "cob":
+        return _cob_option(value)
     text = str(value).strip()
     return text or None
 
@@ -652,6 +690,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 f"on the form says {picked}. Change IN OR OON to {scraped}, or scrape the portal "
                 f"again with an {words[picked]} option picked.")
         network = scraped
+    refusal = _hook(carrier_prefill(portal_raw), "unusable")
+    reason = refusal(portal_raw) if refusal else None
+    if reason:
+        raise ValueError(reason)
     carrier, values, spec = portal_values(portal_raw, network)
     by_key = {f["key"]: f for f in spec}
     net = _NETWORKS[str(network).strip().lower()]
@@ -675,6 +717,14 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                                "source": key, "label": field["label"]})
             continue
 
+        if key in GRID_ROWS:
+            row, column = GRID_ROWS[key]
+            value = _age_limit(raw)
+            if value is not None:
+                grid.append({"code": row, "column": column, "value": value, "level": "plan",
+                             "source": key, "label": field.get("form_label") or field["label"]})
+            continue
+
         if key in QUESTION_CELLS:
             code, column = QUESTION_CELLS[key]
             value = _yesno(raw)
@@ -685,29 +735,15 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
         if key in GRID_QUESTIONS:
             value = _yesno(raw) if field["kind"] == "yesno" else str(raw).strip()
-            name = GRID_QUESTIONS[key]
-            if value and name in _QUESTION_WORDS:
-                value = _QUESTION_WORDS[name].get(value.lower(), value)
             if value:
-                item = {"question": name, "value": value,
-                        "level": "plan", "source": key, "label": field.get("form_label") or field["label"]}
-                if QUESTION_ALIASES.get(name):
-                    item["aliases"] = QUESTION_ALIASES[name]
-                questions.append(item)
-            continue
-
-        if key in GRID_ROWS:
-            row, column = GRID_ROWS[key]
-            aspect = {"frequency": "freq", "ageLimit": "age"}[column]
-            value = _form_value(key, field["kind"], aspect, raw, vocab)
-            if value is not None:
-                grid.append({"code": row, "column": column, "value": value, "level": "plan",
-                             "source": key, "label": field["label"]})
+                questions.append({"question": GRID_QUESTIONS[key], "value": value,
+                                  "level": "plan", "source": key,
+                                  "label": field.get("form_label") or field["label"]})
             continue
 
         target = _grid_target(field, by_key)
         if target and (field.get("row_key") or key) == _ORTHO_COVERAGE_KEY:
-            target = ("Coverage", target[1])
+            target = ("Coverage", target[1])     # its own row on Jefferson's form
         if target:
             code, column = target
             aspect = "pct" if column == "percentage" else field.get("aspect")
@@ -720,17 +756,17 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             if value is None:
                 value = _form_value(key, field["kind"], aspect, raw, vocab)
             if value is not None:
-                item = {"code": code, "column": column, "value": value,
-                        # History changes every visit; the rest is the plan's.
-                        "level": "appointment" if column == "history" else "plan",
-                        "source": key, "label": field["label"]}
-                if GRID_ALIASES.get(code):
-                    item["aliases"] = GRID_ALIASES[code]
-                grid.append(item)
+                grid.append({"code": code, "column": column, "value": value,
+                             # History changes every visit; the rest is the plan's.
+                             "level": "appointment" if column == "history" else "plan",
+                             "source": key, "label": field["label"]})
 
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
     fields += _met_flags(values)
+    grid_hook = _hook(hooks, "adjust_grid")
+    if grid_hook:
+        grid = grid_hook(grid)
     reader = _hook(hooks, "form_only")
     if reader:
         try:
@@ -745,17 +781,19 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 # (no value: the spec's reading is dropped, the cell left blank).
                 if item.pop("replace", False):
                     grid = [g for g in grid if (g["code"], g["column"]) != (item["code"], item["column"])]
-                if item.get("value") not in (None, ""):
-                    grid.append(item)
+                    if item.get("value") in (None, ""):
+                        continue
+                grid.append(item)
             else:
                 fields.append(item)
-    grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
-    fields = [f for f in fields if f["name"] not in _NOT_ON_FORM_FIELDS]
+
+    fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
-    for item in questions + grid:
-        labels = _form_labels(item)
-        if labels:
-            item["form_labels"] = labels
+    for item in grid + questions:
+        item.setdefault("form_labels", _form_labels(item))
+        # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
+        if item.get("code") in GRID_ALIASES:
+            item.setdefault("aliases", GRID_ALIASES[item["code"]])
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -789,6 +827,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         "waiting_periods": waiting,       # [{applies_to, period, unit, source}], plan level
         "checks": checks,
         "hints": hints,
+        # What a carrier read that Jefferson's form has no row for (not sent).
+        "not_on_jefferson_form": dropped,
         "left_for_user": [
             *([] if scraped else ["IN OR OON"]), "INS Fee Schedule",
             *([] if payer_hinted else ["Dental Exchange Payer Name / INS E-Claim Payer ID"]),
@@ -826,8 +866,16 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
     replacing any age the portal printed for it (BPO feedback, 11/25: "update
     age 0 whenever a code is not covered"). Only the age cells the client's
     spec has (D1206, D1208, D1351, D1510, Ortho); D4341's age is Quads.
+
+    A row with no Frequency cell (Ortho Coverage, D8080) says Not Covered by
+    its Percentage "0" alone (Cigna U80013272201, 12/02: Ortho Coverage 0,
+    Age Limit left blank).
     """
     not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    with_frequency = {g["code"] for g in grid if g["column"] == "frequency"}
+    not_covered |= {g["code"] for g in grid
+                    if g["column"] == "percentage" and str(g["value"]).strip() == "0"
+                    and g["code"] not in with_frequency}
     if not not_covered:
         return grid
     out = [g for g in grid if not (g["column"] == "ageLimit" and g["code"] in not_covered)]
@@ -875,6 +923,99 @@ def member_key(portal_raw: dict) -> tuple[str | None, str | None]:
     dob = values.get("patient_dob")
     return values.get("member_id"), norm_dob(dob) or dob
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  JEFFERSON'S FORM — the last step
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _jefferson_cells() -> set[tuple[str, str]]:
+    """Every (row, column) on Jefferson's grid, from its sheet spec and form-only rows."""
+    cells = set()
+    by_key = {f["key"]: f for f in _SHEET_SPEC}
+    for f in list(_SHEET_SPEC) + [r for r in FORM_ONLY_SPEC if r["section"] == "Coverage by CDT Code"]:
+        if f["section"] != "Coverage by CDT Code":
+            continue
+        parent = by_key.get(f.get("row_key") or f["key"]) or f
+        src = parent.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
+            continue
+        row = "Coverage" if parent["key"] == _ORTHO_COVERAGE_KEY else str(src[1]).upper()
+        column = _GRID_COLUMN.get(f.get("aspect") or "pct")
+        if column:
+            cells.add((row, column))
+    cells |= set(QUESTION_CELLS.values()) | {(c, "covered") for c in COVERED_ROWS} | set(GRID_ROWS.values())
+    return cells
+
+
+_JEFFERSON_CELLS = _jefferson_cells()
+_JEFFERSON_QUESTIONS = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS)
+
+# Smile's names for questions Jefferson asks another way, or not at all.
+_SMILE_PREP_OR_SEAT = ("AreMajorServicesPaidonPreporSeatdate?",)
+
+
+def _to_jefferson(fields: list, grid: list, questions: list) -> tuple[list, list, list, list]:
+    """
+    What the carrier layer (Smile's) sent, onto Jefferson's Fill Form:
+
+      * "Are Major Services Paid on Prep or Seat date?" → Jefferson's two rows,
+        "Are Major Services Paid on Prep?" and "-or- Seat?".
+      * D4341 Quads (a number) → "Restricts to only 2 quads per day?" on
+        D4341's row: 1–2 Yes, 3+ No.
+      * Anything Jefferson's form has no row for (Calendar/Fiscal, Plan Type,
+        Ortho Payment Timing, perio maintenance after SRP, D8080 Age Limit,
+        codes not on Jefferson's grid, …) is left out and listed.
+
+    The spec's own reading comes first; a carrier's extra for the same cell or
+    question is kept only when the spec read nothing there.
+    """
+    dropped = []
+
+    def drop(item, why):
+        dropped.append({"item": item.get("name") or item.get("question")
+                        or f'{item.get("code")} {item.get("column")}', "value": item.get("value"), "why": why})
+
+    out_fields, seen = [], set()
+    for f in fields:
+        if f["name"] in _NOT_ON_FORM_FIELDS:
+            drop(f, "not on Jefferson's form")
+        elif f["name"] not in seen:
+            seen.add(f["name"])
+            out_fields.append(f)
+
+    out_q, seen = [], set()
+    for q in questions:
+        items = [q]
+        if q["question"] in _SMILE_PREP_OR_SEAT:
+            items = []
+            for how, name, label in (("prep", "AreMajorServicesPaidonPrep?", "Are Major Services Paid on Prep?"),
+                                     ("seat", "-or-Seat?", "-or- Seat?")):
+                value = jefferson_value({"jefferson": how}, q.get("value"))
+                if value:
+                    items.append(dict(q, question=name, value=value, label=label))
+        for item in items:
+            if item["question"] not in _JEFFERSON_QUESTIONS:
+                drop(item, "not on Jefferson's form")
+            elif item["question"] not in seen:
+                seen.add(item["question"])
+                out_q.append(item)
+
+    out_g, seen = [], set()
+    for g in grid:
+        if g.get("column") == "quads":
+            value = jefferson_value({"jefferson": "quads_le2"}, g.get("value"))
+            if not value:
+                drop(g, "no same-day quadrant cap")
+                continue
+            g = dict(g, column="covered", value=value, label="Restricts to only 2 quads per day?")
+        cell = (g["code"], g["column"])
+        if cell not in _JEFFERSON_CELLS:
+            drop(g, "no such cell on Jefferson's grid")
+        elif cell not in seen:
+            seen.add(cell)
+            out_g.append(g)
+    return out_fields, out_g, out_q, dropped
+
+
 def _pct_state(value) -> bool | None:
     """True for a covered %, False for Not Covered / 0, None when unreadable."""
     text = str(value or "").strip()
@@ -891,7 +1032,9 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
     Yes/No rows Jefferson's form asks that the portal answers through
     coverage: "Is Orthodontics / Endodontic Treatment / Periodontic Treatment
     / Oral Surgery a Covered Benefit?", and the covered column of the D8080
-    and D8090 rows. A question a carrier already answered is left as it is.
+    and D8090 rows. Yes when any of the codes is covered above 0%, No when
+    every code the portal states is Not Covered / 0. A carrier's own answer
+    is kept.
     """
     pct = {g["code"]: g["value"] for g in grid if g["column"] == "percentage"}
     asked = {q["question"] for q in questions}
@@ -899,7 +1042,7 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         if name in asked:
             continue
         states = [_pct_state(pct[c]) for c in codes if c in pct]
-        states = [s for s in states if s is not None]
+        states = [x for x in states if x is not None]
         if not states:
             continue
         questions.append({"question": name, "value": "Yes" if any(states) else "No", "level": "plan",

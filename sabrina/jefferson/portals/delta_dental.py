@@ -11,6 +11,16 @@ from datetime import datetime
 from .common import _blank_present_end_date, _dollar
 
 
+# Sharing Histories sheet, DD INS (12/02): history a code takes from other codes
+# whatever the website's "Limitation may also apply to" column says.
+_DD_SHEET_HISTORY_FROM = {
+    'D0274': ('D0270', 'D0272'),
+    'D1110': ('D1120',),
+    'D1206': ('D1208',),
+    'D1208': ('D1206',),
+}
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DELTA DENTAL — provider portal export
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -686,12 +696,22 @@ def _normalize_dd_portal(raw):
                     and not _dd_names_network(matching, network)):
                 return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
             return _as_amounts(_dd_for_network(matching, network)[0])
-        # An empty deductible table is the portal stating there is none.
-        if not deductibles:
+        # An empty deductible table is the portal stating there is none. An
+        # export whose Overview tab never loaded — no maximums, deductibles or
+        # benefits overview at all (Andrew Barrs) — says nothing, and is not $0.
+        overview_read = any(isinstance(overview.get(k), list)
+                            for k in ('maximums', 'deductibles', 'benefits_overview'))
+        if not deductibles and overview_read:
             return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
         return {'total': '', 'used': '', 'remaining': ''}
 
     def _ortho_deductible():
+        # The sheet's "Orthodontics Deductible" is any deductible standing for
+        # orthodontics, calendar or lifetime (agreed with the team, 2026-11-04,
+        # replacing the lifetime-only rule of 2026-10-23): Madeline Kite's
+        # "Calendar Individual Deductible: Orthodontics, Oral & Maxillofacial
+        # Surgery, $50" is recorded as 50. It is kept out of the general
+        # deductible above either way.
         ortho = [r for r in deductibles
                  if isinstance(r, dict) and _dd_ortho_deductible_record(r)]
         individual = [r for r in ortho if 'individual' in str(r.get('type', '')).lower()]
@@ -783,6 +803,28 @@ def _normalize_dd_portal(raw):
                 for date in dates:
                     if date not in history_by_code[code]:
                         history_by_code[code].append(date)
+
+    # Sharing Histories sheet, DD INS (12/02): beyond the codes the website
+    # lists, D0270 and D0272 dates are D0274's, D1120 dates are D1110's, and
+    # D1206 and D1208 share both ways. A code's own Benefits Search dates count
+    # as its history here too, so they reach the other code.
+    for entry in tabs.get('benefits_search') or []:
+        if not isinstance(entry, dict) or not entry.get('code'):
+            continue
+        owner = str(entry['code']).upper().strip()
+        for r in entry.get('rows') or []:
+            if not isinstance(r, dict):
+                continue
+            for date in re.findall(r'\d{1,2}/\d{1,2}/\d{2,4}', str(r.get('service_date') or '')):
+                history_by_code.setdefault(owner, [])
+                if date not in history_by_code[owner]:
+                    history_by_code[owner].append(date)
+    for target, sources in _DD_SHEET_HISTORY_FROM.items():
+        for source in sources:
+            for date in list(history_by_code.get(source, [])):
+                history_by_code.setdefault(target, [])
+                if date not in history_by_code[target]:
+                    history_by_code[target].append(date)
 
     # ── per-code benefits ──────────────────────────────────────────────────
     procedures = []
@@ -923,6 +965,10 @@ def _normalize_dd_portal(raw):
             'ortho_deductible': _ortho_deductible(),
             # The scraper found the Deductibles table (it may still be empty).
             'deductible_table_read': isinstance(overview.get('deductibles'), list),
+            # The Overview tab's tables were read at all. An export where they
+            # never loaded carries none of maximums / deductibles / overview.
+            'overview_read': any(isinstance(overview.get(k), list)
+                                 for k in ('maximums', 'deductibles', 'benefits_overview')),
             'waiting_period_rows': _dd_waiting_rows(tabs.get('waiting_periods')),
             'claims_address_lines': address_lines,
             'procedure_count': len(procedures),
@@ -1019,9 +1065,28 @@ def _apply_dd_output_rules(data, normalized):
         data['ded_prev'] = 'No'
         data['ded_diag'] = 'No'
 
+    # A plan listing an individual deductible but no family one: the sheet's
+    # Family Deductible is three times the individual (the shared reader
+    # already derives it), and whatever has been used against the individual
+    # is used against the family too (agreed with the team, 2026-11-05) —
+    # Regina Norrish's $40 individual, all used, is $120 family with $40 paid.
+    individual = str((financials.get('deductible_ind') or {}).get('total') or '').strip()
+    family = str((financials.get('deductible_fam') or {}).get('total') or '').strip()
+    if (individual and individual.upper() not in ('N/A', 'NA') and _dd_amount(individual) > 0
+            and (not family or family.upper() in ('N/A', 'NA'))):
+        data['family_ded'] = f"{_dd_amount(individual) * 3:,.2f}"
+        data['family_ded_paid'] = data.get('indiv_ded_paid') or '0.00'
+
     # A plan may hold a deductible for orthodontics alone, separate from the
     # one the general work draws on. Where there is none the shared default of
     # zero already says so.
+    # The plan year is read from the annual maximum's accumulation period. With
+    # the Overview tab missing, the shared reader falls back to the member's
+    # effective date — Andrew Barrs's March for a January plan — so the month
+    # is left unstated instead.
+    if not meta.get('overview_read') and not meta.get('benefit_period_start'):
+        data['plan_year_start'] = ''
+
     ortho_ded = meta.get('ortho_deductible') or {}
     if ortho_ded.get('total'):
         data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')
