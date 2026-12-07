@@ -13,6 +13,7 @@ from sabrina.smile_partners.carriers.delta_dental_nj.audit import (
 )
 from sabrina.smile_partners.carriers.delta_dental_nj.parser import parse_sabrina_text
 from sabrina.smile_partners.portals.delta_dental_nj import _normalize_dd_nj_portal
+from sabrina.smile_partners.prefill import build_prefill
 
 
 def _export():
@@ -42,6 +43,53 @@ class DeltaDentalNjTests(unittest.TestCase):
         }
         self.assertEqual(procedures["D7210"]["benefit_level"], "80%")
         self.assertEqual(procedures["D2980"]["benefit_level"], "50%")
+
+    def test_explicit_relationship_is_preserved_and_mapped_to_relation_to_insured(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "patient_name": "Larry Powell",
+            "relationship": "Spouse",
+        })
+
+        normalized = _normalize_dd_nj_portal(portal)
+        relation_fields = [
+            field for field in build_prefill(portal, "In")["fields"]
+            if field["name"] == "demographic.relationToInsured"
+        ]
+        comparison = compare_sabrina_to_portal({"fields": {}}, portal)
+        comparison_rows = {
+            row["key"]: row
+            for section in comparison["sections"]
+            for row in section["rows"]
+        }
+
+        self.assertEqual(normalized["metlife_data"]["patient"]["relationship"], "Spouse")
+        self.assertEqual(normalized["subscriber_info"]["relation"], "Spouse")
+        self.assertEqual(normalized["subscriber_info"]["name"], "")
+        self.assertEqual(len(relation_fields), 1)
+        self.assertEqual(relation_fields[0]["value"], "Spouse")
+        self.assertEqual(comparison_rows["relation_to_subscriber"]["portal"], "Spouse")
+
+    def test_missing_relationship_is_not_guessed_as_self(self):
+        portal = _export()
+        portal["patient_info"]["patient_name"] = "Larry Powell"
+
+        normalized = _normalize_dd_nj_portal(portal)
+        relation_fields = [
+            field for field in build_prefill(portal, "In")["fields"]
+            if field["name"] == "demographic.relationToInsured"
+        ]
+        comparison = compare_sabrina_to_portal({"fields": {}}, portal)
+        comparison_rows = {
+            row["key"]: row
+            for section in comparison["sections"]
+            for row in section["rows"]
+        }
+
+        self.assertEqual(normalized["metlife_data"]["patient"]["relationship"], "")
+        self.assertEqual(normalized["subscriber_info"]["name"], "")
+        self.assertEqual(relation_fields, [])
+        self.assertIsNone(comparison_rows["relation_to_subscriber"]["portal"])
 
     def test_services_and_usage_codes_share_treatment_history(self):
         portal = _export()

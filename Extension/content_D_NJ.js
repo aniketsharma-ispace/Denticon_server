@@ -2,6 +2,14 @@
 
 const clean = (s) => (s || "").trim().replace(/\s+/g, ' ');
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const waitUntil = async (predicate, timeoutMs, intervalMs = 25) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await sleep(Math.min(intervalMs, deadline - Date.now()));
+    }
+    return Boolean(predicate());
+};
 
 // CDT codes — grouped into batches of 10
 // Portal only allows 5 codes per search, so each batch is further split below
@@ -127,6 +135,7 @@ function scrapePatientInfo() {
 
             if (label.includes('request date'))                             info.request_date = value;
             else if (label.includes('subscriber name'))                     info.subscriber_name = value;
+            else if (label.includes('relationship'))                        info.relationship = value;
             else if (
                 label.includes('member id') ||
                 label.includes('member #') ||
@@ -156,6 +165,9 @@ function scrapePatientInfo() {
             else if (label.includes('claim submit'))                        info.claim_submit_time_limit_days = value;
         });
     }
+    info.relationship = info.relationship ||
+        readSummaryValue('Relationship to Subscriber') ||
+        readSummaryValue('Relationship');
 
     // ── Right panel: div[data-js="patientBenefitDeductibles"] ──
     // Rows: .cpbResultsRowRight3 → .cpbDetailLabel + .cpbDetailResult / .cpbDetailResultRight
@@ -521,26 +533,37 @@ function findPortalLookupError() {
 }
 
 async function clearProcedureChips() {
-    const closeButtons = document.querySelectorAll(
-        '[data-js="procedure-lookup-control"] .chip .close, ' +
-        '[data-js="procedure-lookup-control"] .chip i'
-    );
-    for (const btn of Array.from(closeButtons)) {
-        btn.click();
-        await sleep(150);
+    const chipSelector = '[data-js="procedure-lookup-control"] .chip';
+    const deadline = Date.now() + 3000;
+    while (document.querySelectorAll(chipSelector).length) {
+        const chip = document.querySelector(chipSelector);
+        const close = chip?.querySelector('.close, i');
+        if (!close) {
+            throw new Error("NJ: a procedure chip could not be cleared.");
+        }
+        const previousCount = document.querySelectorAll(chipSelector).length;
+        close.click();
+        const cleared = await waitUntil(
+            () => document.querySelectorAll(chipSelector).length < previousCount,
+            Math.min(1000, Math.max(0, deadline - Date.now()))
+        );
+        if (!cleared && Date.now() >= deadline) {
+            throw new Error("NJ: timed out clearing procedure chips.");
+        }
     }
-    await sleep(200);
 }
 
 async function addProcedureChip(code) {
     const input = document.querySelector('[data-test-id="proceduresCodeInput"]');
     if (!input) return false;
+    const chipSelector = '[data-js="procedure-lookup-control"] .chip';
+    const previousCount = document.querySelectorAll(chipSelector).length;
 
     input.focus();
     input.value = code;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(150);
+    await sleep(25);
 
     // Press Enter to commit the chip (Knockout listens on keydown/keyup)
     for (const type of ['keydown', 'keypress', 'keyup']) {
@@ -548,8 +571,11 @@ async function addProcedureChip(code) {
             key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
         }));
     }
-    await sleep(250);
-    return true;
+    return waitUntil(() => {
+        const chips = Array.from(document.querySelectorAll(chipSelector));
+        return chips.length > previousCount &&
+            chips.some(chip => clean(chip.innerText).includes(code));
+    }, 1500);
 }
 
 function parseProcedurePane(paneEl) {
@@ -658,6 +684,52 @@ const treatment_history = histLines.length > 0 ? histLines.join('; ') : "N/A";
     return result;
 }
 
+function procedurePaneReady(paneEl) {
+    const isVisible = el => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    const terminalStatus = [
+        '[data-test-id="ErrorNotCovered"]',
+        '[data-test-id="ErrorNotFound"]',
+        '[data-test-id="ErrorInvalid"]',
+        '[data-test-id="ProviderNotSupported"]',
+    ];
+    if (terminalStatus.some(selector => isVisible(paneEl.querySelector(selector)))) {
+        return true;
+    }
+
+    const background = paneEl.querySelector('.procedureCodeBackground');
+    const columns = background?.querySelectorAll('.colHeader');
+    return Boolean(
+        columns?.length >= 4 &&
+        clean(columns[0].innerText) &&
+        clean(columns[1].innerText)
+    );
+}
+
+async function waitForProcedureResults(codes, timeoutMs) {
+    return waitUntil(() => {
+        const container = document.querySelector(
+            '[data-js="procedure-lookup-results-display"]'
+        );
+        if (!container) return false;
+
+        const panes = new Map();
+        container.querySelectorAll('.tab-pane').forEach(pane => {
+            const code = clean(
+                pane.id || pane.querySelector('.procedureCode')?.innerText || ""
+            ).toUpperCase();
+            if (code) panes.set(code, pane);
+        });
+        return codes.every(code => {
+            const pane = panes.get(code.toUpperCase());
+            return pane && procedurePaneReady(pane);
+        });
+    }, timeoutMs, 25);
+}
+
 async function searchProcedureBatch(codes) {
     await clearProcedureChips();
 
@@ -676,14 +748,29 @@ async function searchProcedureBatch(codes) {
     }
     submitBtn.click();
 
-    // Wait for results (~500ms per code + 2s base)
-    await sleep(2000 + codes.length * 500);
+    const ready = await waitForProcedureResults(codes, 2000 + codes.length * 500);
 
     const portalError = findPortalLookupError();
     if (portalError) throw new PortalLookupError(portalError);
 
+    if (!ready) {
+        throw new PortalLookupError({
+            message: `Timed out waiting for procedure results: ${codes.join(", ")}.`,
+            id: "",
+            date: "",
+            incomplete: true,
+        });
+    }
+
     const resultsContainer = document.querySelector('[data-js="procedure-lookup-results-display"]');
-    if (!resultsContainer) return [];
+    if (!resultsContainer) {
+        throw new PortalLookupError({
+            message: "Timed out waiting for the procedure results panel.",
+            id: "",
+            date: "",
+            incomplete: true,
+        });
+    }
 
     const results = [];
     resultsContainer.querySelectorAll('.tab-pane').forEach(pane => {
@@ -744,7 +831,7 @@ async function scrapeAllProcedureCodes() {
                 await sleep(1000);
             }
         }
-        if (i < batches.length - 1) await sleep(1000);
+        if (i < batches.length - 1) await sleep(100);
     }
 
     console.log(`NJ Procedure lookup complete: ${allResults.length} codes`);
