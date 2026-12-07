@@ -772,10 +772,13 @@ async function searchProcedureBatch(codes) {
         });
     }
 
+    // Only the codes just searched: a code retried on its own after a batch
+    // timed out can find the batch's panes still on the page.
+    const wanted = new Set(codes.map(code => code.toUpperCase()));
     const results = [];
     resultsContainer.querySelectorAll('.tab-pane').forEach(pane => {
         const parsed = parseProcedurePane(pane);
-        if (parsed) results.push(parsed);
+        if (parsed && wanted.has(String(parsed.code).toUpperCase())) results.push(parsed);
     });
     return results;
 }

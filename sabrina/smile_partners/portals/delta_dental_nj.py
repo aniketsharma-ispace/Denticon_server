@@ -678,12 +678,19 @@ def _normalize_dd_nj_portal(raw):
     name = _nj_text(info.get('patient_name'))
     subscriber_name = _nj_text(info.get('subscriber_name'))
     dob = _nj_text(info.get('date_of_birth'))
+    # The relationship as the portal states it (PR #97). The crawl captures no
+    # subscriber name, so comparing names (12/02) made every patient the
+    # subscriber; with no Relationship line nothing is assumed.
     relationship = _nj_text(info.get('relationship'))
     is_subscriber = relationship.casefold() in {
         'self', 'subscriber', 'employee', 'member', 'insured',
     }
     if not name:
         name = subscriber_name
+    # The patient stated as the subscriber: the subscriber's name and the
+    # date of birth the portal prints are the patient's.
+    if is_subscriber and not subscriber_name:
+        subscriber_name = name
     subscriber_dob = dob if is_subscriber else ''
 
     # ── coverage dates ─────────────────────────────────────────────────────
