@@ -72,6 +72,12 @@ def _is_freq_not_available(value) -> bool:
     return bool(re.fullmatch(r"\s*(?:frequency\s+)?not\s+available\s*", str(value or ""), re.IGNORECASE))
 
 
+def _no_frequency_alike(value) -> bool:
+    """[12/07, user] "No Frequency" and "Frequency not available" agree with each other."""
+    return _is_freq_not_available(value) or bool(
+        re.fullmatch(r"\s*no\s+frequency\s*", str(value or ""), re.IGNORECASE))
+
+
 def _says_not_on_website(value) -> bool:
     """A sheet answer of "Not Available In Web" (or a wrapped "Not Available In")."""
     return bool(re.fullmatch(r"\s*not\s+available\s+in(?:\s+(?:the\s+)?(?:web|website|portal))?\s*",
@@ -217,7 +223,9 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
                 and field["kind"] == "frequency"
                 and (_is_freq_not_available(sab_raw) or _is_freq_not_available(por_raw))
             ):
-                equal, cmp_note = _is_freq_not_available(sab_raw) and _is_freq_not_available(por_raw), ""
+                equal, cmp_note = _no_frequency_alike(sab_raw) and _no_frequency_alike(por_raw), ""
+                if equal and _is_freq_not_available(sab_raw) != _is_freq_not_available(por_raw):
+                    cmp_note = "same frequency label meaning, worded differently"
             elif (
                 portal_norm.get("_toolkit")
                 and field["kind"] == "agelimit"
