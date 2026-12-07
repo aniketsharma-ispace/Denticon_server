@@ -978,6 +978,7 @@ def _nj_export(network="premier", service_year="May 1, 2026 through Apr 30, 2027
         "scraped_at": "2026-12-01T06:20:39.386Z", "data_warnings": [],
         "patient_info": {
             "patient_name": "TEST PATIENT", "subscriber_name": "Test Patient",
+            "relationship": "Self",
             "subscriber_number": "900111", "date_of_birth": "Oct 13, 1986",
             "coverage_status": "Active", "effective_date": "Jan 1, 2026", "eligible_through": "Dec 31, 9999",
             "cob_coverage_type": "Standard", "plan_type": "PPO Plus Premier",
