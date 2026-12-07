@@ -530,6 +530,23 @@ ml4 = _c25.deepcopy(ML)
 ml4["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
 check("Maximums not read at all → deductibles not guessed as 0",
       field(build_prefill(ml4, "In"), "insuranceDetails.individualDeductible"), None)
+# BPO 12/07 (AI Extension Findings, appointment 347873): "no used amount for
+# Deductibles, AI left blank instead of 0". No deductible in network, one out of
+# network (scrapes 942 / 1404); the cards were read for In-Network and show none.
+ml_oon_ded = _c25.deepcopy(ML)
+for row in ml_oon_ded["metlife_data"]["covered_services"]:
+    row["out_of_network"] = row["out_of_network"].replace(": No", ": Yes")
+r_oon_ded = build_prefill(ml_oon_ded, "In")
+check("MetLife: no deductible in network (one out of network), In-Network cards → 0 / 0 met",
+      [field(r_oon_ded, n) for n in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                                     "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
+      ["0", "0", "0", "0"])
+ml_oon_ded["metlife_data"]["financials_network"] = "Out-of-Network"
+check("MetLife: the same rows on Out-of-Network cards → left blank (a deductible applies there)",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
+del ml_oon_ded["metlife_data"]["financials_network"]
+check("MetLife: cards' network not recorded → both columns count, as before",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
 
 # BPO 11/30: D4910 shares its frequency with D1110 (the plan combines them, "The
 # combined limit is 0"), so D4910's History is D1110's 11/19/26, which a fill of
