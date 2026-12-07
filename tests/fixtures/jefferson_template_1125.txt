@@ -1,0 +1,301 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Austin
+OfficeID 
+69-AU
+Provider Name 
+Test Provider
+Provider Speciality 
+General Practice
+Patient/Subscriber Information
+Patient Name 
+TEST PATIENT
+Date of Birth 
+02/03/1990
+Member ID# 
+W000111222
+Relation to Subscriber 
+Self
+Subscriber Name 
+TEST PATIENT
+Date of Birth 
+02/03/1990
+SSN# 
+000000000
+Appointment Date 
+11/25/2026 04:00 PM
+Insurance Information
+Insurance Name 
+Guardian
+Insurance Plan Name 
+AUS-0/0/0/0/0/0
+Group Name 
+TEST EMPLOYER
+Group Number 
+00012345
+Fee Schedule 
+405-Guardian
+Insurance Address 
+1110 E parker rd ste 110, Plano, TX - 
+75074
+Insurance Phone 
+8005417846
+Payor ID 
+64246
+In Network 
+In
+Does Plan has OON Benefits? 
+Patient Eff Date 
+Eligibility Term Date 
+Starting Month of Plan 
+Year 
+Eligibility Notes 
+Coverage
+Yearly Maximum($) 
+Amount used to date ($) 
+Individual Deductible ($) 
+Paid to Date ($) 
+Family Deductible ($) 
+Paid to Date ($) 
+Deductible Applies to Preventative 
+Deductible Applies to Diagnostic 
+Is there a Waiting Period 
+Applies To 
+Is Coordination of Benefits Nonduplication 
+Pre-Authorize over 
+-$
+Are Major Services Paid on Prep 
+Or Seat 
+All Ceramic / Porcelain Crowns downgraded to Base Metal Crowns on Molars 
+Full Time Student Age Limit 
+Does Missing Tooth Clause Apply? 
+
+Benefit Details
+General information
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Diagnostic
+Exams
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D0140 – Limited Oral Exam
+Does D0140 share Freq with Routine Exams?
+D0120 – Periodic Oral Exam
+D0150 – Comprehensive Oral Exam
+D0171 – Re-eval – Post-op Office Visit
+D0180 – Comprehensive periodontal evaluation
+X-rays
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D0210 – FMX
+D0220 & D0230 – Periapical x-rays
+D0274 – Bitewing x-rays
+D0330 – Panoramic x-ray
+D0351 – 3D photographic image
+Preventive
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D1110 – Prophylaxis - Adult
+D1120 – Prophylaxis - Child
+D1206 – Fluoride Varnish
+D1208 – Fluoride
+D1351 – Sealants
+Sealants covered on Premolars?
+D1354
+D1510 – Space Maintainer - unilateral – per quad
+D1526 & D1527 – Space Maintainer – bilateral per arch
+Restorative
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Are Composite Fillings Covered on Posterior Teeth?
+D2391 – D2394 – Composite / Resin Fillings
+Composite White fillings downgraded to Amalgam on Bicuspids
+Composite White fillings downgraded to Amalgam on Molars
+Fillings
+Amalgam D2194
+Inlay D2520
+Crowns
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Replacement_FrequencyCrown
+Ceramic/Porcelain Crowns Covered?
+
+Ceramic/Porcelain Crowns downgraded?
+D2920 – Recement of Crown
+D2991
+D2950 – Core build up
+Endodontics
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D3310 – Endo therapy, anterior tooth
+D3320 – Endo therapy, bicuspid tooth
+D3330 – Endo therapy, molar tooth
+D3332 – Incomplete endodontic therapy, inoperable, 
+unrestorable, or fractured tooth
+D3346 – Retreatment of previous root canal therapy on anterior 
+tooth
+D3347 – Retreatment of previous root canal therapy molar
+Periodontics
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D4249 – Clinical crown lengthening hard tissue
+D4240 – Gingival flap procedure including root planning four or 
+more contiguous teeth per quadrant
+D4260 – Osseous surgery, for or more contiguous teeth or tooth 
+bounded spaces per quadrant
+D4261 – Osseous surgery, one of three contiguous teeth or tooth 
+bounded spaces per quadrant
+D4263 – Bone Replacement graft Retained natural tooth first site 
+in quadrant
+D4264 – Bone replacement graft retained natural tooth – each 
+additional site in quadrant
+D4266 – Guided tissue regeneration – resorbable barrier, per site
+D4266 be done on the same day as extractions
+D4267 – Guided tissue regeneration – non resorbable barrier per 
+site
+D4267 be done on the same day as extractions
+D4341 – Scaling & Root Planing
+Restricts to only 2 quads per day?
+NO
+D4342 – Scaling & Root Planing 1-3 teeth
+Restricts to only 2 quads per day?
+NO
+D4346 – Full Mouth Scaling after Oral Eval
+D4381 – Arestin
+Covered Same Day as SRPs
+Covered Same Day as D4910
+D4921 – Gingival Irrigation
+D4355 – Full Mouth Debridement
+D4910 – Perio Maintenance – must be at least 90 days after SRP
+Does D4910 Shared Freq Prophy?
+Age 
+Dentures
+Frequency
+Percentage
+Coverage
+History
+
+Limit
+Dentures
+Partial Dentures
+D5940
+Do Partial Dentures share frequency with Dentures?
+D5760 – Denture Reline – Lab
+D5761 – Denture Reline - Chairside
+D5510 – Denture Repair – Repair complete denture base
+Bridges
+Surgical placement of implant body
+D6100 – Implant Removal by report
+D6104 – Bone graft at time of implant placement
+Are Bonegraft covered on teeth 1,16,17,32
+Does the patient have to have an implant treatment planned?
+Is Bonegraft covered on same day as extraction
+Implant Abutment
+Implant Crown/Bridge
+D9932 – Cleaning and Inspection of removable complete 
+denture, maxillary
+D9933 – Cleaning and Inspection of removable complete 
+denture, mandibular
+D9934 – Cleaning and Inspection of removable partial denture, 
+maxillary
+D9935 – Cleaning and Inspection of removable partial denture, 
+mandibular
+Oral Surgery
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D7140 – Extraction, erupted tooth, or exposed root
+D7210 – Extraction, erupted tooth requiring removal of bone and 
+/ or sectioning of tooth, and including elevation of mucoperiosteal 
+flap, if indicated
+D7220 – Removal of impacted tooth soft tissue
+D7230 – Removal of an impacted tooth – partially bony
+D7240 – Removal of an impacted tooth – completely bony
+D7250 – Removal of residual tooth roots (cutting procedure)
+D7510 – Incision and drainage of abscess – intraoral soft tissue
+D7953 – Bone replacement graft for ridge preservation per site
+Are Bonegraft covered on teeth 1,16,17,32
+Does the patient have to have an implant treatment planned?
+Is Bonegraft covered on same day as extraction
+D7960 – Frenulectomy also known as frenectomy or frenotomy – 
+separate procedure not incidental to another procedure
+Orthodontics
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Is Orthodontics a Lifetime or Yearly Benefit?
+NC
+
+Lifetime Maximum
+Paid to Date
+$
+Coverage
+Waiting Period
+D8080 – Comprehensive Orthodontic Treatment of the 
+Adolescent Dentition
+Subscriber Age Limit
+Adult Ortho Coverage
+Dependent Age Limit
+Is D8090 Comprehensive orthodontic treatment of the adult 
+dentition a covered benefit?
+D8040 - Limited orthodontic treatment of the adult dentition
+Adjunctive Services
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D9110 – Emergency Palliative treatment
+D9230 – Analgesia / Nitrous
+Consultation D9311
+Is D9310 Covered the Same Day As Other Services
+D9944 – Occlusal Guard
+Is this for Bruxism Only?
+D9945 Occlusal Guard
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 11/15/2026 10:07 PM CST
+
+
