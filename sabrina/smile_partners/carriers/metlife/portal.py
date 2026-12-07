@@ -162,6 +162,8 @@ def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
       only on D1110, so the sheet's D4910 row rightly shows that date too
       (Benjamin R Stanaj: D1110 03/17/26, D4910 "—", sheet D4910 03/17/2026).
       A limit of 0, or no such provision, leaves each code its own history.
+    · The Fill Form reads both rules above the same way (BPO 12/07; until then
+      it shared at limit 0 too and left D5899's message blank).
     · A plan with no deductible (`_no_deductible_plan`) reads $0 for both
       deductibles, not blank (BPO QA 11/25, appointment 327769: "there are no
       deductibles, it should update 0"). Since 12/07 that is judged on the
