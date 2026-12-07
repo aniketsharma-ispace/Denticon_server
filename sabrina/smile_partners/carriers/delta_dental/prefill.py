@@ -26,6 +26,10 @@ def scrape_network(portal_raw: dict) -> str | None:
 #  FILL FORM CELLS THE AUDIT DOESN'T READ (11/26 review, DDINS QA sheet)
 # ══════════════════════════════════════════════════════════════════════════════
 
+# "Calendar Individual Maximum Accumulation period for this program
+# (1/1/2026 - 12/31/2026)", "Contract Family Deductible … (7/1/2026 - 6/30/2027)".
+_PERIOD_RE = re.compile(r"^\s*(calendar|contract|benefit|plan|policy|fiscal)\b.*?\(\d{1,2}/\d{1,2}/\d{4}",
+                        re.IGNORECASE)
 _CALENDAR_RE = re.compile(r"\bcalendar\s+year\b", re.IGNORECASE)
 _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
 
@@ -40,10 +44,23 @@ def _plan_type(raw: dict) -> str | None:
 
 def _calendar_or_fiscal(raw: dict) -> str | None:
     """
-    Delta INS has no plan-year field. The benefit limitations say which year a
-    limit counts in: "within a calendar year" → Calendar; contract / benefit /
-    plan year → Fiscal. Both or neither → left to the user (user decision, 11/26).
+    [12/07, user] The Overview's maximum / deductible accumulation period
+    decides first, as on Star (11/30): "Calendar Individual Maximum …
+    (1/1/2026 - 12/31/2026)" → Calendar; contract / benefit / plan / policy /
+    fiscal → Fiscal. A plan whose limitations say both "calendar year" and
+    "contract period" was left blank before.
+
+    Without a period, the benefit limitations say which year a limit counts
+    in: "within a calendar year" → Calendar; contract / benefit / plan year →
+    Fiscal. Both or neither → left to the user (user decision, 11/26).
     """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    rows = [r for key in ("maximums", "deductibles") for r in (overview.get(key) or [])
+            if isinstance(r, dict)]
+    for row in rows:
+        period = _PERIOD_RE.search(str(row.get("type") or ""))
+        if period:
+            return "Calendar" if period.group(1).lower() == "calendar" else "Fiscal"
     text = json.dumps((raw.get("tabs") or {}).get("benefits_search") or {})
     cal, fis = bool(_CALENDAR_RE.search(text)), bool(_FISCAL_RE.search(text))
     if cal != fis:
@@ -207,7 +224,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     cal = _calendar_or_fiscal(raw)
     if cal:
         out.append({"name": "insuranceDetails.calendarorfiscal", "value": cal, "level": "plan",
-                    "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
+                    "source": "overview accumulation period, else benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
     return out
