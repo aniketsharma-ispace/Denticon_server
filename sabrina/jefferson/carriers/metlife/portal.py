@@ -14,25 +14,187 @@ called here yet.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from .common import _UNLIMITED_MAX
 from .rules import _metlife_provider_network
 from .vocabulary import (_blank, _coalesce_keys, _norm_network, _num_cob, _num_money,
-                         _num_yesno)
+                         _num_date, _num_pct, _num_yesno)
+
+
+# MetLife's answer for a code it will not price from the details given — seen
+# on D5899 (unspecified prosthodontic procedure) with no benefit level, age
+# "0-0" and a $0.00 fee. The team reads it as Not Covered (2026-11-10).
+_NO_COVERAGE_INFO_RE = re.compile(r"cannot\s+currently\s+provide\s+coverage\s+information",
+                                  re.IGNORECASE)
+
+
+def _no_coverage_info(proc) -> bool:
+    return isinstance(proc, dict) and bool(
+        _NO_COVERAGE_INFO_RE.search(str(proc.get("frequency_limit") or "")))
+
+
+# Plan Provisions › Cleanings and Periodontal Maintenance — "This plan combines
+# the frequency limitation for cleanings and periodontal maintenance visits.
+# The combined limit is 4".
+_COMBINED_LIMIT_RE = re.compile(r"combined\s+limit\s+is\s+(\d+)", re.IGNORECASE)
+
+# The two codes whose history is shared when that limit is above 0
+# (team rule, 2026-11-20).
+_SHARED_HISTORY_CODES = ("D1110", "D4910")
+
+
+def _cleaning_perio_combined_limit(portal_raw: dict) -> int | None:
+    """The combined cleaning / perio-maintenance limit the plan states, if any."""
+    ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
+    for prov in (ml.get("provisions") or []):
+        if not isinstance(prov, dict):
+            continue
+        if "cleanings and periodontal maintenance" not in str(prov.get("rule", "")).lower():
+            continue
+        m = _COMBINED_LIMIT_RE.search(str(prov.get("value", "")))
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _shared_history(procs: list) -> str | None:
+    """
+    Every service date D1110 and D4910 carry between them, most recent first,
+    or None when neither has one (each keeps its own "—").
+    """
+    dates = {}
+    for p in procs:
+        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in _SHARED_HISTORY_CODES:
+            continue
+        for raw in re.findall(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", str(p.get("late_date_of_service") or "")):
+            norm = _num_date(raw)
+            if norm:
+                dates.setdefault(norm, raw)
+    if not dates:
+        return None
+    newest_first = sorted(dates, key=lambda d: datetime.strptime(d, "%m/%d/%Y"), reverse=True)
+    return ", ".join(dates[d] for d in newest_first)
+
+
+def _card_unread(card) -> bool:
+    """A Maximums card the export has no amounts for ("N/A" throughout)."""
+    return isinstance(card, dict) and all(_blank(card.get(k)) for k in ("total", "used", "remaining"))
+
+
+def _lifetime_unread(lifetime) -> bool:
+    """
+    The scraper's stand-in for a Lifetime card it did not find (content_metlife.js
+    writes 0.0 / 0.0 / 0.0 with no category): no figure the portal printed.
+    """
+    if not isinstance(lifetime, dict) or not _blank(lifetime.get("category")):
+        return False
+    return all(str(lifetime.get(k) or "").strip() in ("0", "0.0", "0.00")
+               for k in ("total", "used", "remaining"))
+
+
+def _no_deductible_plan(ml: dict) -> bool:
+    """
+    The plan has no deductible: Maximums shows no Individual or Family card
+    while it does show the Annual one (so the cards were read), and every
+    Covered Services row says "Deductible Applies : No". A row worded
+    "Deductible Applies : <services>" means a deductible applies to those.
+    """
+    fin = ml.get("financials") or {}
+    if not (_card_unread(fin.get("deductible_ind")) and _card_unread(fin.get("deductible_fam"))):
+        return False
+    if _blank((fin.get("annual_max") or {}).get("total")):
+        return False
+    cells = " ".join(str(row.get(k) or "") for row in (ml.get("covered_services") or [])
+                     if isinstance(row, dict) for k in ("in_network", "out_of_network"))
+    stated = re.findall(r"deductible\s+applies\s*:\s*(\w+)", cells, re.IGNORECASE)
+    return bool(stated) and all(s.lower() == "no" for s in stated)
+
+
+def _financials_for_sheet(portal_raw: dict) -> dict | None:
+    """metlife_data with its Maximums cards as the sheet reads them, or None if unchanged."""
+    ml = (portal_raw or {}).get("metlife_data")
+    if not isinstance(ml, dict) or not isinstance(ml.get("financials"), dict):
+        return None
+    fin = dict(ml["financials"])
+    changed = False
+    if _no_deductible_plan(ml):
+        zero = {"total": "$ 0.00 total", "used": "$ 0.00 paid to date", "remaining": "$ 0.00 remaining"}
+        fin["deductible_ind"], fin["deductible_fam"] = dict(zero), dict(zero)
+        changed = True
+    if _lifetime_unread(fin.get("ortho_lifetime")) and _ortho_provision_covered(portal_raw) is True:
+        fin["ortho_lifetime"] = {"category": "N/A", "total": "N/A", "used": "N/A", "remaining": "N/A"}
+        changed = True
+    return dict(ml, financials=fin) if changed else None
 
 
 def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
     """
-    The portal export as this sheet should read it. MetLife's export is read
-    as it arrives; a sheet-specific view of it would go here.
+    The portal export as this sheet should read it.
+
+    · A procedure MetLife answers with "We cannot currently provide coverage
+      information on the details shared." is read as Not Covered: its frequency
+      becomes "Not Covered", which the per-code readers already take as a
+      stated 0% benefit.
+    · When the plan combines the frequency for cleanings and periodontal
+      maintenance with a limit above 0, D1110 and D4910 share one history: each
+      code's history is every date either carries. MetLife records a prophy
+      only on D1110, so the sheet's D4910 row rightly shows that date too
+      (Benjamin R Stanaj: D1110 03/17/26, D4910 "—", sheet D4910 03/17/2026).
+      A limit of 0, or no such provision, leaves each code its own history.
+    · A plan with no deductible (`_no_deductible_plan`) reads $0 for both
+      deductibles, not blank (BPO QA 11/25, appointment 327769: "there are no
+      deductibles, it should update 0").
+    · When the plan covers orthodontics but the scraper found no Lifetime card,
+      its 0.0 stand-in is not read as a $0 ortho maximum and $0 used: both are
+      left unstated (BPO QA 11/25, appointments 332163 / 330388).
+
+    Everything else is read as it arrives.
     """
-    return portal_raw
+    fin_ml = _financials_for_sheet(portal_raw)
+    with_fin = dict(portal_raw, metlife_data=fin_ml) if fin_ml else portal_raw
+
+    bc = (portal_raw or {}).get("benefit_coverage")
+    procs = bc.get("procedures") if isinstance(bc, dict) else None
+    if not isinstance(procs, list):
+        return with_fin
+
+    limit = _cleaning_perio_combined_limit(portal_raw)
+    shared = _shared_history(procs) if limit and limit > 0 else None
+    if not shared and not any(_no_coverage_info(p) for p in procs):
+        return with_fin
+
+    def _for_sheet(p):
+        if _no_coverage_info(p):
+            p = dict(p, frequency_limit="Not Covered")
+        if shared and isinstance(p, dict) and str(p.get("procedure_code", "")).upper() in _SHARED_HISTORY_CODES:
+            p = dict(p, late_date_of_service=shared)
+        return p
+
+    out = dict(with_fin)
+    out["benefit_coverage"] = dict(bc)
+    out["benefit_coverage"]["procedures"] = [_for_sheet(p) for p in procs]
+    return out
 
 
 def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     """
     The breakdown as this sheet reads it. MetLife's answers are read as the
     New Plan PDF reads them; a sheet-specific answer would go here.
+
+    The shared breakdown fills an amount met it could not read with 0.00. With
+    no deductible read either (the Individual / Family card came back "N/A"),
+    there is nothing it was met against, so the amount met is unstated too
+    (BPO QA 11/30, out-of-network appointments 324069 / 326698 / 325271: the
+    scrape had no Maximums cards and the Fill Form wrote 0 met). A plan with
+    no deductible already reads $0 for both (`_financials_for_sheet`).
     """
+    unread = [paid for total, paid in (("indiv_ded", "indiv_ded_paid"), ("family_ded", "family_ded_paid"))
+              if _blank(bd.get(total)) and bd.get(paid) is not None]
+    if not unread:
+        return bd
+    bd = dict(bd)
+    for paid in unread:
+        bd[paid] = None
     return bd
 
 
@@ -62,6 +224,45 @@ def _subscriber_unread(portal_raw: dict) -> bool:
     rel = str(((ml.get("patient") or {}).get("relationship")) or "").strip().lower()
     # No relationship stated: nothing shows the fallback is wrong, so it stands.
     return bool(rel) and not rel.startswith(_SELF_RELATIONS)
+
+
+# A Deductibles footnote waiving the deductible for named classes — "No
+# deductible applies for Diagnostic & Preventive services".
+_NO_DEDUCTIBLE_NOTE_RE = re.compile(r"no\s+deductible\s+applies\s+(?:for|to)\s+(.+)", re.IGNORECASE)
+
+
+def _deductible_waived_for(portal_raw: dict, word: str) -> bool:
+    """
+    Whether a Deductibles footnote waives the deductible for a class.
+
+    Read from `metlife_data.deductible_notes` (extension 1.63+). The footnote
+    wins over Covered Services: Richard Tinnell's plan showed "Deductible
+    Applies : Yes" for Diagnostic and Preventive in Covered Services, on every
+    category card and on every procedure row, while the footnote under
+    Deductibles said no deductible applies — and the sheet's "No" was right.
+    """
+    ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
+    for note in (ml.get("deductible_notes") or []):
+        m = _NO_DEDUCTIBLE_NOTE_RE.search(str(note))
+        if m and word in m.group(1).lower():
+            return True
+    return False
+
+
+def _portal_ded_prev(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """Deductible applies to preventive — a waiving footnote first."""
+    if _deductible_waived_for(portal_raw, "prevent"):
+        return "No"
+    value = bd.get("ded_prev")
+    return None if _blank(value) else str(value)
+
+
+def _portal_ded_diag(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """Deductible applies to diagnostic — a waiving footnote first."""
+    if _deductible_waived_for(portal_raw, "diagnos"):
+        return "No"
+    value = bd.get("ded_diag")
+    return None if _blank(value) else str(value)
 
 
 def _portal_subscriber_name(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -465,18 +666,6 @@ def _portal_eff_date(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None if _blank(value) else str(value)
 
 
-def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    The plan's dependent age limit. The breakdown writes "NAL" both when the
-    plan has no limit and when the export never mentions one, so it is read as
-    unstated rather than as "no limit" — either reading could invent a verdict.
-    """
-    value = bd.get("dep_age_limit")
-    if _blank(value) or str(value).strip().upper() == "NAL":
-        return None
-    return str(value)
-
-
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Whether major services are paid on the prep or the seat date.
@@ -490,28 +679,44 @@ def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | Non
     return None
 
 
+# MetLife states neither of the next two; both follow the team's convention for
+# MetLife sheets (2026-11-10).
+_PERIO_AFTER_SRP = "Next Day or Based on Patient Need"
+
+
+def _perio_after_srp_accepted(text) -> bool:
+    s = " ".join(re.sub(r"[^a-z]+", " ", str(text or "").lower()).split())
+    return "next day" in s or "patient need" in s
+
+
 def _portal_perio_after_srp(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
-    When the first perio maintenance is allowed after SRP. MetLife does not
-    state it.
+    When the first perio maintenance is allowed after SRP: either "Next day"
+    or "Based on patient need" is correct. A sheet giving either one is answered
+    in its own words, so it matches without a containment note; anything else
+    is compared against both, and a blank sheet is flagged.
     """
-    return None
+    if not _blank(sab_raw) and _perio_after_srp_accepted(sab_raw):
+        return str(sab_raw).strip()
+    return _PERIO_AFTER_SRP
 
 
 def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     D4341 number of quadrants — the figure Sabrina prints in D4341's Age Limit
-    column: the breakdown's count when it is a number ("Pre-D" and dashes are
-    not).
+    column. MetLife states no count, so it is 4 when D4341 is covered (a
+    benefit above 0%) and left blank when it is not covered or not reported.
     """
-    value = str(bd.get("d4341_number_of_quads") or "").strip()
-    return value if value.isdigit() else None
+    pct = _num_pct(_pct_from_procs(bd.get("procs") or {}, ("D4341",)))
+    return "4" if pct is not None and pct > 0 else None
 
 
 # Portal values that must be computed rather than read from one breakdown key.
 # All three share the (breakdown, raw_portal) signature so `_portal_value` can
 # call them uniformly, even where one of the two arguments isn't needed.
 _DERIVED = {
+    "_ded_prev": _portal_ded_prev,
+    "_ded_diag": _portal_ded_diag,
     "_subscriber_name": _portal_subscriber_name,
     "_subscriber_dob": _portal_subscriber_dob,
     "_cob": _portal_cob,
@@ -528,7 +733,6 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
-    "_dep_age_limit": _portal_dep_age_limit,
 }
 
 
@@ -545,3 +749,16 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import jefferson_value as _jefferson_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _jefferson_value(field, _portal_value_smile(field, *args, **kwargs))

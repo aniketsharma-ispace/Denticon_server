@@ -17,12 +17,17 @@ from .vocabulary import (_blank, _coalesce_keys, _norm_network, _num_cob, _num_m
                          _num_yesno)
 from .rules import (
     _aetna_code_override,
+    _aetna_field_override,
     _aetna_in_network_unverifiable,
     _aetna_breakdown_for_sheet,
+    _aetna_not_covered_value,
     _aetna_oon_benefits,
     _aetna_ortho_age,
     _aetna_portal_for_sheet,
+    _aetna_standard_answer,
+    _aetna_code_not_covered,
 )
+from shared.portals.aetna import _aetna_prev_in_max, _aetna_row, _aetna_row_covered
 
 
 def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
@@ -302,8 +307,13 @@ def _portal_ortho_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     aetna = _aetna_ortho_age(portal_raw)
     if aetna:
         return aetna
-    procs = bd.get("procs", {})
     codes = ("D8080", "D8090", "D8010")
+    # Orthodontics Aetna marks Not Covered is age 0 (or blank), as the sheet
+    # records it.
+    handled, not_covered = _aetna_not_covered_value(portal_raw, codes, "age_limit", sab_raw)
+    if handled:
+        return not_covered
+    procs = bd.get("procs", {})
     return _procfield_from_procs(procs, "age_limit", codes)
 
 
@@ -358,6 +368,11 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     before that was added simply have nothing here, and the row stays unstated
     rather than guessed at.
     """
+    # Aetna (business rule): D0120 searched on its own — a Maximums section on
+    # that page means Yes, none means No (shared/portals/aetna.py).
+    aetna = _aetna_prev_in_max(portal_raw)
+    if aetna:
+        return aetna
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
@@ -434,18 +449,6 @@ def _portal_eff_date(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None if _blank(value) else str(value)
 
 
-def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    The plan's dependent age limit. The breakdown writes "NAL" both when the
-    plan has no limit and when the export never mentions one, so it is read as
-    unstated rather than as "no limit" — either reading could invent a verdict.
-    """
-    value = bd.get("dep_age_limit")
-    if _blank(value) or str(value).strip().upper() == "NAL":
-        return None
-    return str(value)
-
-
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Whether major services are paid on the prep or the seat date.
@@ -470,9 +473,19 @@ def _portal_perio_after_srp(bd: dict, portal_raw: dict, sab_raw=None) -> str | N
 def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     D4341 number of quadrants — the figure Sabrina prints in D4341's Age Limit
-    column: the breakdown's count when it is a number ("Pre-D" and dashes are
-    not).
+    column. Aetna: always 4 (Aetna standard value), but only when D4341 is
+    covered: the page lists it with a percentage and nowhere says Not Covered
+    (BPO feedback 12/02: 4 was filled for a D4341 that was Not Covered or not
+    on the page). Otherwise the breakdown's count when it is a number ("Pre-D"
+    and dashes are not).
     """
+    standard = _aetna_standard_answer(portal_raw, "d4341_quads")
+    if standard:
+        row = _aetna_row(portal_raw, "D4341")
+        said = " ".join(str((row or {}).get(k) or "") for k in ("percentage_copay", "frequency", "message"))
+        if not row or not _aetna_row_covered(row) or "not covered" in said.lower():
+            return None
+        return standard
     value = str(bd.get("d4341_number_of_quads") or "").strip()
     return value if value.isdigit() else None
 
@@ -495,12 +508,17 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
-    "_dep_age_limit": _portal_dep_age_limit,
 }
 
 
 def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Resolve one spec'd field's value on the portal side."""
+    value = _portal_value_from_spec(field, bd, portal_raw, sab_raw)
+    return _aetna_field_override(field, value, portal_raw, sab_raw)
+
+
+def _portal_value_from_spec(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """The portal-side value as the spec's source names it."""
     src = field.get("portal")
     if src is None:
         return None
@@ -509,9 +527,22 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
     if isinstance(src, tuple) and src and src[0] == "codefield":
         value = _procfield_from_procs(bd.get("procs", {}), src[1], src[2:])
         handled, corrected = _aetna_code_override(
-            field, value, bd, portal_raw, src[2:], src[1])
+            field, value, bd, portal_raw, src[2:], src[1], sab_raw)
         return corrected if handled else value
     if isinstance(src, str) and src in _DERIVED:
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import jefferson_value as _jefferson_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _jefferson_value(field, _portal_value_smile(field, *args, **kwargs))

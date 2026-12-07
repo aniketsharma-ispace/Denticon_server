@@ -23,6 +23,11 @@ from .portals.cigna import (_apply_cigna_output_rules, _cigna_frequency_is_unava
                             _is_cigna_portal, _normalize_cigna_portal)
 from .portals.delta_dental import (_apply_dd_output_rules, _is_dd_portal,
                                    _normalize_dd_portal)
+from .portals.delta_dental_nj import (_apply_dd_nj_output_rules, _is_dd_nj_portal,
+                                      _normalize_dd_nj_portal)
+from .portals.delta_mo import (_apply_dd_mo_output_rules, _is_dd_mo_portal,
+                               _normalize_dd_mo_portal)
+from .portals.delta_dental_ri import (_is_ddri_portal, _normalize_ddri_portal)
 from .portals.metlife import _extract_metlife_ortho_age_limit
 
 
@@ -579,6 +584,14 @@ def _procedure_benefit_pct(procs, *codes):
     return ''
 
 
+def _toolkit_code_pct(procs, code):
+    value = str(((procs or {}).get(code) or {}).get('benefit_level') or '').strip()
+    if value.upper() in ('NOT COVERED', 'NC', 'N/C'):
+        return '0%'
+    m = re.search(r'(\d+(?:\.\d+)?)\s*%?', value)
+    return f"{float(m.group(1)):g}%" if m else ''
+
+
 def _covered_pct_max(services, *category_hints):
     """Return the highest plan-paid percentage in the first matching category."""
     for hint in category_hints:
@@ -702,12 +715,30 @@ def _extract(portal_raw, denticon_raw):
             normalized,
         )
 
+    if _is_dd_nj_portal(portal_raw):
+        normalized = _normalize_dd_nj_portal(portal_raw)
+        return _apply_dd_nj_output_rules(
+            _extract(normalized, denticon_raw),
+            normalized,
+        )
+
     if _is_dd_portal(portal_raw):
         normalized = _normalize_dd_portal(portal_raw)
         return _apply_dd_output_rules(
             _extract(normalized, denticon_raw),
             normalized,
         )
+
+    if _is_dd_mo_portal(portal_raw):
+        normalized = _normalize_dd_mo_portal(portal_raw)
+        return _apply_dd_mo_output_rules(
+            _extract(normalized, denticon_raw),
+            normalized,
+        )
+
+    if _is_ddri_portal(portal_raw) and not portal_raw.get("_ddri"):
+        normalized = _normalize_ddri_portal(portal_raw)
+        return _extract(normalized, denticon_raw)
 
     carrier = (
         portal_raw.get('carrier_information') or
@@ -954,6 +985,11 @@ def _extract(portal_raw, denticon_raw):
             or _covered_pct(svcs, 'PROSTHODONTICS', 'IMPLANT')
         )
         metlife_ortho_age = _extract_metlife_ortho_age_limit(provisions)
+    elif is_toolkit:
+        pct_prev = _toolkit_code_pct(procs, 'D0120')
+        pct_basic = _toolkit_code_pct(procs, 'D2160')
+        pct_major = _toolkit_code_pct(procs, 'D2740')
+        metlife_ortho_age = ''
     else:
         pct_prev = _covered_pct(svcs, 'PREVENTIVE')
         pct_basic = _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
