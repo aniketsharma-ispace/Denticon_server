@@ -16,7 +16,7 @@ def _raw(max_type=None, ded_type=None, limitation=BOTH):
 
 
 def test_calendar_maximum_wins_over_mixed_limitations():
-    # Dorsey-style plan: limitations say both "calendar year" and "contract year".
+    # A plan whose limitations say both "calendar year" and "contract year".
     raw = _raw("Calendar Individual Maximum Accumulation period for this program (1/1/2026 - 12/31/2026)")
     assert dd._calendar_or_fiscal(raw) == "Calendar"
 
