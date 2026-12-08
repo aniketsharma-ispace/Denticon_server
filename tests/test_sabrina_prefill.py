@@ -335,14 +335,15 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
-# 12/03: DD MO back to "No Frequency" for a listed code with a blank Frequency
-# cell (Jayarama 12/03: the 12/02 "Frequency not available" was for the Toolkit
-# only). Smile and Star: no DD MO frequency hook, the shared reading stands.
+# 12/08 (user): DD MO's blank Frequency cell fills "Frequency not available",
+# as the Toolkit (replaces 12/03's "No Frequency"). Smile, Star and Jefferson.
 from sabrina.smile_partners.carriers.delta_mo import prefill as _mopf      # noqa: E402
 from sabrina.star_dental.carriers.delta_mo import prefill as _star_mopf    # noqa: E402
-for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf)):
-    check(f"{_name} DD MO blank frequency -> No Frequency (no hook)",
-          hasattr(_mod, "form_frequency"), False)
+from sabrina.jefferson.carriers.delta_mo import prefill as _jef_mopf       # noqa: E402
+for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_mopf)):
+    check(f"{_name} DD MO blank frequency -> Frequency not available",
+          [_mod.form_frequency(v) for v in ("No Frequency", "2X1Year", "NC")],
+          ["Frequency not available", None, None])
 # 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
 check("Star Toolkit D8090 covered follows its %",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
