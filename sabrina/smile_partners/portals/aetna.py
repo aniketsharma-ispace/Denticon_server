@@ -98,9 +98,9 @@ def _apply_aetna_output_rules(data, normalized):
         'plan_type': _display_plan_type(data.get('plan_type')),
         'term_date': '-',
         'plan_year_start': plan_begin_month or _effective_date_month(data.get('eff_date')) or '-',
-        # Federal plans with no Maximums section: 99999 (no annual maximum).
-        'yearly_max': (data.get('yearly_max') if meta.get('annual_max_present')
-                       else '99999' if meta.get('is_federal') else '0.00'),
+        # No Maximums section (no annual maximum): 99999, every plan (Federal
+        # first; every plan since BPO feedback 12/08).
+        'yearly_max': data.get('yearly_max') if meta.get('annual_max_present') else '99999',
         'yearly_rem': data.get('yearly_rem') if meta.get('annual_max_present') else '0.00',
         'indiv_ded': individual_ded,
         'indiv_ded_paid': individual_paid,

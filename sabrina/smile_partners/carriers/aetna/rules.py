@@ -212,10 +212,11 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
         if month:
             bd["plan_year_start"] = month
 
-    # Federal plans with no Maximums section: the Yearly Max is 99999
-    # (no annual maximum).
+    # No dental (non-ortho) Maximums row on a page that was read: the plan
+    # has no yearly maximum, so the Yearly Max is 99999. Every Aetna plan
+    # (Federal first; every plan since BPO feedback 12/08, a Medicare plan).
     raw_export = _aetna_export(portal_norm) or {}
-    if (_aetna_is_federal_export(raw_export)
+    if (_aetna_rows(portal_norm, "service_level_benefits")
             and not any("ortho" not in str(r.get("type") or "").lower()
                         for r in _aetna_rows(portal_norm, "maximums"))):
         bd["yearly_max"] = "99999"
@@ -230,6 +231,13 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     crown = _aetna_row(portal_norm, "D2740")
     if _aetna_row_states_nothing(crown):
         bd["porcelain_posterior_downgrade"] = ""
+    # Major not covered (D2740 Not Covered): neither the crown downgrade nor
+    # the prep/seat date applies, so both stay blank (BPO feedback 12/08).
+    if crown and re.search(r"not\s+covered", " ".join(
+            str(crown.get(k) or "") for k in ("percentage_copay", "frequency", "message")), re.IGNORECASE):
+        bd["porcelain_posterior_downgrade"] = ""
+        bd["or_seat"] = ""
+        bd["major_on_prep"] = ""
 
     composite = _aetna_row(portal_norm, _COMPOSITE_CODE)
     if _aetna_row_states_nothing(composite):
