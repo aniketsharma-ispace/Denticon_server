@@ -625,3 +625,32 @@ Tests: `tests/test_prefill_1208_review.py` (no patient data).
 - **Not reproduced: DD INS Plan Type blank.** The export states "Delta Dental PPO", and both the live server and master fill PPO.
 - **DD MO, blank Frequency → "Frequency not available" (user 12/08; Smile, Star, Jefferson):** as the Toolkit. It reverses 12/03's "No Frequency". DD MO states a frequency as a count or leaves it blank, so every "No Frequency" it read was a blank cell (197 such cells in the exports seen, none worded "no limit").
 - **Open: DD MO Preventative Included in Yearly Max** (re-raised 12/08). It stays the Max Advantage flag as it reads (11/10 rule). The user will decide later.
+
+# Delta Dental of New Jersey for Star Dental [12/08]
+
+Star's Fill Form refused every DD NJ scrape: "The Sabrina audit has no rules for this portal export" (user, 12/08). DD NJ existed for Smile Partners only (PR #81, 12/01). Star now has `sabrina/star_dental/portals/delta_dental_nj.py` (begun from Smile's reader) and `sabrina/star_dental/carriers/delta_dental_nj/` (begun from Star's DD RI folder). As on Star's DD RI, **only what the portal states is read (user decision, 11/30).** No extension change is needed: the NJ crawl already asks for all 73 of Star's codes. Smile's DD NJ is unchanged.
+
+- **Read from the export, as on Smile:** recognized as Smile's reader recognizes it. Percentages are the picked network's (`selected_network`; the class mappings for D2160 / D2391 / D2740 …). "Not covered under plan" and "Not A Covered Benefit" are Not Covered / NC (0 on the form). Also read: deductibles and maximums with amounts used from the header, deductible applies to preventive / diagnostic (D0120 / D0220 cards), missing tooth clause from the procedure notes, waiting periods from the Eligible Benefits rows, the posterior composite downgrade from D2391's "Alternate benefit applies" (a composite simply not covered says nothing), dates restated as MM/DD/YYYY, and Relation only from the portal's Relationship line (PR #97).
+- **New in Star's reader:**
+  - **Frequency wording:** the lookup's own "1x Per 2 Years -", "2x Per Calendar Year - 1 out of 2 remaining …" and "3x Per Day" are 1X2Years / 2X1Year / 3X1Day. Smile's pattern doesn't read the "1x" form.
+  - **Term date:** "Eligible Through: Dec 31, 9999" is no end date. Eligibility Term Date is blank, and blank on the sheet then matches.
+  - **Ages:** only an age the portal prints. "From age 14" is 14-99, "Thru age 18" is 0-18, "No age limits" is 99. Not covered: the sheet's 0, or blank.
+- **Star's own Delta conventions, read off this portal:**
+  - **Share-frequency questions** (D0120/D0140, D0210/D0330, D1110/D4910) come from the portal's code lists. These are a lookup's "Similar Procedures: - D0120-D0180, D9310, D9450" (ranges expanded) and an Eligible Benefits row's "Similar procedures performed impact frequency limitations - D0210,D0330". Both codes in one list is Yes. Each named only in lists without the other is No. Otherwise, or if either code is not paid, it is not stated. History is shared only across those portal-stated lists and "also applies to" wording (PR #90).
+  - **NH and the frequency window:** NH is held to the frequency window, as on Star's DD RI.
+  - **Ortho age limits:** Dependent Age Limit? is the Orthodontics row's ceiling ("Thru age 18" → 18) and Subscriber Age Limit? is left unstated. "Age limit: None" is 99 for both.
+  - **SRP Quads per day?** comes only from the Root Plane/Scale row's "4 full quads allowed per day".
+  - **D0150 per provider** is read only where D0150's limit says per provider.
+  - **Perio after SRP:** "Not available in website" where D4910 states no interval.
+- **Left out (Smile's NJ rules, not stated by the portal):**
+  - Smile's defaults: payer ID 22189 and claims address; "Seat Date" for prep-or-seat (the NJ portal states neither); "Not available on website" defaults; preventive in yearly max Yes; D4341 4 quads read off its description ("Four Or More Teeth Per Quadrant" is not a count).
+  - Derived amounts: a family deductible of 3× the individual one; an orthodontic deductible (the portal lists none); 99 for an age the portal doesn't print; an amount used the header doesn't state (unknown, not $0 met).
+  - Team history: the history pairs and one-way histories.
+  - Ortho Maximum Covered "Lifetime": the portal prints the orthodontic maximum without saying it is a lifetime one.
+  - Sandhya's DD RI-only Star rules (12/08: 0 for absent amounts, NC / 0 for unavailable lookups, "Frequency not available" for covered codes without one).
+- **Fill Form:**
+  - **IN OR OON** is set from the pop-up pick: PPO / Premier → In, Out of Network → Out. A conflicting pick is refused, and with no pick the user chooses.
+  - **Plan type and plan year:** Plan Type PPO / HMO from `plan_type`; Calendar/Fiscal and Day from the service year; D0120 / D2160 / D2740 % for Preventive / Basic / Major.
+  - **Family Preventative / Diagnostic?** only when a family deductible is listed.
+  - **Waiting-period rows** (Basic: D2160 / D2391 / D2140 / D2331; Major: D2740) come from the Eligible Benefits row naming the code.
+- **Stored scrapes:** all 13 NJ scrapes (720 … 2082) now fill on Star's form. A fingerprint of every stored scrape, master against this change, differs only for Star + DD NJ. The one other change is the "Supported portals" list in the refusal message, which now names DD NJ. Star's carrier is labelled "Delta Dental New Jersey", as Smile's is.

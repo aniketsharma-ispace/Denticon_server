@@ -3291,11 +3291,10 @@ check("and refused for jobs that need a Denticon export",
 check("the server runs its own package",
       _main.client_module(_main.CLIENTS["star_dental"]).__name__,
       "sabrina.star_dental")
-# Delta Dental of Missouri, Guardian, United Concordia and DD RI are
-# Smile Partners-specific carriers.
+# Guardian and United Concordia are Smile Partners-specific carriers. Star has
+# its own DD RI and DD MO since 11/30 and DD NJ since 12/08, named as Smile names them.
 check("Star keeps shared portals while Smile Partners adds its own carriers",
-      _ns.CARRIERS, {k: v for k, v in _CARRIERS.items()
-                     if k not in ("delta_mo", "guardian", "ucci", "delta_dental_ri")})
+      _ns.CARRIERS, {k: v for k, v in _CARRIERS.items() if k not in ("guardian", "ucci")})
 check("a carrier's rules come from its own folder, not Smile Partners'",
       (_ns.carrier_rules(_tk)[1].__name__, _sp.carrier_rules(_tk)[1].__name__),
       ("sabrina.star_dental.carriers.delta_toolkit",
