@@ -335,14 +335,15 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
-# 12/03: DD MO back to "No Frequency" for a listed code with a blank Frequency
-# cell (Jayarama 12/03: the 12/02 "Frequency not available" was for the Toolkit
-# only). Smile and Star: no DD MO frequency hook, the shared reading stands.
+# 12/08 (user): DD MO's blank Frequency cell fills "Frequency not available",
+# as the Toolkit (replaces 12/03's "No Frequency"). Smile, Star and Jefferson.
 from sabrina.smile_partners.carriers.delta_mo import prefill as _mopf      # noqa: E402
 from sabrina.star_dental.carriers.delta_mo import prefill as _star_mopf    # noqa: E402
-for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf)):
-    check(f"{_name} DD MO blank frequency -> No Frequency (no hook)",
-          hasattr(_mod, "form_frequency"), False)
+from sabrina.jefferson.carriers.delta_mo import prefill as _jef_mopf       # noqa: E402
+for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_mopf)):
+    check(f"{_name} DD MO blank frequency -> Frequency not available",
+          [_mod.form_frequency(v) for v in ("No Frequency", "2X1Year", "NC")],
+          ["Frequency not available", None, None])
 # 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
 check("Star Toolkit D8090 covered follows its %",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
@@ -857,10 +858,22 @@ def _tk_rel(rel):
 check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
       ["Self", "Spouse", "Child", "Child", None, None])
-check("Smile Toolkit is not given Star's Day / family / relation fields",
+check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
-       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
-        "demographic.relationToInsured")], [None, None, None])
+       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
+
+
+def _tk_rel_smile(rel):
+    export = _tk("ppo", "PPO Dentist")
+    export["member_details"] = {"selectedMember": {"relationship": rel, "selected": True}}
+    return field(build_prefill(export, ""), "demographic.relationToInsured")
+
+
+# 12/08 (AI Extension Findings): Smile's Toolkit fill sets Relation to Insured
+# too, as the website says it (Dependent stays Dependent, a child is Child).
+check("Smile Toolkit: Relation to Insured (Self / Spouse / Dependent / Child)",
+      [_tk_rel_smile(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
+      ["Self", "Spouse", "Dependent", "Child", None, None])
 
 # BPO data check 11/30 (Janice Dempster, Star's form): D1351's Age Limit stayed
 # blank — the Toolkit words it "to age 16", which the reader did not know.

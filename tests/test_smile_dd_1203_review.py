@@ -80,11 +80,12 @@ def test_fluoride_stated_age_or_not_covered_left_alone():
 
 # ── DD MO ────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("prefill", [build_prefill, star_prefill], ids=["smile", "star"])
-def test_ddmo_blank_frequency_is_no_frequency(prefill):
+def test_ddmo_blank_frequency_is_frequency_not_available(prefill):
+    # 12/08 (user): as the Toolkit; replaces 12/03's "No Frequency".
     freqs = {g["code"]: g["value"] for g in prefill(_export_167("ppo"), "")["grid"]
              if g["column"] == "frequency"}
-    assert freqs["D0120"] == "No Frequency"
-    assert "Frequency not available" not in freqs.values()
+    assert freqs["D0120"] == "Frequency not available"
+    assert "No Frequency" not in freqs.values()
 
 
 def _mo(**member):
@@ -152,7 +153,7 @@ def test_ins_ortho_covered_values_from_the_audit_are_not_overridden():
     ("Payments are made quarterly over the course of treatment.", "Quarterly"),
     ("The orthodontic benefit is paid in one lump sum.", "One Time"),
     ("Following the initial claim payment, the remaining orthodontic benefit will be paid "
-     "within 12 months provided there has been no lapse in coverage.", None),
+     "within 12 months provided there has been no lapse in coverage.", "Yearly"),   # user 12/08
 ])
 def test_ins_ortho_payment_timing(text, want):
     raw = _ins_raw(maximums=[ORTHO_LIFETIME],
