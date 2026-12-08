@@ -599,6 +599,13 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields.append(item)
 
+    # Every carrier (BPO feedback 12/08): Major not covered — D2740 filled as
+    # NC / 0% — leaves "Are Major Services Paid on Prep or Seat date?" blank.
+    if any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+           (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+           for g in grid):
+        questions = [q for q in questions if q.get("question") != GRID_QUESTIONS["major_paid_on"]]
+
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
     if wp_reader:
@@ -695,8 +702,9 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
 def _met_flags(values: dict) -> list[dict]:
     """
     INDIVIDUAL / FAMILY DEDUCTIBLE MET?, from the deductible and the amount
-    met. Only when the plan has a deductible: whether a $0 deductible counts
-    as met is the business team's call, so it is left to the user.
+    met: Yes once the amount met reaches the deductible. A $0 deductible is
+    met, Yes, whatever the amount met (user 12/07, every carrier: BPO
+    appointment 324361 left it blank). A deductible not read leaves it blank.
     """
     out = []
     for ded_key, paid_key, name, label in (
@@ -705,9 +713,15 @@ def _met_flags(values: dict) -> list[dict]:
             ("family_ded", "family_ded_paid", "benefitsInfo.familyDeductibleMet",
              "Family Deductible Met?")):
         ded, paid = _money(values.get(ded_key) or ""), _money(values.get(paid_key) or "")
-        if ded is None or paid is None or float(ded) <= 0:
+        if ded is None:
             continue
-        out.append({"name": name, "value": "Yes" if float(paid) >= float(ded) else "No",
+        if float(ded) <= 0:
+            met = "Yes"
+        elif paid is None:
+            continue
+        else:
+            met = "Yes" if float(paid) >= float(ded) else "No"
+        out.append({"name": name, "value": met,
                     "level": "appointment", "source": f"{ded_key}+{paid_key}", "label": label})
     return out
 
