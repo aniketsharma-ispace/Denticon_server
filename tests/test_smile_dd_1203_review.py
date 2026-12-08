@@ -152,7 +152,7 @@ def test_ins_ortho_covered_values_from_the_audit_are_not_overridden():
     ("Payments are made quarterly over the course of treatment.", "Quarterly"),
     ("The orthodontic benefit is paid in one lump sum.", "One Time"),
     ("Following the initial claim payment, the remaining orthodontic benefit will be paid "
-     "within 12 months provided there has been no lapse in coverage.", None),
+     "within 12 months provided there has been no lapse in coverage.", "Yearly"),   # user 12/08
 ])
 def test_ins_ortho_payment_timing(text, want):
     raw = _ins_raw(maximums=[ORTHO_LIFETIME],

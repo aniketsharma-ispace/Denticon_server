@@ -28,8 +28,11 @@ def test_waiting_period_recorded_even_when_ended():
                  {"treatment_type": "Restorative D2542, D2740, D2750", "procedure_codes": ""},
                  {"treatment_type": "Endodontics D3310", "procedure_codes": ""}]}]
     out = dd.waiting_periods({"_raw_export": _raw(rows=rows)})
+    # 12/08 (user): Endo and Ortho rows too, the form's APPLIES TO has both.
     assert out == [{"applies_to": "Major", "period": "9", "unit": "Months",
-                    "source": "waiting_periods (D2740)"}]
+                    "source": "waiting_periods (D2740)"},
+                   {"applies_to": "Endo", "period": "9", "unit": "Months",
+                    "source": "waiting_periods (D3310)"}]
 
 
 def test_months_between():

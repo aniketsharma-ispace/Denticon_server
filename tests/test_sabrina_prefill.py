@@ -857,10 +857,22 @@ def _tk_rel(rel):
 check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
       ["Self", "Spouse", "Child", "Child", None, None])
-check("Smile Toolkit is not given Star's Day / family / relation fields",
+check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
-       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
-        "demographic.relationToInsured")], [None, None, None])
+       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
+
+
+def _tk_rel_smile(rel):
+    export = _tk("ppo", "PPO Dentist")
+    export["member_details"] = {"selectedMember": {"relationship": rel, "selected": True}}
+    return field(build_prefill(export, ""), "demographic.relationToInsured")
+
+
+# 12/08 (AI Extension Findings): Smile's Toolkit fill sets Relation to Insured
+# too, as the website says it (Dependent stays Dependent, a child is Child).
+check("Smile Toolkit: Relation to Insured (Self / Spouse / Dependent / Child)",
+      [_tk_rel_smile(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
+      ["Self", "Spouse", "Dependent", "Child", None, None])
 
 # BPO data check 11/30 (Janice Dempster, Star's form): D1351's Age Limit stayed
 # blank — the Toolkit words it "to age 16", which the reader did not know.

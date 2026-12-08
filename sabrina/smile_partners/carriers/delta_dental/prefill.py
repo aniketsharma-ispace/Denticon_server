@@ -120,14 +120,17 @@ _RELATIONS = (
 )
 
 # The "Orthodontic Payment" provision's wording → the form's Ortho Payment
-# Timing option. Wording that names no schedule ("the remaining orthodontic
-# benefit will be paid within 12 months") is left to the user.
+# Timing option. Wording that names no schedule is left to the user.
 _ORTHO_TIMING = (
     (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full", "One Time"),
     (r"semi[\s-]*annual|semi[\s-]*yearly|every\s+six\s+months", "Semi Yearly"),
     (r"quarterly|every\s+three\s+months", "Quarterly"),
     (r"monthly|each\s+month|every\s+month", "Monthly"),
     (r"\bannual(?:ly)?\b|\byearly\b|once\s+a\s+year", "Yearly"),
+    # "The remaining orthodontic benefit will be paid within 12 months" is
+    # Yearly (user 12/08, AI Extension Findings Apps 357547 / 375530: left
+    # blank; it replaces 12/03's "left to the user").
+    (r"within\s+(?:12|twelve)\s+months|within\s+(?:one|a|1)\s+year", "Yearly"),
 )
 
 
@@ -147,7 +150,13 @@ def _ortho_covered(values: dict) -> bool | None:
 
 
 def _ortho_maximum_type(raw: dict) -> str | None:
-    """A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly."""
+    """
+    A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly.
+    The plan's calendar maximum often lists every treatment type, Orthodontics
+    included, above the lifetime orthodontic maximum: a lifetime row wins
+    (12/08, App 357547: Yearly next to a $1,000 lifetime ortho maximum).
+    """
+    kinds = []
     for row in ((raw.get("tabs") or {}).get("overview") or {}).get("maximums") or []:
         if not isinstance(row, dict):
             continue
@@ -156,8 +165,10 @@ def _ortho_maximum_type(raw: dict) -> str | None:
         m = re.search(r"\d[\d,]*(?:\.\d+)?", str(row.get("amount") or ""))
         if not m or float(m.group().replace(",", "")) <= 0:
             continue
-        return "Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly"
-    return None
+        kinds.append("Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly")
+    if not kinds:
+        return None
+    return "Lifetime" if "Lifetime" in kinds else "Yearly"
 
 
 def _ortho_payment_timing(raw: dict) -> str | None:
@@ -251,19 +262,29 @@ def _months_between(begins, ends) -> int | None:
     return months if months > 0 else None
 
 
+# Endo and Ortho rows too (user 12/08, AI Extension Findings App 358530: the
+# tab's 12-month wait listed Endodontics and Orthodontics, and only Major was
+# filled). The form's APPLIES TO options are Basic, Major, Ortho, Endo, Perio.
+# Each is read off a representative code, as Basic / Major.
+_EXTRA_WAITING_CODES = (
+    ("Endo", ("D3310", "D3320", "D3330")),     # root canals
+    ("Ortho", ("D8080", "D8090", "D8070")),    # comprehensive ortho
+)
+
+
 def waiting_periods(view: dict) -> list[dict]:
     """
     The Waiting Periods tab: each row's dates and the services it covers. A
-    Basic / Major row is given when its representative code is listed, even if
-    the waiting period has already ended (user decision, 11/26: the plan's
-    waiting period is recorded, not only one still running).
+    Basic / Major / Endo / Ortho row is given when its representative code is
+    listed, even if the waiting period has already ended (user decision, 11/26:
+    the plan's waiting period is recorded, not only one still running).
     """
     from ...prefill import _WAITING_CODES
 
     raw = view.get("_raw_export") or {}
     tab = (raw.get("tabs") or {}).get("waiting_periods") or {}
     out = []
-    for applies_to, codes in _WAITING_CODES:
+    for applies_to, codes in tuple(_WAITING_CODES) + _EXTRA_WAITING_CODES:
         for row in tab.get("rows") or []:
             months = _months_between(row.get("waiting_period_begins"), row.get("waiting_period_ends"))
             if not months:
