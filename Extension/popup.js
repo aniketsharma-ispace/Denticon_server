@@ -140,7 +140,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // The operator saves the client they are verifying for; payers that
     // support it then scrape only that client's codes (client_codes.js)
     // instead of every client's. It stays saved until they change it.
-    const CLIENT_SCRAPE_PAYER = isAetna;   // payers that read the saved client
+    const CLIENT_SCRAPE_PAYER = isAetna || isUCCI;   // payers that read the saved client
     const clientSelect  = document.getElementById('clientSelect');
     const btnSaveClient = document.getElementById('btnSaveClient');
     const clientSaved   = document.getElementById('clientSaved');
@@ -178,7 +178,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         savedClient = list ? { id: list.id, name: list.name } : ALL_CODES;
         await chrome.storage.local.set({ iapScrapeClient: savedClient });
         showSavedClient(savedClient);
-        if (isAetna) status.textContent = `Click Crawl to scrape ${savedClient.name}'s codes.`;
+        if (CLIENT_SCRAPE_PAYER) status.textContent = `Click Crawl to scrape ${savedClient.name}'s codes.`;
     };
 
     function renderDDRIProgress(payload) {
@@ -471,7 +471,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (isDeltaAR) {
         status.textContent = 'DD_AR: Ready';
     } else if (isUCCI) {
-        status.textContent = 'UCCI: Ready';
+        status.textContent = savedClient
+            ? `UCCI: Ready. Crawl looks up ${savedClient.name}'s codes.`
+            : 'Pick the client you are verifying for and click Save before crawling.';
     } else if (isDeltaNJ) {
         status.textContent = 'DD_NJ: Ready';
     } else if (isDeltaWA) {
@@ -765,7 +767,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        chrome.tabs.sendMessage(tab.id, { command: 'START_CRAWL' }, () => {
+        // The saved client's codes go with the crawl (UCCI looks up only those).
+        const crawlMsg = { command: 'START_CRAWL' };
+        if (isUCCI && savedClient) {
+            crawlMsg.client = savedClient;
+            crawlMsg.clientCodes = (clientLists.find(c => c.id === savedClient.id) || {}).codes || [];
+        }
+        chrome.tabs.sendMessage(tab.id, crawlMsg, () => {
             if (chrome.runtime.lastError) {
                 status.textContent = 'Error: Refresh page and try again.';
                 console.warn('Crawl message error:', chrome.runtime.lastError.message);
