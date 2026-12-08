@@ -327,6 +327,22 @@ function getTargetProcedureCodes() {
   return [...new Set(CDT_CODES.map(normalizeProcedureCode).filter(Boolean))];
 }
 
+// The client the operator saved in the extension popup: the popup sends that
+// client's codes (client_codes.js) with START_CRAWL, and only those are looked
+// up, one request each (12/08). UCCI answers each code on its own, so a client
+// code missing from CDT_CODES above is looked up too. No saved client, or one
+// with no code list ("Other client (all codes)"), looks up CDT_CODES as before.
+function getClientProcedureCodes(fromPopup) {
+  const client = fromPopup?.client || null;
+  const codes = [...new Set((fromPopup?.clientCodes || []).map(normalizeProcedureCode).filter(Boolean))];
+  if (!codes.length) {
+    console.log(`[UCCI] No client code list${client ? ` for ${client.name}` : ""}; looking up every code.`);
+    return { client, codes: getTargetProcedureCodes() };
+  }
+  console.log(`[UCCI] ${client?.name || "Saved client"}: looking up ${codes.length} codes`);
+  return { client, codes };
+}
+
 function parseUcciDate(dateString) {
   const match = clean(dateString).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (!match) return null;
@@ -1582,7 +1598,7 @@ async function ensureBenefitsView() {
   console.warn("[UCCI] Benefits view did not come back after 10 s");
 }
 
-async function runUcciAudit() {
+async function runUcciAudit(fromPopup) {
   const root = document.documentElement;
   if (root.dataset.ucciScrapeRunning === "1") {
     console.warn("[UCCI] Scrape already running, ignoring this trigger");
@@ -1591,7 +1607,7 @@ async function runUcciAudit() {
   }
   root.dataset.ucciScrapeRunning = "1";
   try {
-    return await runUcciAuditInner();
+    return await runUcciAuditInner(fromPopup);
   } catch (err) {
     console.error("[UCCI] Scrape failed:", err);
     showUcciStatus(`failed: ${err.message}`, "error");
@@ -1601,7 +1617,7 @@ async function runUcciAudit() {
   }
 }
 
-async function runUcciAuditInner() {
+async function runUcciAuditInner(fromPopup) {
   console.log("=== UCCI SCRAPE STARTED ===");
   const startedAt = performance.now();
   showUcciStatus("started, reading patient info...");
@@ -1634,7 +1650,10 @@ async function runUcciAuditInner() {
   console.log("Scraping Coordination and Other Benefits...");
   auditData.coordination_and_other_benefits = await scrapeCoordinationAndOtherBenefits();
 
-  const codes = getTargetProcedureCodes();
+  const picked = getClientProcedureCodes(fromPopup);
+  const codes = picked.codes;
+  auditData.scraped_for_client = picked.client;   // the client saved in the popup
+  auditData.requested_procedure_codes = codes.slice();
   console.log(`Running procedure lookups for ${codes.length} codes...`);
   const { procedures, full_service_history } = await scrapeProcedureLookups(
     codes,
@@ -1679,7 +1698,7 @@ console.log("UCCI scraper loaded. Run: scrapeUcci()");
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.command === "START_CRAWL") {
-    runUcciAudit()
+    runUcciAudit(msg)
       .then(() => sendResponse({ success: true }))
       .catch((err) => {
         console.error(err);

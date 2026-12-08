@@ -1248,6 +1248,16 @@
     text += tabsNote;
     text += netNote;
     if (!memberSame) text += ` Note: member ID differs (portal ${c.member_id}), DOB matches.`;
+    // The portal scrape was made for another client (saved in the extension
+    // popup): only that client's codes were scraped, so some rows of this
+    // form may be missing (12/08).
+    const scrapedFor = prefill.scraped_for_client;
+    const wrongClient = Boolean(scrapedFor && scrapedFor.id && prefill.sabrina_client_id
+      && String(scrapedFor.id) !== String(prefill.sabrina_client_id));
+    if (wrongClient) {
+      text += ` Note: this portal scrape was made for ${scrapedFor.name}, not ${prefill.client_label || "this form's client"}:` +
+        " some codes may be missing. Save the right client in the extension popup and scrape again.";
+    }
     if (sections.failed.length) {
       text += ` Could not open: ${sections.failed.join(", ")}. Open it and click Fill again.`;
     }
@@ -1268,7 +1278,7 @@
     const blank = showDetails(log, prefill);
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
-    say(text, n("no matching option") || !memberSame || blank ? "warn" : "ok");
+    say(text, n("no matching option") || !memberSame || wrongClient || blank ? "warn" : "ok");
     // Sabrina ticks checkboxes late, with no event the list listens for: look again.
     setTimeout(recheckDetails, 1500);
   }

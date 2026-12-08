@@ -1295,6 +1295,16 @@ got = api.get("/api/prefill", params=dict(client="smile_partners", network="", m
                                           sabrina_client_id="26"))
 check("the Smile Fill Form fills from it, IN OR OON set from the scrape",
       (got.status_code, got.json().get("carrier"), got.json().get("network")), (200, "delta_dental_nj", "In"))
+check("no client saved in the popup: scraped_for_client is empty", got.json().get("scraped_for_client"), None)
+_nj_star = _nj_export()
+_nj_star["scraped_for_client"] = {"id": 19, "name": "Star Dental"}
+saved = api.post("/api/scrapes", json={"client": "smile_partners", "portal_data": _nj_star})
+got = api.get("/api/prefill", params=dict(client="smile_partners", network="", member_id="900111",
+                                          dob="10/13/1986", scrape_id=saved.json().get("id"), only_own="true",
+                                          sabrina_client_id="26"))
+check("a scrape saved for Star Dental fills a Smile form, and says whose it was (12/08)",
+      (got.status_code, got.json().get("scraped_for_client"), got.json().get("sabrina_client_id")),
+      (200, {"id": 19, "name": "Star Dental"}, 26))
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
 sys.exit(1 if _failed else 0)
