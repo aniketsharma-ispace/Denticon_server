@@ -257,6 +257,34 @@ def _nj_annual_max_values(value):
     return {'total': total, 'used': used, 'remaining': remaining, 'description': ''}
 
 
+# The header's maximums as the crawl sometimes runs them together (Jefferson,
+# 12/08, member 8062846665): "Individual Annual Maximum - Delta Dental PPO:"
+# captured as the label alone, and the Orthodontic Maximum cell carrying the
+# rest — "$0.00 used - $3,000.00 max … Plan Maximum - Delta Dental PPO: $696.50
+# used - $2,000.00 max … Unique Maximum (Call Customer Service): $171.00 used -
+# Unlimited max …".
+_NJ_MAXIMUM_LABEL_RE = re.compile(r'\b(?:plan|unique)\s+maximum\b[^:$]*:?', re.IGNORECASE)
+_NJ_PLAN_MAXIMUM_RE = re.compile(r'\bplan\s+maximum\b[^:$]*:?(.*?)(?=\b(?:plan|unique)\s+maximum\b|$)',
+                                 re.IGNORECASE | re.DOTALL)
+
+
+def _nj_split_maximums(annual_value, ortho_value):
+    """
+    (annual maximum text, orthodontic maximum text). The orthodontic maximum is
+    the part of its cell before any other maximum's label; the annual maximum
+    is its own cell, else the "Plan Maximum" printed inside the orthodontic one.
+    """
+    annual = str(annual_value or '')
+    ortho = str(ortho_value or '')
+    label = _NJ_MAXIMUM_LABEL_RE.search(ortho)
+    ortho_own = ortho[:label.start()] if label else ortho
+    if not _nj_money(annual):
+        plan = _NJ_PLAN_MAXIMUM_RE.search(ortho)
+        if plan and _nj_money(plan.group(1)):
+            annual = plan.group(1)
+    return annual, ortho_own
+
+
 def _nj_missing_tooth_clause(*notes):
     """Read whether a note says the plan has a missing-tooth exclusion."""
     text = ' '.join(str(note) for note in notes if note).lower()
@@ -456,23 +484,51 @@ def _nj_age_limit(*texts):
     span = _NJ_AGE_RANGE_RE.search(blob)
     if span:
         return str(max(int(span.group(1)), int(span.group(2))))
-    m = re.search(r'(?:up to|under|through|to)(?:\s+and\s+not\s+including)?\s+age\s+(\d{1,3})',
-                  blob, re.IGNORECASE)
+    m = _NJ_AGE_CEILING_RE.search(blob)
     if m:
         return m.group(1)
+    # "From age 2", "Age 2 and Over": a lowest age only, so no limit
+    # (Jefferson 12/08: these read as 2, as if 2 were the highest age).
+    if _NJ_AGE_FLOOR_RE.search(blob):
+        return '99'
     m = re.search(r'age\s+(\d{1,3})', blob, re.IGNORECASE)
-    if m:
-        return m.group(1)
-    m = re.search(r'(\d{1,3})\s*years?\s+and\s+(?:older|over|up)', blob, re.IGNORECASE)
     return m.group(1) if m else '99'
 
 
+# "through age 19", "under age 19": the highest age covered.
+_NJ_AGE_CEILING_RE = re.compile(
+    r'(?:up to|under|through|thru|to|until)(?:\s+and\s+not\s+including)?\s+(?:the\s+)?age\s+(?:of\s+)?(\d{1,3})',
+    re.IGNORECASE)
+# "From age 2", "Age 2 and Over", "19 years and older", "2+": the lowest age.
+_NJ_AGE_FLOOR_RE = re.compile(
+    r'\bfrom\s+(?:the\s+)?age\s+(?:of\s+)?\d{1,3}\b'
+    r'|\bage\s+\d{1,3}\s*(?:and|&|or)\s*(?:over|older|up|above)\b'
+    r'|\b\d{1,3}\s*(?:years?\s*)?(?:and|&|or)\s*(?:over|older|up|above)\b'
+    r'|\b\d{1,3}\s*\+',
+    re.IGNORECASE)
+
+
 def _nj_ortho_age(text):
-    """The plan's orthodontic age as the number the sheet records; 99 is none."""
+    """
+    The plan's orthodontic age as the number the sheet records; 99 is none.
+
+    Only a highest age is a limit: "Age limit: Age 2 and Over" is 99, not 2
+    (Jefferson's DD NJ test, 12/08); "Dependents through age 19" is 19.
+    """
     raw = str(text or '').strip()
     if not raw or raw.upper() == 'N/A':
         return ''
     if re.search(r'no\s+age\s+limit|\bnone\b', raw, re.IGNORECASE):
+        return '99'
+    if not re.search(r'\d', raw):
+        return ''
+    span = _NJ_AGE_RANGE_RE.search(raw)
+    if span:
+        return str(max(int(span.group(1)), int(span.group(2))))
+    m = _NJ_AGE_CEILING_RE.search(raw)
+    if m:
+        return m.group(1)
+    if _NJ_AGE_FLOOR_RE.search(raw):
         return '99'
     m = re.search(r'(\d{1,3})', raw)
     return m.group(1) if m else ''
@@ -702,8 +758,10 @@ def _normalize_dd_nj_portal(raw):
         else ('no' if info.get('coverage_status') else ''))
 
     # ── maximum and deductible ─────────────────────────────────────────────
-    annual = _nj_annual_max_values(info.get('individual_annual_maximum'))
-    ortho_maximum = _nj_annual_max_values(info.get('orthodontic_maximum'))
+    annual_text, ortho_text = _nj_split_maximums(info.get('individual_annual_maximum'),
+                                                 info.get('orthodontic_maximum'))
+    annual = _nj_annual_max_values(annual_text)
+    ortho_maximum = _nj_annual_max_values(ortho_text)
     # Only a deductible the portal states counts; a header that prints no
     # deductible leaves it unstated rather than $0.
     deductible_ind = _nj_deductible_values(info.get('individual_deductible'))

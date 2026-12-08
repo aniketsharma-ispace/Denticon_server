@@ -21,6 +21,7 @@ from .rules import (
     _nj_in_network_unverifiable,
     _nj_meta,
     _nj_not_covered_age,
+    _nj_shares_frequency,
 )
 
 
@@ -507,10 +508,51 @@ def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None
 
 
+# ── Jefferson (12/08): rows the DD NJ test found blank though the portal states them ──
+
+def _code_pays(bd: dict, code: str) -> bool | None:
+    """True for a code paid above 0%, False for one stated Not Covered / 0%, None when not stated."""
+    pct = _pct_from_procs(bd.get("procs", {}), (code,))
+    if pct is None:
+        return None
+    return _network_pays(pct)
+
+
+def _portal_subscriber_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    Subscriber Age Limit?: no limit (99) when the plan's orthodontic age has
+    no ceiling ("Age limit: Age 2 and Over") and adult orthodontics (D8090) is
+    paid. Otherwise the portal says nothing about the subscriber.
+    """
+    age = str(_portal_ortho_age(bd, portal_raw) or "").strip()
+    if age in ("99", "999") and _code_pays(bd, "D8090"):
+        return "99"
+    return None
+
+
+def _portal_arestin_same_day(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    "Is Arestin Covered Same Day as SRPs?" / "… as D4910?": No when the plan
+    doesn't cover Arestin (D4381) on any day ("D4381 not covered under plan").
+    A covered D4381's same-day rule is not stated.
+    """
+    return "No" if _code_pays(bd, "D4381") is False else None
+
+
+def _shares(code_a: str, code_b: str):
+    def reader(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+        return _nj_shares_frequency(portal_raw, lambda c: bool(_code_pays(bd, c)), code_a, code_b)
+    return reader
+
+
 # Portal values that must be computed rather than read from one breakdown key.
 # All share the (breakdown, raw_portal, sheet value) signature so
 # `_portal_value` can call them uniformly, even where an argument isn't needed.
 _DERIVED = {
+    "_subscriber_age": _portal_subscriber_age,
+    "_arestin_same_day": _portal_arestin_same_day,
+    "_shares_d0120_d0140": _shares("D0120", "D0140"),
+    "_shares_d1110_d4910": _shares("D1110", "D4910"),
     "_cob": _portal_cob,
     "_ortho_max": _portal_ortho_max,
     "_ortho_ded": _portal_ortho_ded,

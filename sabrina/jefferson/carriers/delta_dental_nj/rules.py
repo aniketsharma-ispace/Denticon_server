@@ -131,3 +131,63 @@ def _nj_d4341_quads(bd: dict) -> str | None:
     """
     value = str(bd.get("d4341_number_of_quads") or "").strip()
     return value if value.isdigit() else None
+
+# ── Share-frequency questions (Jefferson 12/08) ─────────────────────────────
+# Star's reading of the same portal (star_dental/carriers/delta_dental_nj/
+# rules.py), which Jefferson's DD NJ test asked for: "D4910 shared freq with
+# Prophy?" Yes, as the portal lists D4910 with D1110 under one limit.
+# "Similar Procedures: - D0120-D0180, D9310, D9450" (a code's lookup) and
+# "Similar procedures performed impact frequency limitations - D0210,D0330"
+# (an Eligible Benefits row): the codes drawing on one frequency limit.
+import re  # noqa: E402
+
+_NJ_SIMILAR_RE = re.compile(
+    r"similar\s+procedures(?:\s+performed\s+impact\s+(?:the\s+)?frequency\s+limit(?:ation)?s?)?"
+    r"[\s:\-–—]*((?:D\d{4}(?:\s*[-–]\s*D\d{4})?\s*(?:[,/&]|and)?\s*)+)",
+    re.IGNORECASE)
+
+
+def _nj_code_list(text: str) -> set[str]:
+    """'D0120-D0180, D9310' → every code it names, a range by its number."""
+    codes = set()
+    for m in re.finditer(r"D(\d{4})(?:\s*[-–]\s*D(\d{4}))?", str(text or ""), re.IGNORECASE):
+        low = int(m.group(1))
+        high = int(m.group(2)) if m.group(2) else low
+        if high < low or high - low > 200:
+            high = low
+        codes.update(f"D{n:04d}" for n in range(low, high + 1))
+    return codes
+
+
+def _nj_similar_lists(portal_raw: dict) -> list[set[str]]:
+    """Every list of codes the portal states as sharing a frequency limit."""
+    lists = []
+    texts = [str(row.get("services_and_usage") or "")
+             for row in _nj_meta(portal_raw).get("eligible_benefit_rows") or [] if isinstance(row, dict)]
+    raw = (portal_raw or {}).get("_raw_export") if isinstance(portal_raw, dict) else None
+    for proc in ((raw if isinstance(raw, dict) else {}).get("procedure_lookup") or []):
+        if isinstance(proc, dict):
+            texts.extend(str(v) for v in (proc.get("variations") or []))
+    for text in texts:
+        for m in _NJ_SIMILAR_RE.finditer(text):
+            found = _nj_code_list(m.group(1))
+            if found:
+                lists.append(found)
+    return lists
+
+
+def _nj_shares_frequency(portal_raw: dict, pays, code_a: str, code_b: str) -> str | None:
+    """
+    Whether two codes draw on one frequency limit, as the portal states it:
+    both named in one "Similar Procedures" list → Yes; each named in lists
+    that never name the other → No. A code the plan does not pay for
+    (`pays(code)` False), or one no list names, settles nothing.
+    """
+    if not (pays(code_a) and pays(code_b)):
+        return None
+    lists = _nj_similar_lists(portal_raw)
+    if any(code_a in group and code_b in group for group in lists):
+        return "Yes"
+    if any(code_a in group for group in lists) and any(code_b in group for group in lists):
+        return "No"
+    return None

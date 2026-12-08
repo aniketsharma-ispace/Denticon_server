@@ -27,7 +27,9 @@ Breakdown prints it (Austin, 11/25/2026):
   * On the form only (no Excel row): Pre-Molars Covered?, D1354 / D2991
     Coverage, Amalgam D2194, Inlay D2520, D4921, D5940, Consultation D9311,
     D8040, "-or- Seat?", the D2740 → D2791 downgrade, Waiting Period:Months,
-    Full time student required. Filled where a portal states them.
+    Full time student required; D6057 / D6190 / D7310 / D8220 / D8680 % and
+    D6010 / D6056 / D6057 / D6190 Frequency (DD NJ / DD RI tests, 12/08).
+    Filled where a portal states them.
   * Major services are two Yes/No rows: "Are Major Services Paid on Prep?"
     and "-or- Seat?".
   * Orthodontics: a "Coverage" row (the plan's ortho %), D8080 and D8090 rows
@@ -141,6 +143,17 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": ("code", "D6056"), "form_label": "D6056"},
     {"key": "d6069", "label": "D6069", "kind": "pct", "section": "Coverage by CDT Code",
      "portal": ("code", "D6069"), "form_label": "D6069"},
+    # Rows of the live form the "Jefferson Dental" tab doesn't list (they are
+    # on the older "Jefferson " tab), seen on the PERIODONTICS, ORAL SURGERY
+    # and ORTHODONTICS tabs in the DD NJ / DD RI tests (12/08): filled where a
+    # portal states the code, never audited.
+    *[{"key": code.lower(), "label": code, "kind": "pct", "section": "Coverage by CDT Code",
+       "portal": ("code", code), "form_label": code}
+      for code in ("D6057", "D6190", "D7310", "D8220", "D8680")],
+    *[{"key": f"{code.lower()}__freq", "label": f"{code} · Frequency", "kind": "frequency",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", code),
+       "derived": True, "row_key": code.lower(), "aspect": "freq"}
+      for code in ("D6010", "D6056", "D6057", "D6190")],
     # The plan's class percentages, for a plan whose portal lists no D0120 /
     # D2160 / D2740 (Aetna's co-insurance table): what Star's form gets.
     {"key": "pct_prev_class",  "label": "Preventive class %", "kind": "pct", "section": "Plan Provisions",
@@ -186,6 +199,18 @@ QUESTION_LABELS: dict[str, list[str]] = {
     if k not in QUESTION_CELLS
 }
 QUESTION_LABELS["DoesMissingToothClauseApply?"] = ["Does Missing Tooth Clause Apply?*"]
+# The live form's own wording, where it differs from the Excel's (DD NJ / DD RI
+# tests, 12/08): "D4910 shared freq with Prophy?", "ORTHODONTICS A COVERED
+# BENEFIT?". Tried after the labels above.
+_QUESTION_FALLBACKS: dict[str, list[str]] = {
+    "D4910_Shared_Freq_Prophy": ["D4910 shared freq*", "*D4910*share*Prophy*"],
+    "DoesMissingToothClauseApply?": ["*Missing Tooth Clause*"],
+    "IsArestinCoveredSameDayasSRPs?": ["*Arestin*Same Day*SRP*"],
+    "IsArestinCoveredSameDayasD4910?": ["*Arestin*Same Day*D4910*"],
+    "DoesitshareFreqwithRoutineExams?": ["*share Freq with Routine Exam*"],
+}
+for _name, _labels in _QUESTION_FALLBACKS.items():
+    QUESTION_LABELS[_name] = QUESTION_LABELS.get(_name, []) + _labels
 QUESTION_ALIASES: dict[str, list[str]] = {}
 _QUESTION_WORDS: dict[str, dict[str, str]] = {}
 
@@ -202,6 +227,10 @@ COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "IsOralSurgeryaCoveredBenefit?":        ("Is Oral Surgery a Covered Benefit?",
                                              ("D7140", "D7210", "D7220", "D7230", "D7240", "D7250")),
 }
+# Found by the label, and by its middle where the form drops "Is" (the DD RI
+# test, 12/08, saw "ORTHODONTICS A COVERED BENEFIT?" as "not on this form").
+for _name, (_label, _codes) in COVERED_BENEFIT_QUESTIONS.items():
+    QUESTION_LABELS[_name] = [_label + "*", "*" + re.sub(r"^Is\s+|\?$", "", _label) + "*"]
 # Rows whose covered Yes/No column is their own percentage (Excel: Coverage %
 # and a Confirmative question on the same row).
 COVERED_ROWS = ("D8080", "D8090")
@@ -235,15 +264,31 @@ for _key, _f in _SHEET_ROWS.items():
         GRID_ALIASES[_code] = [_squash(_form)]
 ROW_LABELS["D8090"] = ["Is D8090*", "*D8090"]
 ROW_LABELS["D8080"] = ["Is D8080*", "D8080*", "*D8080"]
+# Star's form, whose rows Jefferson's shares, names these by the bare number
+# ("Implant Crown 6104", "Implant 6190"; BPO, 30-Nov-2026).
+for _code, _names in (("D6104", ["6104", "ImplantCrown6104"]), ("D6190", ["6190", "Implant6190"])):
+    GRID_ALIASES[_code] = GRID_ALIASES.get(_code, []) + _names
 
 
 def _form_labels(item: dict) -> list[str]:
+    """
+    The row's labels for the panel to try when no input is named as guessed.
+
+    A code's row is tried by its form label, then by the code wherever a label
+    puts it: last ("Amalgam D2194"), first ("D0220 and D0230 (PAs)", "D7140 –
+    Extraction …", "D4910 Perio Maintenance"), or as the bare number ("Implant
+    6190"). The DD NJ / DD RI tests (12/08) found rows of the first kind blank
+    under the Excel's wording.
+    """
     if item.get("question"):
         return QUESTION_LABELS.get(item["question"], [])
     code = str(item.get("code") or "")
-    if code in ROW_LABELS:
-        return ROW_LABELS[code]
-    return [f"*{code}"] if re.fullmatch(r"D\d{4}", code) else []
+    labels = list(ROW_LABELS.get(code) or [])
+    if re.fullmatch(r"D\d{4}", code):
+        for extra in (f"*{code}", f"{code}*", f"*{code[1:]}"):
+            if extra not in labels:
+                labels.append(extra)
+    return labels
 
 
 # Cells Jefferson's form doesn't have, though a carrier's spec may read them.
@@ -570,7 +615,7 @@ def _frequency(value, vocab=None) -> str | None:
 def _age_limit(value) -> str | None:
     """An age-limit input: '14'. Cigna states it as 'Exclude after age 18'."""
     text = str(value).strip()
-    if re.fullmatch(r"\d+|STR|Pre-D", text):
+    if re.fullmatch(r"\d+|STR|Pre-D|NAL", text):
         return text
     m = re.search(r"(?:exclude[sd]?\s+after|to|thru|through|under|up\s+to)\s+age\s+(\d{1,3})",
                   text, re.IGNORECASE)
@@ -578,6 +623,17 @@ def _age_limit(value) -> str | None:
         return m.group(1)
     m = re.fullmatch(r"\s*\d{1,3}\s*[-–]\s*(\d{1,3})\s*", text)
     return m.group(1) if m else None
+
+
+def _row_age(value) -> str | None:
+    """
+    Subscriber / Dependent Age Limit?: no age ceiling is NAL, as Jefferson's
+    breakdown prints it (99 / 999 → NAL); a stated age as it is.
+    """
+    text = str(value).strip()
+    if re.fullmatch(r"9{2,3}", text) or re.search(r"no\s+age\s+limit|^none$", text, re.IGNORECASE):
+        return "NAL"
+    return _age_limit(text)
 
 
 def _yesno(value) -> str | None:
@@ -719,7 +775,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
         if key in GRID_ROWS:
             row, column = GRID_ROWS[key]
-            value = _age_limit(raw)
+            value = _row_age(raw)
             if value is not None:
                 grid.append({"code": row, "column": column, "value": value, "level": "plan",
                              "source": key, "label": field.get("form_label") or field["label"]})
@@ -930,7 +986,7 @@ def member_key(portal_raw: dict) -> tuple[str | None, str | None]:
 def _jefferson_cells() -> set[tuple[str, str]]:
     """Every (row, column) on Jefferson's grid, from its sheet spec and form-only rows."""
     cells = set()
-    by_key = {f["key"]: f for f in _SHEET_SPEC}
+    by_key = {f["key"]: f for f in list(_SHEET_SPEC) + FORM_ONLY_SPEC}
     for f in list(_SHEET_SPEC) + [r for r in FORM_ONLY_SPEC if r["section"] == "Coverage by CDT Code"]:
         if f["section"] != "Coverage by CDT Code":
             continue
@@ -1047,7 +1103,7 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
             continue
         questions.append({"question": name, "value": "Yes" if any(states) else "No", "level": "plan",
                           "source": "coverage " + "/".join(c for c in codes if c in pct), "label": label,
-                          "form_labels": [label + "*"]})
+                          "form_labels": QUESTION_LABELS[name]})
     have = {(g["code"], g["column"]) for g in grid}
     for code in COVERED_ROWS:
         state = _pct_state(pct.get(code))

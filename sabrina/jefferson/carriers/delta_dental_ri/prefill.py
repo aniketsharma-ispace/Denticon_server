@@ -111,6 +111,9 @@ def _frequency_not_available(view: dict, values: dict) -> list[dict]:
     the audit's reading), so the form gets one frequency per code, not two.
     """
     from .spec import _SPEC
+    # Jefferson (12/08): the form-only Frequency cells (D6010, D6056, D6057,
+    # D6190) follow the same rule as the sheet's.
+    from ...prefill import FORM_ONLY_SPEC
 
     raw = view.get("_raw_export") or {}
     if raw.get("_ddri") is True and isinstance(raw.get("_raw_export"), dict):
@@ -122,7 +125,7 @@ def _frequency_not_available(view: dict, values: dict) -> list[dict]:
     }
 
     output = []
-    for field in _SPEC:
+    for field in list(_SPEC) + FORM_ONLY_SPEC:
         if field.get("aspect") != "freq":
             continue
         source = field.get("portal")
