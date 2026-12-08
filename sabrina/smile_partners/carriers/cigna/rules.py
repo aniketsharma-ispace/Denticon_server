@@ -104,6 +104,12 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
     if primary not in _CIGNA_FL_CODES:
         return False, value
     if not _cigna_procedure_not_covered(bd, codes):
+        # Fluoride / sealants (BPO feedback 12/08): covered with no age stated
+        # on Cigna -> Age Limit 99. Only when the lookup answered "covered" —
+        # a failed lookup is unknown, not "no age".
+        proc = (bd.get("procs") or {}).get(primary) or {}
+        if what == "age_limit" and _blank(value) and proc.get("_cigna_covered") is True:
+            return True, "99"
         return False, value
 
     lookup = _CIGNA_FL_CODES[primary]
@@ -116,7 +122,15 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
     if what == "frequency_limit":
         return True, row.get("limit") or None
     if what == "age_limit":
-        return True, row.get("age_limitation") or None
+        if row.get("age_limitation"):
+            return True, row["age_limitation"]
+        # Covered under the plan's Frequency & Limitations row but no age
+        # stated there -> 99 (BPO feedback 12/08). A row saying there are no
+        # benefits leaves the age blank.
+        limit = str(row.get("limit") or "").lower()
+        if limit and "no benefit" not in limit and "not covered" not in limit:
+            return True, "99"
+        return True, None
     return False, value
 
 
