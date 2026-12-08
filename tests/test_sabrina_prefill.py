@@ -611,6 +611,53 @@ check("MetLife: every card N/A (tab not loaded; the 0.0 Lifetime stand-in is no 
 check("MetLife: a stated annual maximum fills as before",
       field(r_ml, "insuranceDetails.yearlyMaxAmount"), "1500")
 
+# BPO 12/07, appointment 324361 (scrape 1789): a federal MetLife plan with no
+# annual maximum and no in-network deductible (one out of network). The
+# In-Network cards show only the Ortho Lifetime card ($3,000), so the $0
+# deductible rule, which wanted an Annual card as proof the tab loaded, never
+# ran: Met Amounts, Deductible Met? and Yearly Max Used were all left blank.
+ml8 = _c25.deepcopy(ML)
+ml8["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
+ml8["metlife_data"]["financials"]["ortho_lifetime"] = {
+    "category": "Orthodontics", "total": "$ 3000.00 total", "used": "$ 0.00 used to date",
+    "remaining": "$ 3000.00 remaining"}
+for row in ml8["metlife_data"]["covered_services"]:
+    row["out_of_network"] = row["out_of_network"].replace(": No", ": Yes")
+r_ml8 = build_prefill(ml8, "In")
+check("MetLife 324361: no annual max, only the Ortho card read → deductibles 0, met 0",
+      [field(r_ml8, n) for n in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                                 "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
+      ["0", "0", "0", "0"])
+check("MetLife 324361: $0 deductibles → Individual / Family Deductible Met? Yes (user 12/07)",
+      [field(r_ml8, "benefitsInfo.individualDeductibleMet"), field(r_ml8, "benefitsInfo.familyDeductibleMet")],
+      ["Yes", "Yes"])
+check("MetLife 324361: Yearly Max 99999 with Yearly Max Used 0",
+      [field(r_ml8, "insuranceDetails.yearlyMaxAmount"), field(r_ml8, "benefitsInfo.yearlyMaxUsed")],
+      ["99999", "0"])
+check("MetLife: every card N/A → deductibles, Deductible Met? and Yearly Max Used stay blank",
+      [field(r_ml4, n) for n in ("insuranceDetails.individualDeductible", "benefitsInfo.individualDeductibleMet",
+                                 "benefitsInfo.yearlyMaxUsed")], [None, None, None])
+ml8b = _c25.deepcopy(ml8)
+ml8b["metlife_data"]["financials_network"] = "Out-of-Network"
+check("MetLife 324361 shape on Out-of-Network cards (a deductible applies there) → left blank",
+      field(build_prefill(ml8b, "In"), "insuranceDetails.individualDeductible"), None)
+ml9 = _c25.deepcopy(ML)
+ml9["metlife_data"]["financials"]["annual_max"]["remaining"] = "$ 1200.00 remaining"
+check("MetLife: a stated annual maximum keeps the portal's used amount (max − remaining)",
+      [field(build_prefill(ml9, "In"), n) for n in ("insuranceDetails.yearlyMaxAmount", "benefitsInfo.yearlyMaxUsed")],
+      ["1500", "300"])
+check("MetLife: $50 deductible, $0 met → Deductible Met? No, as before",
+      field(r_ml2, "benefitsInfo.individualDeductibleMet"), "No")
+
+# Shared rule, every Smile carrier (user 12/07): a $0 deductible is met.
+from sabrina.smile_partners.prefill import _met_flags   # noqa: E402
+check("Deductible Met?: $0 deductible → Yes whatever the amount met; met ≥ deductible → Yes",
+      [(f["name"].split(".")[1], f["value"]) for f in _met_flags(
+          {"indiv_ded": "0", "family_ded": "150.00", "family_ded_paid": "150"})],
+      [("individualDeductibleMet", "Yes"), ("familyDeductibleMet", "Yes")])
+check("Deductible Met?: deductible not read, or amount met not read → blank",
+      _met_flags({"indiv_ded_paid": "0", "family_ded": "50"}), [])
+
 print("── GUARDIAN: BPO QA 11/30 ──")
 # A made-up Guardian export (no real patient) in the shape content_guardian.js
 # sends. BPO QA 11/30: Relation to Insured and Calendar/Fiscal not filled;
