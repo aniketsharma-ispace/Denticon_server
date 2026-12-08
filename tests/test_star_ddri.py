@@ -48,7 +48,8 @@ def _export():
                     "dob": "N/A", "relationship": "N/A"},
         "plan_details": {
             "insurance_name": "Delta Dental of Rhode Island", "payor_id": "05029",
-            "insurance_address": "P.O. Box 1517, Providence, RI 02901-1517", "insurance_phone": "N/A",
+            "insurance_address": "P.O. Box 1517, Providence, RI 02901-1517",
+            "insurance_phone": "N/A", "fee_schedule": "N/A",
             "employer_group": "TEST GROUP", "group_number": "1234 - 0001", "effective_date": "N/A",
             "termination_date": "N/A", "network_status": "Delta Dental PPO Plus PremierTM",
             "benefit_network_scope": "In Network", "plan_type": "National Coverage",
@@ -86,6 +87,7 @@ def _export():
             _proc("D8080", pct="50 %", age="dependent children under the age of 19"),
             _proc("D8090", pct="50 %", age="dependent children under the age of 19"),
             _proc("D9944", status="NOT COVERED", pct="N/A", freq="NC"),
+            _proc("D9946", pct="50 %", freq="N/A"),
             _proc("D9230", status="LOOKUP UNAVAILABLE", pct="N/A", freq="NC"),
         ]},
     }
@@ -211,7 +213,7 @@ class StarConventions(unittest.TestCase):
         procs = {p["procedure_code"]: p for p in _normalize_ddri_portal(raw)["benefit_coverage"]["procedures"]}
         self.assertEqual([procs[c]["late_date_of_service"] for c in ("D0210", "D0330")], ["—", "—"])
 
-    def test_no_d0150_per_provider_from_a_plain_frequency(self):
+    def test_d0150_per_provider_frequency_stays_blank_without_a_provider_limit(self):
         self.assertIsNone(_cell(self.result, "D0150freqperprovider?", "frequency"))
 
 
@@ -234,6 +236,32 @@ class FillForm(unittest.TestCase):
             "insuranceDetails.waitingPeriodFlag", "insuranceDetails.preventive", "insuranceDetails.basic",
             "insuranceDetails.major", "insuranceDetails.planMonth")],
             ["PPO", "Calendar", "1", "Lifetime", "No", "Yes", "100", "80", "50", "January"])
+
+    def test_payer_and_claims_address_fields(self):
+        raw = _export()
+        raw["plan_details"]["insurance_address"] = "P.O. Box 1517, Providence, RI 02901-1517"
+        result = star_prefill(raw, "")
+        self.assertEqual([_field(result, n) for n in (
+            "PMSPayerName", "DentalExchangePayerName", "insuranceDetails.payerId",
+            "insuranceDetails.street1",
+            "insuranceDetails.city", "insuranceDetails.state", "insuranceDetails.zip")],
+            ["Delta Dental of Rhode Island", "Delta Dental of Rhode Island", "05029",
+             "P.O. Box 1517", "Providence", "RI", "02901-1517"])
+        self.assertFalse(any(f["label"] in ("Insurance Phone", "Fee Schedule")
+                             for f in result["fields"]))
+
+    def test_frequency_not_available_only_for_covered_codes(self):
+        result = star_prefill(_export(), "")
+        self.assertEqual(_cell(result, "D9946", "frequency"), "Frequency not available")
+        self.assertEqual(_cell(result, "D9944", "frequency"), "NC")
+        self.assertIsNone(_cell(result, "D9230", "frequency"))
+        raw = _export()
+        d9944 = next(p for p in raw["benefit_coverage"]["procedures"]
+                     if p["procedure_code"] == "D9944")
+        d9944.update(coverage_status="COVERED", coverage_percentage="50 %",
+                     frequency="N/A", frequency_details="N/A")
+        self.assertEqual(_cell(star_prefill(raw, ""), "D9944", "frequency"),
+                         "Frequency not available")
 
     def test_questions(self):
         result = star_prefill(_export(), "")
