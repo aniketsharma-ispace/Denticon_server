@@ -136,6 +136,51 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnDownload.textContent = 'Download Captured JSON';
     }
 
+    // ── Client to scrape for ────────────────────────────────────────────
+    // The operator saves the client they are verifying for; payers that
+    // support it then scrape only that client's codes (client_codes.js)
+    // instead of every client's. It stays saved until they change it.
+    const CLIENT_SCRAPE_PAYER = isAetna;   // payers that read the saved client
+    const clientSelect  = document.getElementById('clientSelect');
+    const btnSaveClient = document.getElementById('btnSaveClient');
+    const clientSaved   = document.getElementById('clientSaved');
+    const clientLists   = globalThis.IAP_CLIENT_CODES || [];
+    const ALL_CODES     = { id: 0, name: 'Other client (all codes)' };
+
+    clientSelect.add(new Option('Select client…', ''));
+    clientLists.forEach(c => clientSelect.add(new Option(c.name, String(c.id))));
+    clientSelect.add(new Option(ALL_CODES.name, String(ALL_CODES.id)));
+
+    function showSavedClient(saved) {
+        if (!saved) {
+            clientSaved.textContent = 'No client saved yet.';
+        } else {
+            const list = clientLists.find(c => c.id === saved.id);
+            clientSaved.textContent = `Saved: ${saved.name}` + (list ? ` (${list.codes.length} codes)` : '');
+            clientSelect.value = String(saved.id);
+        }
+        if (CLIENT_SCRAPE_PAYER) {
+            btnCrawl.disabled = !saved;
+            if (!saved) status.textContent = 'Pick the client you are verifying for and click Save before crawling.';
+        }
+    }
+
+    let savedClient = (await chrome.storage.local.get('iapScrapeClient')).iapScrapeClient || null;
+    showSavedClient(savedClient);
+
+    btnSaveClient.onclick = async () => {
+        if (clientSelect.value === '') {
+            clientSaved.textContent = 'Pick a client first.';
+            return;
+        }
+        const id = Number(clientSelect.value);
+        const list = clientLists.find(c => c.id === id);
+        savedClient = list ? { id: list.id, name: list.name } : ALL_CODES;
+        await chrome.storage.local.set({ iapScrapeClient: savedClient });
+        showSavedClient(savedClient);
+        if (isAetna) status.textContent = `Click Crawl to scrape ${savedClient.name}'s codes.`;
+    };
+
     function renderDDRIProgress(payload) {
         if (!payload || payload.carrier !== 'DDRI') return;
         const pct = Number.isFinite(Number(payload.progress))
@@ -414,7 +459,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (isDeltaVA) {
         status.textContent = 'DD_VA: Ready';
     } else if (isAetna) {
-        status.textContent = 'ClaimConnect detected. Click Crawl to scrape plan benefits.';
+        status.textContent = savedClient
+            ? `ClaimConnect detected. Click Crawl to scrape ${savedClient.name}'s codes.`
+            : 'Pick the client you are verifying for and click Save before crawling.';
     } else if (isDeltaRI) {
         if (savedProgress && savedProgress.carrier === 'DDRI' && !['COMPLETE', 'FAILED'].includes(savedProgress.state)) {
             renderDDRIProgress(savedProgress);
