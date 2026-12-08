@@ -42,7 +42,12 @@ const PROCEDURE_CODES = [
     "D5130","D5140","D5750","D5751","D5225","D5226","D5731","D7111","D6061",
     "D0350","D8670","D0160","D6110","D3120","D2520","D5940","D9311","D8040",
     "D9932","D5510","D7950","D7971","D2620","D5860","D5740","D5982","D6194",
-    "D7259","D9430","D8010","D2332","D9245","D9246"
+    "D7259","D9430","D8010","D2332","D9245","D9246",
+    // Client PDF codes ClaimConnect answered in a test search (12/08)
+    "D0431","D2630","D6250","D9934","D0171","D0270","D0351","D0460","D0601",
+    "D0602","D1526","D1527","D2510","D2643","D2752","D2794","D5213","D5214",
+    "D5520","D5760","D5761","D6059","D6066","D6067","D6242","D6752","D9933",
+    "D9935","D9936"
 ];
 
 // ClaimConnect takes at most 55 codes per search (its box says "including up
@@ -52,11 +57,12 @@ const PROCEDURE_CODES = [
 // adds that page's Service Level Benefits rows to the first page's scrape.
 const CODE_BATCH_SIZE = 55;
 
-function _codeBatches() {
-    var n = Math.ceil(PROCEDURE_CODES.length / CODE_BATCH_SIZE);
-    var size = Math.ceil(PROCEDURE_CODES.length / n);   // even batches (219 -> 55, 55, 55, 54)
+function _codeBatches(codes) {
+    codes = codes && codes.length ? codes : PROCEDURE_CODES;
+    var n = Math.ceil(codes.length / CODE_BATCH_SIZE);
+    var size = Math.ceil(codes.length / n);   // even batches (219 -> 55, 55, 55, 54)
     var out = [];
-    for (var i = 0; i < PROCEDURE_CODES.length; i += size) out.push(PROCEDURE_CODES.slice(i, i + size));
+    for (var i = 0; i < codes.length; i += size) out.push(codes.slice(i, i + size));
     out.push(PREV_MAX_CHECK_CODES.slice());   // last: D0120 on its own
     return out;
 }
@@ -66,6 +72,34 @@ function _codeBatches() {
 // counts toward the yearly max (Yes); no Maximums section means No. The page's
 // maximums are kept as d0120_only_search; its rows are not merged again.
 const PREV_MAX_CHECK_CODES = ["D0120"];
+
+// The client the operator saved in the popup (client_codes.js has each
+// client's codes). The crawl searches only that client's codes, in the order
+// above: Smile Partners is 42 codes in one search instead of 219 in four.
+// No saved client, or one with no code list, searches every code.
+async function _savedClientCodes() {
+    var saved = null;
+    try {
+        saved = (await chrome.storage.local.get("iapScrapeClient")).iapScrapeClient || null;
+    } catch (e) {
+        console.warn("[Aetna] Could not read the saved client", e);
+    }
+    var list = (globalThis.IAP_CLIENT_CODES || []).find(function(c) { return saved && c.id === saved.id; });
+    if (!list) {
+        console.log("[Aetna] No client code list" + (saved ? " for " + saved.name : "") + "; searching every code.");
+        return { client: saved, codes: PROCEDURE_CODES.slice() };
+    }
+    var wanted = new Set(list.codes);
+    var codes = PROCEDURE_CODES.filter(function(code) { return wanted.has(code); });
+    var unsearched = list.codes.filter(function(code) { return PROCEDURE_CODES.indexOf(code) < 0; });
+    console.log("[Aetna] " + list.name + ": searching " + codes.length + " of " + PROCEDURE_CODES.length + " codes" +
+        (unsearched.length ? " (not in the Aetna list: " + unsearched.join(", ") + ")" : ""));
+    return { client: { id: list.id, name: list.name }, codes: codes };
+}
+
+function _crawlCodes(state) {
+    return (state && state.procedure_codes && state.procedure_codes.length) ? state.procedure_codes : PROCEDURE_CODES;
+}
 
 function _isPrevMaxCheckBatch(state) {
     return (state.code_batch || 0) === (state.code_batch_count || 0) - 1 && (state.code_batch_count || 0) > 1;
@@ -337,9 +371,19 @@ async function _submitProcedureCodeSearch() {
 
     if (!radio.checked) radio.click();
 
-    var batches = _codeBatches();
+    // A crawl started on the patient's page (not the eligibility results)
+    // has not read the saved client yet: read it before the first search.
+    var pre = _getCrawlState();
+    if (!pre.procedure_codes || !pre.procedure_codes.length) {
+        var picked = await _savedClientCodes();
+        pre.scraped_for_client = picked.client;
+        pre.procedure_codes = picked.codes;
+        _saveCrawlState(pre);
+    }
+
+    var batches = _codeBatches(_crawlCodes(_getCrawlState()));
     var batchIndex = _getCrawlState().code_batch || 0;
-    var codes = batches[batchIndex] || PROCEDURE_CODES;
+    var codes = batches[batchIndex] || _crawlCodes(_getCrawlState());
 
     var input = await _waitFor('input[name="selectContainer:procedureSelect:procedureCode"]', 15000);
     _setNativeValue(input, codes.join(", "));
@@ -353,7 +397,7 @@ async function _submitProcedureCodeSearch() {
     if (!viewButton) throw new Error("View Benefits button was not found");
 
     var state = _getCrawlState();
-    state.requested_procedure_codes = PROCEDURE_CODES.slice();
+    state.requested_procedure_codes = _crawlCodes(state).slice();
     state.code_batch = batchIndex;
     state.code_batch_count = batches.length;
     state.stage = "submitted_procedure_codes";
@@ -437,6 +481,11 @@ function _searchFailedOnPage() {
 // Later batches add only their Service Level Benefits rows (and the legends
 // they came from); maximums, deductibles, co-insurance, remarks and the
 // patient blocks are the same on every page, so the first page's are kept.
+function _batchRowKey(kind, r) {
+    if (kind === "co_insurance") return [r.type, r.source].join("|");
+    return [r.type, r.coverage, r.message, r.source].join("|");
+}
+
 function _mergeBatchPayload(held, page) {
     ["in_network", "out_of_network"].forEach(function(bucket) {
         var a = held[bucket] || (held[bucket] = {});
@@ -446,8 +495,18 @@ function _mergeBatchPayload(held, page) {
         a.service_level_benefits = (a.service_level_benefits || []).concat(b.filter(function(r) {
             return !seen[r.procedure_code + "|" + r.source];
         }));
+        // Each batch's page shows only the maximums / deductibles its codes
+        // touch (the Orthodontics lifetime maximum appears only on a page
+        // that searched ortho codes), so every batch's rows are kept, once.
         ["maximums", "deductibles", "co_insurance"].forEach(function(kind) {
-            if (!(a[kind] || []).length && ((page[bucket] || {})[kind] || []).length) a[kind] = page[bucket][kind];
+            var rows = a[kind] || [];
+            var have = {};
+            rows.forEach(function(r) { have[_batchRowKey(kind, r)] = true; });
+            ((page[bucket] || {})[kind] || []).forEach(function(r) {
+                var key = _batchRowKey(kind, r);
+                if (!have[key]) { have[key] = true; rows.push(r); }
+            });
+            a[kind] = rows;
         });
     });
     held.sections_found = (held.sections_found || []).concat((page.sections_found || []).map(function(s) {
@@ -473,8 +532,11 @@ async function continueAetnaCrawl() {
         if (_isEligibilityResultsPage()) {
             var start = _extractStartPage();
             var existingState = _getCrawlState();
+            var picked = await _savedClientCodes();
             var state = {
                 running: true,
+                scraped_for_client: picked.client,
+                procedure_codes: picked.codes,
                 stage: "awaiting_manual_patient_selection",
                 started_at: existingState.started_at || new Date().toISOString(),
                 subscriber: start.subscriber,
@@ -909,7 +971,8 @@ function buildAetnaPayload() {
         patient_information:     st.patient_information || {},
         provider_details:        st.provider_details || {},
         coverage_details:        st.coverage_details || {},
-        requested_procedure_codes: st.requested_procedure_codes || PROCEDURE_CODES.slice(),
+        requested_procedure_codes: st.requested_procedure_codes || _crawlCodes(st).slice(),
+        scraped_for_client:      st.scraped_for_client || null,   // the client saved in the popup
         plan_level_remarks:      scrapeRemarks(),
         claim_address:           scrapeClaimAddress(),   // Provider Information > Claim Address
         in_network:              bt.in_network,      // In Network + In and Out of Network tables

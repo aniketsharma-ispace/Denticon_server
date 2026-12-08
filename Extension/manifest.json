@@ -163,6 +163,7 @@
                 "https://claimconnect.dentalxchange.com/*"
             ],
             "js": [
+                "client_codes.js",
                 "content_aetna.js"
             ],
             "all_frames": true

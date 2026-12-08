@@ -599,12 +599,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields.append(item)
 
-    # Every carrier (BPO feedback 12/08): Major not covered — D2740 filled as
-    # NC / 0% — leaves "Are Major Services Paid on Prep or Seat date?" blank.
-    if any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
-           (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
-           for g in grid):
-        questions = [q for q in questions if q.get("question") != GRID_QUESTIONS["major_paid_on"]]
+    grid, questions = _ortho_not_covered_blank(grid, questions)
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -645,6 +640,27 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+# Rows of the form left blank when the plan does not cover ortho (user 12/08):
+# Ortho Coverage (its % and age), D8090 and Ortho Payment Timing.
+_ORTHO_ROW_CODES = ("D8080", "D8090")
+
+
+def _ortho_not_covered_blank(grid: list, questions: list) -> tuple[list, list]:
+    """
+    Ortho not covered (Ortho Coverage reads 0): Ortho Coverage's % and age,
+    D8090 and Ortho Payment Timing are left blank rather than filled 0 / Age 0
+    (user 12/08: "these fields should be blank if Ortho is not covered").
+    """
+    ortho_pct = next((g["value"] for g in grid
+                      if g["code"] == "D8080" and g["column"] == "percentage"), None)
+    if str(ortho_pct or "").strip() not in ("0", "0%", "NC"):
+        return grid, questions
+    grid = [g for g in grid if g["code"] not in _ORTHO_ROW_CODES]
+    questions = [q for q in questions if q.get("question") != "OrthoPaymentTiming"
+                 and q.get("code") not in _ORTHO_ROW_CODES]
+    return grid, questions
 
 
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:

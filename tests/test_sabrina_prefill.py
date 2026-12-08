@@ -369,8 +369,18 @@ check("Aetna: Not Covered D1351 History NH, existing plan only (12/03)",
 check("Aetna: Not Covered D1510 left blank too (12/03)",
       [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
 check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
-check("other Not Covered codes still 0 / Age 0 (D8080)",
-      [cell(r_fb, "D8080", c) for c in ("percentage", "ageLimit")], ["0", "0"])
+check("Ortho not covered: Ortho Coverage % and age, D8090 left blank (user 12/08)",
+      [cell(r_fb, c, col) for c, col in (("D8080", "percentage"), ("D8080", "ageLimit"), ("D8090", "percentage"))],
+      [None, None, None])
+from sabrina.smile_partners.prefill import _ortho_not_covered_blank as _onc  # noqa: E402
+_og = [{"code": "D8080", "column": "percentage", "value": "0"}, {"code": "D8090", "column": "percentage", "value": "0"},
+       {"code": "D2160", "column": "percentage", "value": "80%"}]
+_oq = [{"question": "OrthoPaymentTiming", "value": "Monthly"}, {"question": "Other", "value": "x"}]
+check("Ortho not covered: Ortho Payment Timing left blank too, other rows kept (user 12/08)",
+      ([g["code"] for g in _onc(_og, _oq)[0]], [q["question"] for q in _onc(_og, _oq)[1]]),
+      (["D2160"], ["Other"]))
+_og[0]["value"] = "50%"
+check("Ortho covered: its rows and Payment Timing kept", (len(_onc(_og, _oq)[0]), len(_onc(_og, _oq)[1])), (3, 2))
 from sabrina.smile_partners.carriers.aetna.rules import _aetna_history as _ah12  # noqa: E402
 _h12 = {"service_level_benefits": [
     _row("D1110", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="2 Visits Remaining.",
@@ -387,6 +397,11 @@ _h12["service_level_benefits"].pop()
 _h12["service_level_benefits"][3]["history"] = "N/A"
 check("Aetna: D1110 with no D1110/D1120/D4910 date → NH, even when D4355 has one (12/07)",
       _ah12(_h12, "D1110"), "NH")
+_h1208 = {"service_level_benefits": [
+    _row("D4341", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="N/A"),
+    _row("D4342", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="Last paid date: 03/09/26")]}
+check("Aetna: D4341 takes D4342's history even when its Message lists no D4342 (Smile 12/08)",
+      _ah12(_h1208, "D4341"), "03/09/26")
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")

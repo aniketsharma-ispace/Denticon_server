@@ -212,11 +212,10 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
         if month:
             bd["plan_year_start"] = month
 
-    # No dental (non-ortho) Maximums row on a page that was read: the plan
-    # has no yearly maximum, so the Yearly Max is 99999. Every Aetna plan
-    # (Federal first; every plan since BPO feedback 12/08, a Medicare plan).
+    # Federal plans with no Maximums section: the Yearly Max is 99999
+    # (no annual maximum).
     raw_export = _aetna_export(portal_norm) or {}
-    if (_aetna_rows(portal_norm, "service_level_benefits")
+    if (_aetna_is_federal_export(raw_export)
             and not any("ortho" not in str(r.get("type") or "").lower()
                         for r in _aetna_rows(portal_norm, "maximums"))):
         bd["yearly_max"] = "99999"
@@ -231,13 +230,6 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     crown = _aetna_row(portal_norm, "D2740")
     if _aetna_row_states_nothing(crown):
         bd["porcelain_posterior_downgrade"] = ""
-    # Major not covered (D2740 Not Covered): neither the crown downgrade nor
-    # the prep/seat date applies, so both stay blank (BPO feedback 12/08).
-    if crown and re.search(r"not\s+covered", " ".join(
-            str(crown.get(k) or "") for k in ("percentage_copay", "frequency", "message")), re.IGNORECASE):
-        bd["porcelain_posterior_downgrade"] = ""
-        bd["or_seat"] = ""
-        bd["major_on_prep"] = ""
 
     composite = _aetna_row(portal_norm, _COMPOSITE_CODE)
     if _aetna_row_states_nothing(composite):
@@ -308,6 +300,8 @@ _HISTORY_ALWAYS_SHARED = {
     "D0274": ("D0270", "D0272"),
     "D0272": ("D0270", "D0274"),
     "D0270": ("D0272", "D0274"),
+    # Smile Partners 12/08: D4342 (SRP, 1-3 teeth) history counts as D4341's.
+    "D4341": ("D4342",),
 }
 
 # Codes whose history comes only from a fixed set, whatever the Message column
@@ -322,8 +316,8 @@ def _aetna_history(portal_raw: dict, code: str) -> str | None:
     """
     The code's service history, counting every code it shares a frequency
     with: the ones its Message column lists, plus the fixed pairs (D1110 =
-    D1120; D0274 = D0272 = D0270), except codes in _HISTORY_ONLY_FROM (D1110:
-    D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
+    D1120; D0274 = D0272 = D0270; D4341 takes D4342's), except codes in
+    _HISTORY_ONLY_FROM (D1110: D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
     of them was ever paid. None when the code is not on the page or is not
     covered (no history to state).
     """
