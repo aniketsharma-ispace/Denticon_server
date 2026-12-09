@@ -30,7 +30,7 @@ _BENEFIT_SERVICES_BY_CODE = {
     "D1510": ("space maintainers",),
     "D1516": ("space maintainers",),
     "D9110": ("palliative treatment (minor procedures necessary to relieve acute pain)",),
-    "D9310": ("consultation",),
+    "D9310": ("consultations",),
     "D4341": ("root planing and scaling",),
     "D4342": ("root planing and scaling",),
     "D4346": ("gingivectomies",),
@@ -95,6 +95,7 @@ _BENEFIT_SERVICES_BY_CODE = {
     "D9944": ("occlusal guards",),
     "D9945": ("occlusal guards",),
     "D9946": ("occlusal guards",),
+    "D9310": ("consultations",),
 }
 
 _FREQUENCY_COUNTS = {
@@ -102,7 +103,7 @@ _FREQUENCY_COUNTS = {
     "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
     "eight": 8, "nine": 9, "ten": 10,
 }
-_NO_FREQUENCY_CODES = {"D9110", "D9310", "D2160", "D2391", "D4355", "D6058"}
+_NO_FREQUENCY_CODES = {"D9110", "D2160", "D2391", "D4355", "D6058"}
 _UNAVAILABLE_FREQUENCY_CODES = {"D4355", "D6058"}
 _LOOKUP_UNAVAILABLE_UNCOVERED_CODES = {"D4381", "D5899", "D9230"}
 
@@ -532,6 +533,9 @@ def _field_value(field: dict, raw: dict):
     if source == "_prev_in_max":
         return "Yes"
     if source == "_major_paid_on":
+        # Major (D2740) not covered: prep vs seat doesn't apply, so leave it blank.
+        if _is_not_covered(_procedure(raw, "D2740")):
+            return None
         return _value(plan, "major_services_paid_on")
     if source == "_perio_after_srp":
         return _value(plan, "perio_maintenance_after_srp")
