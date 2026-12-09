@@ -621,6 +621,25 @@ check("a covered code keeps its frequency", cell(r_ml7, "D2740", "frequency"), "
 check("one frequency cell per 0% code",
       sum(1 for g in r_ml7["grid"] if g["code"] == "D6010" and g["column"] == "frequency"), 1)
 
+# BPO 12/09 (MetLife): "1 per quadrant in any 60 month period" and "1 sealant per
+# permanent 1st & 2nd non-restored molars in 60 months" were left blank.
+ml8 = _c25.deepcopy(ML)
+ml8["benefit_coverage"]["procedures"] += [
+    _ml_proc("D4341", "1 per quadrant in any 60 month period"),
+    _ml_proc("D4260", "1 per quadrant in any 60 month period", "50%"),
+    _ml_proc("D1351", "1 sealant per permanent 1st & 2nd non-restored molars in 60 months"),
+    _ml_proc("D2950", "1 per tooth in 10 calendar years", "50%"),
+    _ml_proc("D1510", "1 per lifetime per area")]
+r_ml8 = build_prefill(ml8, "In")
+check("MetLife: a limit per quadrant / tooth / sealant reads its span (BPO 12/09)",
+      [cell(r_ml8, c, "frequency") for c in ("D4341", "D1351", "D2950")],
+      ["1X60Months", "1X60Months", "1X10Years"])
+check("MetLife: per lifetime per area still 1XLifetime", cell(r_ml8, "D1510", "frequency"), "1XLifetime")
+from sabrina.smile_partners.carriers.metlife.prefill import form_frequency as _mlff   # noqa: E402
+check("MetLife: a wording with no 'in N months/years' is left to the shared reading",
+      [_mlff("2 PER 1 PERIOD FOR CHILDREN SEPARATED BY 6 MONTHS, 1 PER 1 PERIOD FOR ADULTS"),
+       _mlff("1 per quadrant per lifetime"), _mlff("No Frequency Limit")], [None, None, None])
+
 # BPO 11/30 (out-of-network 324069 / 326698 / 325271): the scrape read every
 # Maximums card as N/A, and the Fill Form still wrote 0 met for both deductibles.
 r_ml4 = build_prefill(ml4, "In")

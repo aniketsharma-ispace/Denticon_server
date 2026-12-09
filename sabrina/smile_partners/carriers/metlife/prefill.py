@@ -19,6 +19,17 @@ _LIMIT_RE = re.compile(
     re.IGNORECASE)
 _COUNT_WORDS = {"once": 1, "one": 1, "twice": 2, "two": 2, "three": 3, "four": 4}
 
+# The same limit with what it counts between the count and the span: "1 per
+# quadrant in any 60 month period", "1 per tooth in 10 calendar years", "1
+# sealant per permanent 1st & 2nd non-restored molars in 60 months" (BPO
+# 12/09: D4341, D4260, D1351 left blank; D2950 the same). Lifetime wordings
+# ("1 per tooth per lifetime") the shared reading already reads.
+_QUALIFIED_LIMIT_RE = re.compile(
+    r"^\s*(?:(\d+)|(once|twice|one|two|three|four))\b(?:\s+(?:times?|sealants?))?"
+    r"\s+per\s+[^,;()]*?\s+(?:in|within)\s+(?:any\s+|a\s+)?(\d+)\s*"
+    r"(?:calendar\s*|fiscal\s*|contract\s*|plan\s*|benefit\s*|consecutive\s*)*(year|month)s?\b",
+    re.IGNORECASE)
+
 
 def form_frequency(value) -> str | None:
     """
@@ -34,7 +45,7 @@ def form_frequency(value) -> str | None:
     """
     from .vocabulary import _select_frequency_clause
     clause = _select_frequency_clause(str(value or ""), None)[0]
-    m = _LIMIT_RE.match(clause)
+    m = _LIMIT_RE.match(clause) or _QUALIFIED_LIMIT_RE.match(clause)
     if not m:
         return None
     count = int(m.group(1)) if m.group(1) else _COUNT_WORDS[m.group(2).lower()]
