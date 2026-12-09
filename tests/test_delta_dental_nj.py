@@ -13,7 +13,7 @@ from sabrina.smile_partners.carriers.delta_dental_nj.audit import (
 )
 from sabrina.smile_partners.carriers.delta_dental_nj.parser import parse_sabrina_text
 from sabrina.smile_partners.portals.delta_dental_nj import _normalize_dd_nj_portal
-from sabrina.smile_partners.prefill import build_prefill
+from sabrina.smile_partners.prefill import build_prefill, portal_values
 
 
 def _export():
@@ -33,6 +33,38 @@ def _export():
 
 
 class DeltaDentalNjTests(unittest.TestCase):
+    def test_major_paid_question_is_blank_when_d2740_is_not_covered(self):
+        portal = _export()
+        portal["procedure_lookup"].append({
+            "code": "D2740",
+            "status": "Not Covered",
+        })
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertIsNone(values.get("major_paid_prep_or_seat"))
+
+    def test_major_paid_question_is_blank_when_d2740_coverage_is_unknown(self):
+        values = portal_values(_export(), "In")[1]
+
+        self.assertIsNone(values.get("major_paid_prep_or_seat"))
+
+    def test_major_paid_question_uses_crown_class_fallback_when_d2740_lookup_fails(self):
+        portal = _export()
+        portal["selected_network"] = "premier"
+        portal["procedure_lookup"].append({
+            "code": "D2740",
+            "status": "Portal lookup failed",
+        })
+        portal["eligible_benefits_all_networks"] = [{
+            "benefit_class": "Dental Crowns",
+            "networks": {"premier": "50%"},
+        }]
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["major_paid_prep_or_seat"], "Seat Date")
+
     def test_nj_export_uses_nj_carrier_and_network_class_mappings(self):
         portal = _export()
 

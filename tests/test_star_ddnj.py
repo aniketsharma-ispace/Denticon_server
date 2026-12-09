@@ -274,8 +274,13 @@ class SmileDefaultsStayOut(unittest.TestCase):
                                   "insuranceDetails.city", "insuranceDetails.zip"})
         self.assertNotIn("INS E-Claim Payer ID", self.result["hints"])
 
-    def test_no_seat_date_or_preventive_in_max(self):
-        self.assertIsNone(_question(self.result, "Aremajorpaidatpreporseatdate?"))
+    def test_no_default_seat_date_or_preventive_in_max(self):
+        # Seat only where the portal says when it pays (12/09: the fixture's
+        # note "benefit determination based on the completion date of service").
+        self.assertEqual(_question(self.result, "Aremajorpaidatpreporseatdate?"), "Seat")
+        raw = _export()
+        raw["procedure_notes"] = ["This plan does not include a missing tooth exclusion."]
+        self.assertIsNone(_question(star_prefill(raw, "In"), "Aremajorpaidatpreporseatdate?"))
         self.assertNotEqual(self.bd.get("prev_in_max"), "Yes")
 
     def test_no_family_deductible_derived(self):
@@ -357,6 +362,82 @@ class FillForm(unittest.TestCase):
         self.assertEqual([(r["applies_to"], r["period"], r["unit"]) for r in result["waiting_periods"]],
                          [("Basic", "6", "Months")])
         self.assertEqual(_field(result, "insuranceDetails.waitingPeriodFlag"), "Yes")
+
+
+class StarUat1209(unittest.TestCase):
+    """
+    Star UAT 12/09 (Paul Rigby, DD NJ Premier): cells left blank although the
+    export states them. A failed lookup reads its class row; a lookup printing
+    no frequency reads its class row's, else "Frequency not available"; the
+    portal's "paid upon Completion Date" is Seat; the Orthodontics row's
+    "Deductible: No" is a $0 orthodontic deductible.
+    """
+
+    def setUp(self):
+        raw = _export()
+        raw["procedure_lookup"] = [p for p in raw["procedure_lookup"] if p["code"] != "D1110"] + [
+            {"code": "D1110", "status": "Portal lookup failed", "portal_error_id": "x"},
+            {"code": "D1120", "status": "Portal lookup failed", "portal_error_id": "x"},
+            {"code": "D1351", "status": "Portal lookup failed", "portal_error_id": "x"},
+            {"code": "D0230", "status": "Portal lookup failed", "portal_error_id": "x"},
+            _lookup("D5212", "Major Services", pays="50%", extra=["This Service paid upon Completion Date -"]),
+            _lookup("D9110", "Restorative", pays="80%"),
+            _lookup("D5810", "Major Services", pays="", coverage="Not covered under plan"),
+        ]
+        rows = raw["eligible_benefits"][0]["rows"]
+        rows += [
+            _row("Prophylaxis", "100%", "Frequency: 4 per 1 Service Year\n3 of 4 remaining this period\n"
+                 "Similar procedures performed impact frequency limitations - D1110,D1120,D1201,D1205,D4346,D4910"),
+            _row("Sealants", "N/A", "Not A Covered Benefit", ded="N/A"),
+            _row("Dentures and Partials", "50%", "Frequency: 1 per 7 Years\nAge limit: None", ded="Yes"),
+        ]
+        raw["eligible_benefits_all_networks"] += [
+            {"benefit_class": "Prophylaxis", "networks": {"ppo": "100%", "premier": "90%", "out_of_network": "90%"}},
+            {"benefit_class": "Dentures and Partials",
+             "networks": {"ppo": "50%", "premier": "50%", "out_of_network": "50%"}},
+        ]
+        self.raw = raw
+        self.result = star_prefill(raw, "In")
+
+    def test_failed_lookup_reads_its_class_row(self):
+        self.assertEqual([_cell(self.result, "D1110", c) for c in ("percentage", "frequency")], ["90%", "4X1Year"])
+        self.assertEqual(_cell(self.result, "D1120", "percentage"), "90%")
+
+    def test_failed_lookup_of_a_class_not_covered_is_nc(self):
+        self.assertEqual([_cell(self.result, "D1351", c) for c in ("percentage", "frequency", "ageLimit")],
+                         ["0", "NC", "0"])
+
+    def test_failed_lookup_without_a_class_stays_blank(self):
+        self.assertEqual([_cell(self.result, "D0230", c) for c in ("percentage", "frequency")], [None, None])
+
+    def test_no_frequency_printed_reads_the_class_row(self):
+        self.assertEqual(_cell(self.result, "D5212", "frequency"), "1X7Years")
+
+    def test_no_frequency_printed_and_no_class_row_is_not_available(self):
+        self.assertEqual(_cell(self.result, "D9110", "frequency"), "Frequency not available")
+        self.assertEqual(_cell(self.result, "D5810", "frequency"), "NC")
+
+    def test_prophy_perio_share_once_d1110_is_paid(self):
+        self.assertEqual(_question(self.result, "ProphyandPeriomaintenancesharefreq?"), "Yes")
+
+    def test_paid_upon_completion_date_is_seat(self):
+        raw = copy.deepcopy(self.raw)
+        raw["procedure_notes"] = []
+        self.assertEqual(_question(star_prefill(raw, "In"), "Aremajorpaidatpreporseatdate?"), "Seat")
+        for p in raw["procedure_lookup"]:
+            p["variations"] = [v for v in p.get("variations", []) if "Completion" not in v]
+        self.assertIsNone(_question(star_prefill(raw, "In"), "Aremajorpaidatpreporseatdate?"))
+
+    def test_ortho_row_without_deductible_is_zero(self):
+        result = star_prefill(_with_ortho(_export(), "Age limit: None"), "In")
+        self.assertEqual([_field(result, "benefitsInfo.orthoDedAmount"),
+                          _field(result, "benefitsInfo.orthoDedMetAmount")], ["0", "0"])
+        raw = _with_ortho(_export(), "Age limit: None")
+        for row in raw["eligible_benefits"][0]["rows"]:
+            if row["benefit_class"] == "Orthodontics":
+                row["deductible"] = "Yes"
+        self.assertIsNone(_field(star_prefill(raw, "In"), "benefitsInfo.orthoDedAmount"))
+        self.assertIsNone(_field(star_prefill(_export(), "In"), "benefitsInfo.orthoDedAmount"))
 
 
 if __name__ == "__main__":

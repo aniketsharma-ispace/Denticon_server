@@ -357,7 +357,7 @@ fb["in_network"]["service_level_benefits"] += [
     _row("D1351", message="Not Covered", age="Maximum Age: 99"),
     _row("D1510", message="Not Covered"),
     _row("D8080", message="Not Covered"),
-    _row("D4355", "100% / 0%", "1 Unit, per 999 Months PER FULL MOUTH."),
+    _row("D4355", "20% / 80%", "1 Unit, per 999 Months PER FULL MOUTH."),   # plan pays 80% (a 0% plan share is NC since 12/09)
     _row("D1208", "0% / 100%", "1 Unit, for 1 Calendar Year PER FULL MOUTH.", age="Maximum Age: 14"),
 ]
 r_fb = build_prefill(fb, "In")
@@ -600,6 +600,45 @@ from sabrina.smile_partners.carriers.metlife.portal import _portal_for_sheet as 
 _audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]["procedures"]}
 check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
       (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
+
+# User 12/09 (BPO appointment 360592): "whenever the percentage is 0% frequency
+# should be NC". MetLife's 0% rows state frequency "NA" (D6010, D6057, D6058,
+# D5995, D5899), which read as No Frequency. Every Smile carrier.
+ml7 = _c25.deepcopy(ML)
+ml7["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc(c, "NA", "0%", "0-0"), patient_responsibility="100%")
+    for c in ("D5899", "D6010", "D6057", "D6058", "D5995")]
+ml7["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc("D1351", "1 TIME IN 36 MONTHS", "0%", "0-15"), patient_responsibility="100%"),
+    _ml_proc("D2740", "1 TIME IN 60 MONTHS", "50%")]
+r_ml7 = build_prefill(ml7, "In")
+check("0% with frequency NA → NC (user 12/09, appointment 360592)",
+      [(cell(r_ml7, c, "percentage"), cell(r_ml7, c, "frequency"))
+       for c in ("D5899", "D6010", "D6057", "D6058", "D5995")], [("0", "NC")] * 5)
+check("0% with a stated frequency → NC too, and its age cell 0 (Not Covered)",
+      [cell(r_ml7, "D1351", "frequency"), cell(r_ml7, "D1351", "ageLimit")], ["NC", "0"])
+check("a covered code keeps its frequency", cell(r_ml7, "D2740", "frequency"), "1X60Months")
+check("one frequency cell per 0% code",
+      sum(1 for g in r_ml7["grid"] if g["code"] == "D6010" and g["column"] == "frequency"), 1)
+
+# BPO 12/09 (MetLife): "1 per quadrant in any 60 month period" and "1 sealant per
+# permanent 1st & 2nd non-restored molars in 60 months" were left blank.
+ml8 = _c25.deepcopy(ML)
+ml8["benefit_coverage"]["procedures"] += [
+    _ml_proc("D4341", "1 per quadrant in any 60 month period"),
+    _ml_proc("D4260", "1 per quadrant in any 60 month period", "50%"),
+    _ml_proc("D1351", "1 sealant per permanent 1st & 2nd non-restored molars in 60 months"),
+    _ml_proc("D2950", "1 per tooth in 10 calendar years", "50%"),
+    _ml_proc("D1510", "1 per lifetime per area")]
+r_ml8 = build_prefill(ml8, "In")
+check("MetLife: a limit per quadrant / tooth / sealant reads its span (BPO 12/09)",
+      [cell(r_ml8, c, "frequency") for c in ("D4341", "D1351", "D2950")],
+      ["1X60Months", "1X60Months", "1X10Years"])
+check("MetLife: per lifetime per area still 1XLifetime", cell(r_ml8, "D1510", "frequency"), "1XLifetime")
+from sabrina.smile_partners.carriers.metlife.prefill import form_frequency as _mlff   # noqa: E402
+check("MetLife: a wording with no 'in N months/years' is left to the shared reading",
+      [_mlff("2 PER 1 PERIOD FOR CHILDREN SEPARATED BY 6 MONTHS, 1 PER 1 PERIOD FOR ADULTS"),
+       _mlff("1 per quadrant per lifetime"), _mlff("No Frequency Limit")], [None, None, None])
 
 # BPO 11/30 (out-of-network 324069 / 326698 / 325271): the scrape read every
 # Maximums card as N/A, and the Fill Form still wrote 0 met for both deductibles.

@@ -118,6 +118,26 @@ _NJ_ELIGIBLE_CLASS_BY_CODE = {
     'D0274': 'Bitewing X-Rays',
     'D9310': 'Consultations',
 }
+
+# The Eligible Benefits class row a code falls under, read only where the
+# code's own lookup failed or prints no frequency ("N/A"). Its coverage (the
+# selected network's % on the All Networks row of that class, or "Not A
+# Covered Benefit") and its frequency then stand for the code's (Star UAT
+# 12/09, Paul Rigby: D1110 / D1120 Prophylaxis, D1206 Fluoride, D1351
+# Sealants, D2391 Posterior Resin, D2740 / D2950 Dental Crowns, D5212
+# Dentures and Partials, D6245 Fixed Partial Dentures). The first class the
+# export has a row for is used. A code with no class here keeps what its own
+# lookup says.
+_NJ_CLASS_ROWS_BY_CODE = {
+    **{code: (benefit_class,) for code, benefit_class in _NJ_ELIGIBLE_CLASS_BY_CODE.items()},
+    'D1110': ('Prophylaxis',),
+    'D1120': ('Prophylaxis',),
+    'D1206': ('Fluoride',),
+    'D1208': ('Fluoride',),
+    'D1351': ('Sealants',),
+    'D2391': ('Posterior Resin', 'Amalgam'),
+    'D6245': ('Fixed Partial Dentures',),
+}
 _NJ_PREVENTIVE_CODES = {
     'D0120', 'D1110', 'D1120', 'D1206', 'D1208', 'D1330', 'D1351',
     'D1352', 'D1354', 'D1510', 'D1516',
@@ -648,6 +668,46 @@ def _nj_eligible_benefit_rows(eligible_benefits):
     return rows
 
 
+def _nj_class_row(code, eligible_rows):
+    """The Eligible Benefits row of the class `code` falls under, or None."""
+    for benefit_class in _NJ_CLASS_ROWS_BY_CODE.get(code, ()):
+        row = next((r for r in eligible_rows
+                    if str(r.get('benefit_class') or '').casefold() == benefit_class.casefold()), None)
+        if row:
+            return row
+    return None
+
+
+def _nj_class_not_covered(row):
+    """The class row says the plan does not pay for it ("Not A Covered Benefit")."""
+    return bool(row) and not _nj_pct(row.get('plan_pays')) and bool(
+        re.search(r'not\s+a\s+covered\s+benefit|not\s+covered', row.get('services_and_usage') or '',
+                  re.IGNORECASE))
+
+
+def _nj_class_frequency(row):
+    """The class row's frequency limit ("1X7Years", "4X1Year"), '' where it states none."""
+    freq = str((row or {}).get('frequency_limit') or '')
+    return freq if re.fullmatch(r'\d+X(?:\d+(?:Year|Month|Day)s?|Lifetime)', freq) else ''
+
+
+def _nj_class_level(row, raw, network):
+    """
+    The class row's coverage on the network the crawl ran under: the All
+    Networks row of that class where the export has one, else the Eligible
+    Benefits row's own % (the network the patient was searched on).
+    """
+    if not row:
+        return ''
+    if network in {'ppo', 'premier', 'out_of_network'}:
+        for item in raw.get('eligible_benefits_all_networks') or []:
+            if (isinstance(item, dict) and str(item.get('benefit_class') or '').strip().casefold()
+                    == str(row.get('benefit_class') or '').casefold()):
+                return _nj_pct((item.get('networks') or {}).get(network))
+        return ''
+    return _nj_pct(row.get('plan_pays'))
+
+
 def _nj_table_deductible_applies(rows, service_type):
     """Derive a preventive/diagnostic deductible answer only from matching rows."""
     codes = (_NJ_PREVENTIVE_CODES if service_type == 'preventive'
@@ -835,17 +895,24 @@ def _normalize_dd_nj_portal(raw):
                     'alternate_benefit': False, 'nj_listed': False,
                 })
             else:
-                # The code-specific lookup failed; only the separately
-                # verified selected-network percentage can still be stated.
+                # The code-specific lookup failed: the separately verified
+                # selected-network percentage, else the code's class row
+                # (coverage and frequency, Star UAT 12/09), can still be stated.
+                class_row = _nj_class_row(code, eligible_rows)
+                if _nj_class_not_covered(class_row):
+                    level, frequency = 'Not Covered', 'NC'
+                else:
+                    level = (selected_network_levels.get(code)
+                             or _nj_class_level(class_row, raw, selected_network))
+                    frequency = _nj_class_frequency(class_row) if level else ''
                 procedures.append({
                     'procedure_code': code, 'description': '',
-                    # A failed procedure lookup can still carry a verified
-                    # selected-network percentage from the All Networks table.
-                    'benefit_level': selected_network_levels.get(code, ''),
-                    'frequency_limit': '',
+                    'benefit_level': level,
+                    'frequency_limit': frequency,
                     'age_limit': '', 'late_date_of_service': _history(code),
                     'deductible': '', 'limitation': status,
                     'alternate_benefit': False, 'nj_listed': False,
+                    'class_row': (class_row or {}).get('benefit_class', ''),
                 })
             continue
 
@@ -868,11 +935,17 @@ def _normalize_dd_nj_portal(raw):
 
         limitation = ' '.join(
             part for part in (frequency_text, ' | '.join(variations)) if part)
+        frequency = 'NC' if not_covered else _nj_frequency(frequency_text)
+        if not frequency and level:
+            # The lookup prints no frequency ("N/A"): the code's class row
+            # states it, where it has one (D5212 "Dentures and Partials: 1
+            # per 7 Years", Star UAT 12/09).
+            frequency = _nj_class_frequency(_nj_class_row(code, eligible_rows))
         procedures.append({
             'procedure_code': code,
             'description': _nj_text(row.get('description')),
             'benefit_level': 'Not Covered' if not_covered else level,
-            'frequency_limit': 'NC' if not_covered else _nj_frequency(frequency_text),
+            'frequency_limit': frequency,
             'age_limit': ('' if not_covered else
                           ortho_age if (code in _NJ_ORTHO_CODES and ortho_age) else
                           _nj_age_limit(*variations)),

@@ -1085,7 +1085,18 @@
 
     // Every sheet code, answered from the captured data, in sheet order. What
     // the data cannot answer is reported in `error`, never guessed.
-    async function scrapeBenefits(choice, patientName) {
+    // The sheet codes plus the saved client's codes they lack (12/09: the popup
+    // sends that client's codes with START_CRAWL). The portal has already
+    // loaded every code's data, so this only answers more of them for other
+    // clients; a code the portal does not know is reported, as any other.
+    function crawlCodes(request) {
+        const extra = (Array.isArray(request?.clientCodes) ? request.clientCodes : [])
+            .map(code => String(code).trim().toUpperCase())
+            .filter(code => /^D\d{4}$/.test(code) && !SHEET_CODES.includes(code));
+        return [...SHEET_CODES, ...new Set(extra)];
+    }
+
+    async function scrapeBenefits(choice, patientName, codes = SHEET_CODES) {
         const result = { answers: [], network: "", choice: "", missing: [], error: "", historyNote: "" };
 
         const captured = await capturedBenefits(patientName);
@@ -1099,7 +1110,7 @@
             console.warn(`Benefits read without the page's service dates: ${captured.historyNote}`);
         }
 
-        const fromData = benefitsFromCaptured(SHEET_CODES, captured, choice);
+        const fromData = benefitsFromCaptured(codes, captured, choice);
         result.answers = fromData.answers;
         result.network = fromData.network;
         result.choice = choice || "";
@@ -1183,7 +1194,8 @@
     // MAIN CRAWLER - ORCHESTRATE ALL STEPS
     // ══════════════════════════════════════════════════════════════════════════
 
-    async function runDeltaDentalCrawl() {
+    async function runDeltaDentalCrawl(request = null) {
+        const codes = crawlCodes(request);
         if (!chrome.runtime?.id) return;
 
         console.log("=== DELTA DENTAL COMPLETE AUDIT STARTED ===");
@@ -1191,6 +1203,7 @@
         try {
             const auditData = {
                 source: "Delta Dental",
+                scraped_for_client: request?.client || null,   // the client saved in the popup
                 timestamp: new Date().toISOString(),
                 primary_patient: scrapeAllPatientCards()[0] || null,
                 tabs: {}
@@ -1240,7 +1253,7 @@
             console.log("Reading Benefits Search data...");
             await clickTab("benefitsSearchTab");
             const choice = await askProviderNetwork(auditData.primary_patient?.name);
-            const search = await scrapeBenefits(choice, auditData.primary_patient?.name);
+            const search = await scrapeBenefits(choice, auditData.primary_patient?.name, codes);
             auditData.tabs.benefits_search = search.answers;
             auditData.tabs.benefits_search_network = search.network;
             // "ppo" | "premier" | "oon"
@@ -1252,7 +1265,7 @@
             // Benefits were exported, but the page's own claim dates were not
             // usable; the Treatment History tab below still supplies them.
             if (search.historyNote) auditData.tabs.benefits_search_history_note = search.historyNote;
-            auditData.tabs.benefits_search_codes_requested = SHEET_CODES.join(", ");
+            auditData.tabs.benefits_search_codes_requested = codes.join(", ");
             // Codes the portal does not recognise at all.
             auditData.tabs.benefits_search_codes_not_in_portal = search.missing.join(", ");
             auditData.tabs.benefits_search_spec = {
@@ -1300,7 +1313,7 @@
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.command === "START_CRAWL") {
             console.log("Received START_CRAWL command for Delta Dental");
-            runDeltaDentalCrawl().then(() => {
+            runDeltaDentalCrawl(request).then(() => {
                 sendResponse({ status: "Delta Dental complete audit finished" });
             });
             return true;

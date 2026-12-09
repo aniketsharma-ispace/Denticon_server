@@ -256,7 +256,7 @@ const BENEFIT_SERVICES_BY_CODE = {
   D9110: [
     "Palliative treatment (minor procedures necessary to relieve acute pain)",
   ],
-  D9310: ["Consultation"],
+  D9310: ["Consultations"],
   D2140: ["Amalgam (silver) fillings and composite (white) fillings"],
   D2150: ["Amalgam (silver) fillings and composite (white) fillings"],
   D2160: ["Amalgam (silver) fillings and composite (white) fillings"],
@@ -367,7 +367,6 @@ const clean = (str) =>
     .trim();
 const NO_FREQUENCY_CODES = new Set([
   "D9110",
-  "D9310",
   "D2160",
   "D2391",
   "D4355",
@@ -1890,7 +1889,21 @@ function resetCacheTimeout() {
   }, 60000); // 60 seconds
 }
 
-async function startCrawl() {
+// The saved client's codes, sent by the popup with START_CRAWL (12/09): only
+// those are looked up (each code is its own request, so a code the portal does
+// not know fails on its own). No codes sent ("Other client (all codes)", no
+// saved client): every code in PROCEDURE_CODES.
+function clientCrawlCodes(request) {
+  const client = request?.client || null;
+  const codes = [...new Set((request?.clientCodes || [])
+    .map((code) => String(code).trim().toUpperCase())
+    .filter((code) => /^D\d{4}$/.test(code)))];
+  if (!codes.length) return { client, codes: null };
+  console.log(`[DD_RI] ${client?.name || "Saved client"}: looking up ${codes.length} codes`);
+  return { client, codes };
+}
+
+async function startCrawl(request = null) {
   if (isCrawling) return;
   isCrawling = true;
   try {
@@ -1952,7 +1965,9 @@ async function startCrawl() {
       collectDependentAgeLimit();
 
     logState("FETCHING PROCEDURES");
-    auditData.benefit_coverage = { procedures: await collectProcedures() };
+    const picked = clientCrawlCodes(request);
+    auditData.scraped_for_client = picked.client;   // the client saved in the popup
+    auditData.benefit_coverage = { procedures: await collectProcedures(picked.codes) };
     auditData.plan_details.posterior_composite_downgrade =
       auditData.benefit_coverage.procedures.some(
         (procedure) =>
@@ -2047,7 +2062,7 @@ async function startLightweightCrawl() {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (location.hostname !== "www.deltadentalri.com") return;
   if (request.command === "START_CRAWL") {
-    startCrawl();
+    startCrawl(request);
     sendResponse({ status: "ACK" });
     return true;
   } else if (

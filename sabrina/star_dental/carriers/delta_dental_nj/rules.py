@@ -153,11 +153,31 @@ def _nj_history_in_window(value, portal_raw: dict, codes: tuple, sab_raw=None):
     return True, (", ".join(kept) if kept else "—")
 
 
+_NJ_PAID_ON_RE = re.compile(
+    r"paid\s+upon\s+(?:the\s+)?(completion|seat|preparation|prep)\s+date|"
+    r"benefit\s+determination\s+based\s+on\s+the\s+(completion|seat|preparation|prep)\s+date",
+    re.IGNORECASE)
+
+
 def _nj_major_paid_on(portal_raw: dict) -> str | None:
     """
-    "Are Major Services Paid on Prep or Seat date?" — the NJ portal states
-    neither, so it is not stated (Smile Partners answers Seat Date by default).
+    "Are Major Services Paid on Prep or Seat date?" — where the portal states
+    it (Star UAT 12/09): a lookup's "This Service paid upon Completion Date"
+    (D2740's first, then any major code's) or the plan note "the plan will
+    make a benefit determination based on the completion date of service".
+    Completion (seat) date → Seat Date, preparation date → Prep Date. Not
+    stated otherwise (Smile Partners answers Seat Date by default).
     """
+    raw = _nj_raw_export(portal_raw)
+    lookups = [r for r in raw.get("procedure_lookup") or [] if isinstance(r, dict)]
+    lookups.sort(key=lambda r: str(r.get("code") or "").upper() != "D2740")
+    texts = [" ".join(str(v) for v in r.get("variations") or []) for r in lookups]
+    texts += [str(note) for note in raw.get("procedure_notes") or []]
+    for text in texts:
+        m = _NJ_PAID_ON_RE.search(text)
+        if m:
+            word = (m.group(1) or m.group(2)).lower()
+            return "Seat Date" if word in ("completion", "seat") else "Prep Date"
     return None
 
 
@@ -275,7 +295,19 @@ def _nj_member_id(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 
 def _nj_general_ortho_deductible(bd: dict, portal_raw: dict) -> tuple[str, str] | None:
-    """The NJ portal lists no orthodontic deductible; nothing to stand in."""
+    """
+    The NJ portal lists no orthodontic deductible amount. Where the Eligible
+    Benefits Orthodontics row states "Deductible: No" and pays above 0%, no
+    deductible applies to orthodontics: $0, $0 met (Star UAT 12/09, Paul
+    Rigby). A row saying Yes, or none, states no amount: nothing stands in.
+    """
+    for row in _nj_meta(portal_raw).get("eligible_benefit_rows") or []:
+        if not isinstance(row, dict) or not re.search(r"orthodont", str(row.get("benefit_class") or ""), re.I):
+            continue
+        pays = re.search(r"(\d+(?:\.\d+)?)\s*%", str(row.get("plan_pays") or ""))
+        if pays and float(pays.group(1)) > 0 and str(row.get("deductible") or "").strip().lower() == "no":
+            return "0.00", "0.00"
+        return None
     return None
 
 

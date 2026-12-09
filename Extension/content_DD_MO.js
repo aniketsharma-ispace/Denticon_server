@@ -111,10 +111,25 @@
         ].map(normalizeCode).filter(Boolean))].sort();
     })());
 
-    // The ONLY procedure codes this scraper keeps (order preserved). Everything else
-    // returned by the portal API is dropped from the normalized coverage output.
-    const PROCEDURE_CODES = Object.freeze([...new Set([...SHEET_CODES, ...TOOLKIT_CODES])]);
-    const PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    // The codes this scraper keeps without a saved client (order preserved).
+    const BASE_PROCEDURE_CODES = Object.freeze([...new Set([...SHEET_CODES, ...TOOLKIT_CODES])]);
+
+    // The ONLY procedure codes this scraper keeps: the list above plus the saved
+    // client's codes it lacks (12/09: the popup sends that client's codes with
+    // START_CRAWL), appended after the others. Everything else returned by the
+    // portal API is dropped from the normalized coverage output. The portal
+    // answers every code in one request, so no extra request is made.
+    let PROCEDURE_CODES = BASE_PROCEDURE_CODES;
+    let PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    let scrapedForClient = null;
+
+    function useClientCodes(client, clientCodes) {
+        scrapedForClient = client || null;
+        const extra = [...new Set((Array.isArray(clientCodes) ? clientCodes : [])
+            .map(normalizeCode).filter(code => /^D\d{4}$/.test(code) && !BASE_PROCEDURE_CODES.includes(code)))];
+        PROCEDURE_CODES = Object.freeze([...BASE_PROCEDURE_CODES, ...extra]);
+        PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    }
 
     // Retained category/label metadata for the requested procedure-code set.
     const CATEGORY_CODES = Object.freeze({
@@ -315,7 +330,10 @@
                         // STARTED and ERROR answer the popup through sendPopupStatus too.
                         pendingStarts.set(requestId, { sendResponse: () => {}, timer });
                         sendPopupStatus(`Starting the ${choice.name} crawl…`, "working");
-                        window.postMessage({ source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key }, window.location.origin);
+                        window.postMessage({
+                            source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key,
+                            client: request.client || null, clientCodes: request.clientCodes || []
+                        }, window.location.origin);
                     });
                 });
                 return true;
@@ -835,6 +853,7 @@
                     return;
                 }
                 postPageMessage("STARTED", { requestId: message.requestId, status: `[+] DD MO crawl requested (${choice.name}). Fetching member benefits…` });
+                useClientCodes(message.client, message.clientCodes);
                 startCrawl(state, nativeFetch, message.requestId, choice).catch(error => {
                     state.activeRun = null;
                     setStatus("[!] " + error.message, "error", { state: "FAILED" });
@@ -1072,6 +1091,7 @@
         return {
             source: "Delta Dental of Missouri Provider Portal",
             carrier: CARRIER,
+            scraped_for_client: scrapedForClient,   // the client saved in the popup
             extracted_at: new Date().toISOString(),
             // The network picked before the crawl; every figure below is that network's.
             network_choice: choice.key,

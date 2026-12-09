@@ -822,7 +822,18 @@
     // CRAWL — BENEFIT & COVERAGE  (all batches merged, chunked by 10)
     // ══════════════════════════════════════════════════════════════════════════
 
-    async function crawlBenefitCoverage(extraCodes = "") {
+    // The saved client's codes, sent by the popup with START_CRAWL (12/08):
+    // only those of the codes above are searched, in their order. No codes sent
+    // ("Other client (all codes)", no saved client, or the Benefit & Coverage
+    // button) searches every code as before.
+    function clientCodeFilter(request) {
+        const client = request?.client || null;
+        const sent = (request?.clientCodes || []).map(c => String(c).trim().toUpperCase()).filter(Boolean);
+        if (!sent.length) return { client, wanted: null };
+        return { client, wanted: new Set(sent) };
+    }
+
+    async function crawlBenefitCoverage(extraCodes = "", picked = { client: null, wanted: null }) {
         // Clicking the tab when it is already shown can remount it and drop the
         // provider the user picked, so it is only clicked when needed.
         const tabEl = findByText("Benefit & Coverage Details");
@@ -861,17 +872,30 @@
             ? extraCodes.split(",").map(c => c.trim().toUpperCase()).filter(Boolean)
             : [];
 
-        const baseCodes = [...new Set([
+        let baseCodes = [...new Set([
             ...BATCH_1, ...BATCH_2, ...BATCH_3,
             ...BATCH_4, ...BATCH_5, ...BATCH_6,
             ...BATCH_7, ...BATCH_8, ...extraList
         ])];
-        const starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
-        const allCodes = [...baseCodes, ...starCodes];
+        let starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
+        // The saved client's codes the lists above lack (other clients' rows):
+        // searched in chunks of their own after the others. The portal answers
+        // any code it knows (12/09 test: D0270, D4342, D0601, D2150, D7220 all
+        // came back); D2194 is left out, ClaimConnect rejects it as invalid.
+        let clientExtraCodes = [];
+        if (picked.wanted) {
+            const known = new Set([...baseCodes, ...starCodes]);
+            clientExtraCodes = [...picked.wanted].filter(code => !known.has(code) && /^D\d{4}$/.test(code) && code !== "D2194");
+            baseCodes = baseCodes.filter(code => picked.wanted.has(code));
+            starCodes = starCodes.filter(code => picked.wanted.has(code));
+            console.log(`[Audit] ${picked.client?.name || "Saved client"}: searching ${baseCodes.length + starCodes.length + clientExtraCodes.length} codes`);
+        }
+        const allCodes = [...baseCodes, ...starCodes, ...clientExtraCodes];
 
         const CHUNK_SIZE = 10;
         const chunks = [];
-        for (const part of [baseCodes, starCodes]) {
+        // A saved client's codes go in full chunks of 10, one after another.
+        for (const part of picked.wanted ? [allCodes] : [baseCodes, starCodes]) {
             for (let i = 0; i < part.length; i += CHUNK_SIZE) {
                 chunks.push(part.slice(i, i + CHUNK_SIZE));
             }
@@ -1171,9 +1195,13 @@
                 // network. Plan Overview then merges into the same context and
                 // reads maximums & deductibles for that provider's network.
                 await new Promise(resolve => chrome.storage.local.set({ audit_context: {} }, resolve));
-                const res = await crawlBenefitCoverage("");
+                const picked = clientCodeFilter(request);
+                const res = await crawlBenefitCoverage("", picked);
                 const plan = await crawlPlanOverview(false);
-                chrome.storage.local.get("audit_context", r => chrome.runtime.sendMessage({ type: "SCRAPE_DONE", carrier: "metlife", data: r.audit_context || {} }));
+                chrome.storage.local.get("audit_context", r => chrome.runtime.sendMessage({
+                    type: "SCRAPE_DONE", carrier: "metlife",
+                    data: { ...(r.audit_context || {}), scraped_for_client: picked.client }   // the client saved in the popup
+                }));
                 // Plan Overview's own message only when it has a warning.
                 const planNote = plan.status.includes("[!]") ? " " + plan.status : "";
                 sendResponse({ status: res.status + planNote + " Sent to the server." });
