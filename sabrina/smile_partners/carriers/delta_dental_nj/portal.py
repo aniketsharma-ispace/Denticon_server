@@ -312,7 +312,11 @@ def _portal_ortho_maximum_covered(bd: dict, portal_raw: dict, sab_raw=None) -> s
     return "Lifetime" if amount is not None and amount > 0 else None
 
 
-def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str:
+def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    level = _pct_from_procs(bd.get("procs") or {}, ("D2740",))
+    match = re.search(r"(\d+(?:\.\d+)?)\s*%", str(level or ""))
+    if not match or float(match.group(1)) <= 0 or "not covered" in str(level).lower():
+        return None
     if _num_yesno(bd.get("or_seat")) == "YES":
         return "Seat Date"
     if _num_yesno(bd.get("major_on_prep")) == "YES":
