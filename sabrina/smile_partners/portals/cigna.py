@@ -365,16 +365,21 @@ def _cigna_is_ortho_only(record):
     That is the general deductible, not a separate orthodontic one, so a
     record that merely MENTIONS ortho must not be reported as the ortho value.
     """
+    # Orthodontics (class 4), alone or with other special classes such as
+    # "Class 7" (classCode "4,7", BPO feedback 12/09) — but never together
+    # with the general classes 1-3, which is the general deductible/maximum.
     classes = _cigna_class_codes(record)
     if classes:
-        return classes == {'4'}
+        return '4' in classes and not classes & {'1', '2', '3'}
     parts = [
         part.strip()
         for part in str(record.get('classDesc', '')).lower().split(',')
         if part.strip()
     ]
     if parts:
-        return all('ortho' in part for part in parts)
+        general = ('diagnostic', 'preventive', 'basic', 'major')
+        return (any('ortho' in part for part in parts)
+                and not any(word in part for part in parts for word in general))
     return 'ortho' in str(record.get('desc', '')).lower()
 
 
