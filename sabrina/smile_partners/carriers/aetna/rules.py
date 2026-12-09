@@ -212,10 +212,11 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
         if month:
             bd["plan_year_start"] = month
 
-    # Federal plans with no Maximums section: the Yearly Max is 99999
-    # (no annual maximum).
+    # No dental (non-ortho) Maximums row on a page that was read: the plan
+    # has no yearly maximum, so the Yearly Max is 99999. Every Aetna plan
+    # (Federal first; every plan since BPO feedback 12/08, a Medicare plan).
     raw_export = _aetna_export(portal_norm) or {}
-    if (_aetna_is_federal_export(raw_export)
+    if (_aetna_rows(portal_norm, "service_level_benefits")
             and not any("ortho" not in str(r.get("type") or "").lower()
                         for r in _aetna_rows(portal_norm, "maximums"))):
         bd["yearly_max"] = "99999"
@@ -230,6 +231,13 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     crown = _aetna_row(portal_norm, "D2740")
     if _aetna_row_states_nothing(crown):
         bd["porcelain_posterior_downgrade"] = ""
+    # Major not covered (D2740 Not Covered): neither the crown downgrade nor
+    # the prep/seat date applies, so both stay blank (BPO feedback 12/08).
+    if crown and re.search(r"not\s+covered", " ".join(
+            str(crown.get(k) or "") for k in ("percentage_copay", "frequency", "message")), re.IGNORECASE):
+        bd["porcelain_posterior_downgrade"] = ""
+        bd["or_seat"] = ""
+        bd["major_on_prep"] = ""
 
     composite = _aetna_row(portal_norm, _COMPOSITE_CODE)
     if _aetna_row_states_nothing(composite):
@@ -300,24 +308,40 @@ _HISTORY_ALWAYS_SHARED = {
     "D0274": ("D0270", "D0272"),
     "D0272": ("D0270", "D0274"),
     "D0270": ("D0272", "D0274"),
-    # Smile Partners 12/08: D4342 (SRP, 1-3 teeth) history counts as D4341's.
+    # Smile Partners 12/08, 12/09: D4341 = D4342 (SRP), both ways.
     "D4341": ("D4342",),
+    "D4342": ("D4341",),
+    # Sharing Histories (Aetna SOP): D1206 and D1208 share, both ways.
+    "D1206": ("D1208",),
+    "D1208": ("D1206",),
 }
 
-# Codes whose history comes only from a fixed set, whatever the Message column
-# lists (BPO feedback 12/07): D1110 takes only D1110's, D1120's and D4910's
-# dates, not those of D4346 / D4355 even when Aetna says they share a frequency.
+# Codes whose history comes only from a fixed set, whatever else the Message
+# column lists (Aetna SOP "Sharing Histories" + BPO 12/07, 12/09): D1110 takes
+# D1110's and D1120's dates, and D4910's only when the two are linked, never
+# D4346's or D4355's even when Aetna lists them (apps 378173 / 363336: D4910
+# had a date, D1110 / D4910 not linked, D1110 must stay NH).
 _HISTORY_ONLY_FROM = {
-    "D1110": ("D1110", "D1120", "D4910"),
+    "D1110": ("D1110", "D1120"),
 }
+# Pairs that share history only when the page links them: either code's
+# Message column lists the other (both ways once linked).
+_HISTORY_SHARED_WHEN_LISTED = (("D1110", "D4910"),)
+
+
+def _aetna_listed_pair(portal_raw: dict, a: str, b: str) -> bool:
+    """True when a's Message column lists b, or b's lists a."""
+    ra, rb = _aetna_row(portal_raw, a), _aetna_row(portal_raw, b)
+    return bool((ra and b in _aetna_row_shared_codes(ra)) or (rb and a in _aetna_row_shared_codes(rb)))
 
 
 def _aetna_history(portal_raw: dict, code: str) -> str | None:
     """
     The code's service history, counting every code it shares a frequency
     with: the ones its Message column lists, plus the fixed pairs (D1110 =
-    D1120; D0274 = D0272 = D0270; D4341 takes D4342's), except codes in
-    _HISTORY_ONLY_FROM (D1110: D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
+    D1120; D0274 = D0272 = D0270; D4341 = D4342), except codes in
+    _HISTORY_ONLY_FROM (D1110: D1110 and D1120, plus D4910 when either lists
+    the other). Dates joined by newlines, or NH when none
     of them was ever paid. None when the code is not on the page or is not
     covered (no history to state).
     """
@@ -328,6 +352,13 @@ def _aetna_history(portal_raw: dict, code: str) -> str | None:
         related = set(_HISTORY_ONLY_FROM[code.upper()])
     else:
         related = {code.upper()} | _aetna_row_shared_codes(row) | set(_HISTORY_ALWAYS_SHARED.get(code.upper(), ()))
+    for a, b in _HISTORY_SHARED_WHEN_LISTED:
+        if code.upper() in (a, b):
+            other = b if code.upper() == a else a
+            if _aetna_listed_pair(portal_raw, a, b):
+                related.add(other)
+            else:
+                related.discard(other)
     dates: list[str] = []
     for other in sorted(related):
         for d in _aetna_history_dates(_aetna_row(portal_raw, other)):

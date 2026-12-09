@@ -595,9 +595,21 @@ async function continueAetnaCrawl() {
 
         if (_isPatientDetailsPage()) {
             var detailsState = _getCrawlState();
+            // Started right on the patient page: the search found one member
+            // and ClaimConnect skipped the results list, so the patient is the
+            // subscriber (Relation to Insured = Self; BPO 12/09). Started from
+            // the results list, the row the operator clicked says who it is.
+            var direct = !detailsState.selected_member && detailsState.stage !== "selected_patient";
             detailsState.running = true;
             detailsState.stage = "patient_details";
             Object.assign(detailsState, _capturePatientDetails());
+            if (direct) {
+                var info = detailsState.patient_information || {};
+                detailsState.selected_member = {
+                    name: info.name || "", date_of_birth: info.date_of_birth || "",
+                    relationship: "Self", source: "direct_patient_page"
+                };
+            }
             _saveCrawlState(detailsState);
             await _submitProcedureCodeSearch();
             return;

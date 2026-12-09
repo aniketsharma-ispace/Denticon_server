@@ -9,10 +9,13 @@ Change Aetna here; other carriers have their own carriers/<carrier>/prefill.py.
 import re
 
 # A member's relationship as ClaimConnect words it → the form's Relation to Insured.
+# A child is "Child" as the website says (as DD MO, AI Extension Findings
+# 12/03); the panel falls back to "Dependent" on a form without that option.
 _RELATIONS = (
     (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
-    (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|son|daughter|dependent|student", "Dependent"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter", "Child"),
+    (r"dependent|student", "Dependent"),
 )
 
 # Coverage tiers that cover one person only: the patient is then the insured.
@@ -21,7 +24,8 @@ _RELATIONS = (
 _ONE_PERSON_TIERS = (
     (r"employee|subscriber|individual|self|member", "Self"),
     (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|children|dependent", "Dependent"),
+    (r"child|children", "Child"),
+    (r"dependent", "Dependent"),
 )
 
 
@@ -29,6 +33,11 @@ def _same_person(a: dict, b: dict) -> bool:
     name = lambda m: re.sub(r"[^A-Z]", "", str((m or {}).get("name") or "").upper())
     dob = lambda m: str((m or {}).get("date_of_birth") or "").strip()
     return bool(name(a)) and name(a) == name(b) and bool(dob(a)) and dob(a) == dob(b)
+
+
+def _same_name(a: dict, b: dict) -> bool:
+    name = lambda m: re.sub(r"[^A-Z]", "", str((m or {}).get("name") or "").upper())
+    return bool(name(a)) and name(a) == name(b)
 
 
 def _relation(raw: dict) -> tuple[str | None, str | None]:
@@ -54,9 +63,14 @@ def _relation(raw: dict) -> tuple[str | None, str | None]:
             found = word(member.get("relationship"))
             if found:
                 return found, "eligibility_members.relationship"
-    # 3. The patient is the subscriber: same name and date of birth.
-    if _same_person(patient, raw.get("subscriber") or {}):
+    # 3. The patient is the subscriber: same name and date of birth — or same
+    #    name when the page gives no subscriber DOB (BPO 12/09: Relation left
+    #    blank on Self patients; the crawl no longer reads the subscriber's DOB).
+    subscriber = raw.get("subscriber") or {}
+    if _same_person(patient, subscriber):
         return "Self", "patient = subscriber"
+    if not str(subscriber.get("date_of_birth") or "").strip() and _same_name(patient, subscriber):
+        return "Self", "patient name = subscriber name"
     # 4. A coverage tier that covers one person only.
     tier = str((raw.get("payer") or {}).get("coverage") or "").strip()
     for pattern, value in _ONE_PERSON_TIERS:
