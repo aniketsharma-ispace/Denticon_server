@@ -269,6 +269,10 @@ def _months_between(begins, ends) -> int | None:
 _EXTRA_WAITING_CODES = (
     ("Endo", ("D3310", "D3320", "D3330")),     # root canals
     ("Ortho", ("D8080", "D8090", "D8070")),    # comprehensive ortho
+    # 12/09 (user, mail "Waiting Period Consideration While Creating New Plans
+    # in Sabrina"): the form's other Applies To options too.
+    ("Perio", ("D4341", "D4342", "D4260")),    # scaling / root planing, osseous surgery
+    ("O.S", ("D7210", "D7240", "D7140")),      # extractions
 )
 
 

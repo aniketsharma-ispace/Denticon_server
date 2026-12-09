@@ -154,3 +154,30 @@ def test_port_engine_replace_fields(client):
     out = engine._apply_field_extras([{"name": "a", "value": "1"}],
                                      [{"name": "a", "value": "9", "replace": True}])
     assert out == [{"name": "a", "value": "9"}]
+
+
+# ── DD INS (Smile): Perio and O.S waiting period rows (user 12/09) ───────────
+# Mail "Waiting Period Consideration While Creating New Plans in Sabrina"
+# (Smile, appt 358530): every waiting period on the plan is recorded, ended or
+# not. Sabrina's Applies To also offers Perio and O.S.
+from sabrina.smile_partners.carriers.delta_dental import prefill as ins_prefill
+
+
+def _ins_wait(*types, begins="01/01/2011", ends="12/31/2011"):
+    row = {"waiting_period_begins": begins, "waiting_period_ends": ends,
+           "treatments_and_procedures": [{"treatment_type": t, "procedure_codes": ""} for t in types]}
+    view = {"_raw_export": {"tabs": {"waiting_periods": {"rows": [row]}}}}
+    return {w["applies_to"]: (w["period"], w["unit"]) for w in ins_prefill.waiting_periods(view)}
+
+
+def test_ins_waiting_periods_perio_and_oral_surgery():
+    got = _ins_wait("Periodontics D4210, D4260, D4341, D4342, D4910",
+                    "Oral Surgery D7140, D7210, D7240, D7250",
+                    "Restorative D2740, D2750")
+    assert got == {"Major": ("12", "Months"), "Perio": ("12", "Months"), "O.S": ("12", "Months")}
+
+
+def test_ins_waiting_periods_358530_unchanged():
+    got = _ins_wait("Endodontics D3110, D3310, D3320, D3330", "Orthodontics D8070, D8080, D8090",
+                    "Prosthodontics; Fixed D6240, D6750", "Restorative D2542, D2740, D2750")
+    assert got == {"Major": ("12", "Months"), "Endo": ("12", "Months"), "Ortho": ("12", "Months")}
