@@ -573,6 +573,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
+    grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
     fields += _met_flags(values)
@@ -661,6 +662,32 @@ def _ortho_not_covered_blank(grid: list, questions: list) -> tuple[list, list]:
     questions = [q for q in questions if q.get("question") != "OrthoPaymentTiming"
                  and q.get("code") not in _ORTHO_ROW_CODES]
     return grid, questions
+
+
+def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Frequency "NC" for every code whose Percentage is 0, whatever frequency
+    the portal printed for it (user 12/09, BPO appointment 360592: MetLife's
+    0% rows D5899, D6010, D6057, D6058, D5995 state frequency "NA" and were
+    filled "No Frequency"). Every Smile carrier: a 0% code is Not Covered,
+    so the rules below give it Age 0 and History NH as any Not Covered code.
+    A code whose row has no Frequency cell (Ortho Coverage) gets none.
+    """
+    zero = {g["code"] for g in grid
+            if g["column"] == "percentage" and str(g["value"]).strip() == "0"}
+    if not zero:
+        return grid
+    out = [{**g, "value": "NC"} if g["column"] == "frequency" and g["code"] in zero else g
+           for g in grid]
+    done = {g["code"] for g in out if g["column"] == "frequency"}
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "frequency" or target[0] not in zero or target[0] in done:
+            continue
+        done.add(target[0])
+        out.append({"code": target[0], "column": "frequency", "value": "NC", "level": "plan",
+                    "source": field["key"], "label": field["label"]})
+    return out
 
 
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
