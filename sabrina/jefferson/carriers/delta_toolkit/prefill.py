@@ -95,6 +95,58 @@ _ORTHO_TIMING = {
 }
 
 
+# "Equal Payments" (12/09): the schedule's interval after the first payment
+# ("First Eligible Month", then "6 Months") → the form's timing. As Smile's.
+_ORTHO_INTERVAL = {
+    "1 month": "Monthly", "1 months": "Monthly", "monthly": "Monthly",
+    "3 months": "Quarterly", "quarterly": "Quarterly",
+    "6 months": "Semi Yearly", "semi-annual": "Semi Yearly", "semi annual": "Semi Yearly",
+    "12 months": "Yearly", "annual": "Yearly", "yearly": "Yearly",
+}
+
+
+def _ortho_timing(sched: dict) -> str | None:
+    """
+    The form's Ortho Payment Timing from the Toolkit's payment schedule: its
+    frequency when it names one (Monthly, Quarterly, …); for "Equal Payments",
+    the interval between payments, the first interval after "First Eligible
+    Month" (6 Months → Semi Yearly, user 12/09). Anything else: None.
+    """
+    freq = str((sched.get("paymentFrequencyType") or {}).get("value") or "").strip().lower()
+    if freq in _ORTHO_TIMING:
+        return _ORTHO_TIMING[freq]
+    if freq != "equal payments":
+        return None
+    intervals = sorted((i for i in sched.get("orthoPaymentIntervalConfig") or [] if isinstance(i, dict)),
+                       key=lambda i: i.get("paymentNumber") or 0)
+    for item in intervals:
+        value = str((item.get("paymentIntervalType") or {}).get("value") or "").strip().lower()
+        if value and "first eligible" not in value:
+            return _ORTHO_INTERVAL.get(value)
+    return None
+
+
+def _num(value) -> float | None:
+    try:
+        return float(str(value).replace("$", "").replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _ortho_used_cap(values: dict) -> list[dict]:
+    """
+    Ortho Used Amount above the ortho maximum (12/09, user: used 2000 under a
+    1500 maximum, remaining 0): the maximum. Sabrina refuses a used amount
+    above Ortho Maximum, so the stated one never stayed on the form.
+    """
+    o_max, o_used = _num(values.get("ortho_max")), _num(values.get("ortho_max_paid"))
+    if o_max and o_used is not None and o_used > o_max:
+        return [{"name": "benefitsInfo.orthoUsedAmount", "value": f"{o_max:g}", "replace": True,
+                 "level": "appointment", "source": "ortho_max (used above it)",
+                 "label": "Orthodontics Used Amount $"}]
+    return []
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment
@@ -136,13 +188,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
         add("benefitsInfo.orthoMaximumCovered", "Lifetime" if lifetime else "Yearly",
             "appointment", "maximums_and_deductibles.rows", "Ortho Maximum Covered")
 
+    out += _ortho_used_cap(values)
+
     # Ortho Payment Timing — the ortho payment schedule's frequency, only when
     # the plan covers ortho (the schedule is printed even when it doesn't).
     covered = values.get("ortho_coverage")
     if covered and not re.search(r"not\s*covered|^0+%?$", str(covered), re.IGNORECASE):
         sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
-        freq = str((sched.get("paymentFrequencyType") or {}).get("value") or "").strip().lower()
-        timing = _ORTHO_TIMING.get(freq)
+        timing = _ortho_timing(sched) if isinstance(sched, dict) else None
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "ortho_information.orthoPaymentSchedule",

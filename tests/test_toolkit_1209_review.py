@@ -123,3 +123,34 @@ def test_engine_replace_fields():
                                               {"name": "b", "value": "9", "replace": True},
                                               {"name": "c", "value": "3"}])
     assert out == [{"name": "b", "value": "9"}, {"name": "c", "value": "3"}]
+
+
+# ── Star and Jefferson (user 12/09: port the ortho used cap and the timing) ──
+import pytest
+from sabrina.star_dental.carriers.delta_toolkit import prefill as star_tk
+from sabrina.jefferson.carriers.delta_toolkit import prefill as jef_tk
+
+
+@pytest.mark.parametrize("mod", [star_tk, jef_tk], ids=["star", "jefferson"])
+def test_port_ortho_used_cap_and_timing(mod):
+    v = {"_raw": _raw(), "ortho_coverage": "50%", "ortho_max": "1500", "ortho_max_paid": "2000"}
+    extras = mod.form_only({}, v)
+    f = _fields(extras)
+    assert f["benefitsInfo.orthoUsedAmount"]["value"] == "1500"
+    assert _timing(extras) == ["Semi Yearly"]
+    v["ortho_max_paid"] = "500"
+    assert "benefitsInfo.orthoUsedAmount" not in _fields(mod.form_only({}, v))
+
+
+@pytest.mark.parametrize("mod", [star_tk, jef_tk], ids=["star", "jefferson"])
+def test_port_family_unchanged(mod):
+    # The family $0 blank is Smile's only (Star derives 3x; Jefferson as before).
+    assert "insuranceDetails.familyDeductible" not in _fields(mod.form_only({}, {"_raw": _raw()}))
+
+
+@pytest.mark.parametrize("client", ["star_dental", "jefferson"])
+def test_port_engine_replace_fields(client):
+    engine = __import__(f"sabrina.{client}.prefill", fromlist=["x"])
+    out = engine._apply_field_extras([{"name": "a", "value": "1"}],
+                                     [{"name": "a", "value": "9", "replace": True}])
+    assert out == [{"name": "a", "value": "9"}]
