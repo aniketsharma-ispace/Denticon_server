@@ -783,8 +783,21 @@ async function searchProcedureBatch(codes) {
     return results;
 }
 
-async function scrapeAllProcedureCodes() {
-    const allCodes = [
+// The saved client's codes, sent by the popup with START_CRAWL (12/09): only
+// those are searched, 5 per search (a failed search is retried code by code,
+// so a code the portal does not know fails on its own). No codes sent
+// ("Other client (all codes)", no saved client): every code in the batches.
+function clientCrawlCodes(message) {
+    const client = message?.client || null;
+    const codes = [...new Set((message?.clientCodes || [])
+        .map(code => String(code).trim().toUpperCase())
+        .filter(code => /^D\d{4}$/.test(code)))];
+    if (codes.length) console.log(`${client?.name || "Saved client"}: searching ${codes.length} codes`);
+    return { client, codes: codes.length ? codes : null };
+}
+
+async function scrapeAllProcedureCodes(clientCodes = null) {
+    const allCodes = clientCodes || [
         ...BATCH_1, ...BATCH_2, ...BATCH_3, ...BATCH_4, ...BATCH_5,
         ...BATCH_6, ...BATCH_7, ...BATCH_8, ...BATCH_9, ...BATCH_10,
         ...BATCH_11, ...BATCH_12, ...BATCH_13, ...BATCH_14, ...BATCH_15,
@@ -888,7 +901,7 @@ function triggerDownload(auditData) {
 // MAIN
 // ══════════════════════════════════════════════════════════════════════════
 
-async function runAudit() {
+async function runAudit(message = null) {
     console.log(`=== Delta Dental ${STATE_CODE} Scraper Starting ===`);
     const selectedNetwork = await askDeltaDentalNetwork();
 
@@ -901,6 +914,8 @@ async function runAudit() {
         scraped_at: new Date().toISOString(),
         data_warnings: [],
     };
+    const picked = clientCrawlCodes(message);
+    auditData.scraped_for_client = picked.client;   // the client saved in the popup
 
     console.log("Scraping patient info...");
     auditData.patient_info = scrapePatientInfo();
@@ -916,7 +931,7 @@ async function runAudit() {
     }
 
     console.log("Scraping procedure code lookup...");
-    const procedureLookup = await scrapeAllProcedureCodes();
+    const procedureLookup = await scrapeAllProcedureCodes(picked.codes);
     auditData.procedure_lookup = procedureLookup.results;
     auditData.procedure_lookup_errors = procedureLookup.errors;
     if (procedureLookup.errors.length) {
@@ -981,7 +996,7 @@ async function runAudit() {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.command === "START_CRAWL") {
         sendResponse({ status: "started" });
-        runAudit().catch(err => {
+        runAudit(message).catch(err => {
             console.error(`Delta Dental ${STATE_CODE} scraper error:`, err);
             window.alert(err.message || String(err));
         });

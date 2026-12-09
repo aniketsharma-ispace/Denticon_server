@@ -140,7 +140,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // The operator saves the client they are verifying for; payers that
     // support it then scrape only that client's codes (client_codes.js)
     // instead of every client's. It stays saved until they change it.
-    const CLIENT_SCRAPE_PAYER = isAetna || isUCCI;   // payers that read the saved client
+    const CLIENT_SCRAPE_PAYER = isAetna || isUCCI || isCigna || isMetLife ||
+        isDeltaRI || isDeltaNJ || isDeltaToolkit || isDeltaINS || isDeltaMO;   // payers that read the saved client
     const clientSelect  = document.getElementById('clientSelect');
     const btnSaveClient = document.getElementById('btnSaveClient');
     const clientSaved   = document.getElementById('clientSaved');
@@ -166,6 +167,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let savedClient = (await chrome.storage.local.get('iapScrapeClient')).iapScrapeClient || null;
+
+    // What START_CRAWL carries for a payer that searches only the saved
+    // client's codes (Aetna reads the saved client itself).
+    function clientCrawlFields() {
+        if (!CLIENT_SCRAPE_PAYER || isAetna || !savedClient) return {};
+        return {
+            client: savedClient,
+            clientCodes: (clientLists.find(c => c.id === savedClient.id) || {}).codes || []
+        };
+    }
     showSavedClient(savedClient);
 
     btnSaveClient.onclick = async () => {
@@ -645,7 +656,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnCrawl.textContent = 'Crawling...';
             status.textContent = 'DD MO: validating member + auth context…';
 
-            chrome.tabs.sendMessage(tab.id, { command: 'START_CRAWL' }, (response) => {
+            chrome.tabs.sendMessage(tab.id, { command: 'START_CRAWL', ...clientCrawlFields() }, (response) => {
                 if (chrome.runtime.lastError) {
                     status.textContent = 'DD MO extractor unavailable. Refresh the portal tab and retry.';
                     btnCrawl.disabled = false;
@@ -683,7 +694,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnCrawl.textContent = 'Crawling...';
             status.textContent = 'Delta Toolkit: extracting the global workbook code scope for the current portal member/plan…';
 
-            chrome.tabs.sendMessage(tab.id, { command: 'START_CRAWL' }, (response) => {
+            chrome.tabs.sendMessage(tab.id, { command: 'START_CRAWL', ...clientCrawlFields() }, (response) => {
                 if (chrome.runtime.lastError) {
                     status.textContent = toolkitNotLoadedText;
                     if (toolkitSiteAccess) diagnoseToolkitInjection().then(text => { status.textContent = text; });
@@ -767,12 +778,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        // The saved client's codes go with the crawl (UCCI looks up only those).
-        const crawlMsg = { command: 'START_CRAWL' };
-        if (isUCCI && savedClient) {
-            crawlMsg.client = savedClient;
-            crawlMsg.clientCodes = (clientLists.find(c => c.id === savedClient.id) || {}).codes || [];
-        }
+        // The saved client's codes go with the crawl (those payers search only them).
+        const crawlMsg = { command: 'START_CRAWL', ...clientCrawlFields() };
         chrome.tabs.sendMessage(tab.id, crawlMsg, () => {
             if (chrome.runtime.lastError) {
                 status.textContent = 'Error: Refresh page and try again.';
