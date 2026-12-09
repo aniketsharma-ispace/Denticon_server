@@ -71,10 +71,10 @@
     ]);
     const STAR_DENTAL_CODE_SET = new Set(STAR_DENTAL_CODES);
 
-    // The ONLY procedure codes this scraper keeps (order preserved). Everything else
-    // returned by the portal API is dropped from the normalized coverage output.
+    // The codes this scraper kept before 12/09 (order preserved). They stay first so the
+    // existing coverage_levels positions are unchanged.
     // Codes are passed through normalizeCode() so "5212" and "D5212" both resolve to "D5212".
-    const PROCEDURE_CODES = Object.freeze([...new Set([
+    const SHEET_CODES = Object.freeze([...new Set([
         "D0180", "D0120", "D0140", "D0150", "D1208",
         "D0210", "D0220", "D0230", "D0240", "D0274", "D0330", "D0364", "D0431",
         "D1510", "D1110", "D1120", "D1206", "D1351",
@@ -91,6 +91,29 @@
         "D1516", "D2160", "D5899", "D6057", "D6058",
         ...STAR_DENTAL_CODES
     ].map(normalizeCode))]);
+    // networks_paying keeps reading the codes it always read (the pre-Star list), so
+    // exporting more codes does not change its answer.
+    const NETWORKS_PAYING_CODE_SET = new Set(SHEET_CODES.filter(code => !STAR_DENTAL_CODE_SET.has(code)));
+
+    // Every code the DD Toolkit and DD INS scrapers export (12/09): the mandatory and
+    // supplemental codes of the bundled requirements spec (toolkit_requirements.generated.js,
+    // loaded before this file in the MAIN world). Appended, sorted, after SHEET_CODES.
+    // The portal returns its whole coverage table in one answer, so this keeps more of
+    // its rows; no extra request is made. The list is never edited here: change the
+    // workbook and regenerate the spec, and all three scrapers follow. If the spec failed
+    // to load, only SHEET_CODES are exported.
+    const REQUIREMENTS_SPEC = globalThis.__DELTA_TOOLKIT_REQUIREMENTS_SPEC__ || null;
+    const TOOLKIT_CODES = Object.freeze((() => {
+        const universe = REQUIREMENTS_SPEC?.code_universe;
+        return [...new Set([
+            ...(Array.isArray(universe?.mandatory_codes) ? universe.mandatory_codes : []),
+            ...(Array.isArray(universe?.supplemental_codes) ? universe.supplemental_codes : [])
+        ].map(normalizeCode).filter(Boolean))].sort();
+    })());
+
+    // The ONLY procedure codes this scraper keeps (order preserved). Everything else
+    // returned by the portal API is dropped from the normalized coverage output.
+    const PROCEDURE_CODES = Object.freeze([...new Set([...SHEET_CODES, ...TOOLKIT_CODES])]);
     const PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
 
     // Retained category/label metadata for the requested procedure-code set.
@@ -1057,7 +1080,7 @@
             // yes/no per network, no figures — so the "OON Benefits" question can still be
             // answered from an in-network export.
             networks_paying: NETWORK_CHOICES
-                .filter(c => requiredRows.some(r => !STAR_DENTAL_CODE_SET.has(normalizeCode(r?.procedureCode))
+                .filter(c => requiredRows.some(r => NETWORKS_PAYING_CODE_SET.has(normalizeCode(r?.procedureCode))
                                                     && Number(r?.[`benefitLevel${c.coverage}`]) > 0))
                 .map(c => c.key),
             coverage_rows: coverage.length,
