@@ -243,15 +243,16 @@ def _mo_prev_in_max(portal_raw: dict) -> str | None:
     """
     "Preventative Included in Yearly Max?"
 
-    The team records the member's MAXAdvantage option as it stands: Yes where
-    the portal reads Yes, No where it reads No (11/10, team rule, Mahesh).
-    This replaced reading it from the year's paid claims and inverting the
-    option (11/02), which gave David Olea, Maryjoe Amaihe, Tammy Swank and
-    Avery Warren the wrong answer.
+    The inverse of the member's MAXAdvantage option (user 12/08): MAXAdvantage
+    keeps diagnostic and preventive services from counting against the annual
+    maximum, so MAXAdvantage No is Yes (preventive included in the yearly
+    max) and Yes is No. This replaces the 11/10 team rule (the option as it
+    reads), which reviewers and the insurance representative disputed (App
+    359527: Max Advantage No, the website and the representative say Yes).
     """
     meta = (portal_raw or {}).get("_mo_meta") or {}
     answer = meta.get("is_max_advantage")
-    return answer if answer in ("Yes", "No") else None
+    return {"Yes": "No", "No": "Yes"}.get(answer)
 
 
 # A fee schedule naming Premier — "GA - DD GP Premier B", "… Prem …" — is
