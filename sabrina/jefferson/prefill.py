@@ -841,7 +841,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                         continue
                 grid.append(item)
             else:
-                fields.append(item)
+                fields = _apply_field_extras(fields, [item])
 
     fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
@@ -944,6 +944,22 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
     return out
+
+
+def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
+    """
+    form_only's plain fields. One with "replace": True takes the place of the
+    field of the same name the spec read (12/09, as Smile's engine); with no
+    value, that field is dropped and left blank on the form. The others are
+    added.
+    """
+    for item in extras:
+        if item.pop("replace", False):
+            fields = [f for f in fields if f["name"] != item["name"]]
+            if item.get("value") in (None, ""):
+                continue
+        fields.append(item)
+    return fields
 
 
 def _met_flags(values: dict) -> list[dict]:

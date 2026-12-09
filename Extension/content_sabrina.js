@@ -444,6 +444,31 @@
   let offPage = [];
   const findCell = m => m.byName() || m.byLabel();
 
+  // <existing-plan-amounts>
+  // Sabrina keeps a used / met amount only when the plan amount beside it is
+  // at least as large (its form rules: Yearly Max >= Yearly Max Used, Family
+  // Deductible >= Family Met Amount, ...; a blank plan amount counts as 0 and
+  // the used amount is cleared). "Fill as Existing plan" fills visit fields
+  // only, so on a plan whose form had no Yearly Max or deductibles the used
+  // and met amounts were thrown away (12/09, DD Toolkit 377960944: Yearly Max
+  // Used 128.80 left blank). The plan amount is filled too, only where the
+  // form has it blank (an amount already on the plan stays).
+  const PLAN_AMOUNT_FOR = {
+    "benefitsInfo.yearlyMaxUsed": "insuranceDetails.yearlyMaxAmount",
+    "benefitsInfo.individualMetAmount": "insuranceDetails.individualDeductible",
+    "benefitsInfo.familyMetAmount": "insuranceDetails.familyDeductible",
+    "benefitsInfo.orthoUsedAmount": "benefitsInfo.orthoMaximumAmount",
+    "benefitsInfo.orthoDedMetAmount": "benefitsInfo.orthoDedAmount",
+  };
+  function existingPlanAmounts(fields, blankOnForm) {
+    const visit = new Set(fields.filter(f => f.level === "appointment" && f.value !== "" && f.value != null)
+                                .map(f => f.name));
+    const needed = new Set(Object.entries(PLAN_AMOUNT_FOR)
+                                 .filter(([used]) => visit.has(used)).map(([, plan]) => plan));
+    return fields.filter(f => f.level !== "appointment" && needed.has(f.name) && blankOnForm(f.name));
+  }
+  // </existing-plan-amounts>
+
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
     // existing_only: a cell for "Fill as Existing plan" only, e.g. NH on an
@@ -458,8 +483,13 @@
       fillOne(el, m.value, m.key, m.label, m.overwrite, log);
     };
     const isSelect = n => byName(n)?.tagName === "SELECT";
+    // Existing plan: the plan amounts a filled used / met amount needs, where
+    // the form has them blank (12/09), before the amounts that need them.
+    const planAmounts = existing
+      ? existingPlanAmounts(prefill.fields || [], n => { const el = byName(n); return !!el && isEmpty(el); })
+      : [];
     // Dropdowns first: changing one can reset the amounts after it.
-    (prefill.fields || []).filter(wanted)
+    [...planAmounts, ...(prefill.fields || []).filter(wanted)]
       .sort((a, b) => (isSelect(a.name) ? 0 : 1) - (isSelect(b.name) ? 0 : 1))
       .forEach(f => fillOne(byName(f.name), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
     (prefill.questions || []).filter(wanted)
