@@ -300,6 +300,8 @@ _HISTORY_ALWAYS_SHARED = {
     "D0274": ("D0270", "D0272"),
     "D0272": ("D0270", "D0274"),
     "D0270": ("D0272", "D0274"),
+    # Smile Partners 12/08: D4342 (SRP, 1-3 teeth) history counts as D4341's.
+    "D4341": ("D4342",),
 }
 
 # Codes whose history comes only from a fixed set, whatever the Message column
@@ -314,8 +316,8 @@ def _aetna_history(portal_raw: dict, code: str) -> str | None:
     """
     The code's service history, counting every code it shares a frequency
     with: the ones its Message column lists, plus the fixed pairs (D1110 =
-    D1120; D0274 = D0272 = D0270), except codes in _HISTORY_ONLY_FROM (D1110:
-    D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
+    D1120; D0274 = D0272 = D0270; D4341 takes D4342's), except codes in
+    _HISTORY_ONLY_FROM (D1110: D1110, D1120 and D4910 only). Dates joined by newlines, or NH when none
     of them was ever paid. None when the code is not on the page or is not
     covered (no history to state).
     """

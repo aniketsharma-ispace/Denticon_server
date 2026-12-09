@@ -408,6 +408,12 @@ def _is_not_covered(procedure: dict | None) -> bool:
 
 def _is_covered(procedure: dict | None) -> bool:
     return str((procedure or {}).get("coverage_status") or "").strip().casefold() == "covered"
+
+
+def _pays(percentage) -> bool:
+    """A stated percentage above 0 ("50 %"); "0%", "Not Covered" and blanks are not."""
+    found = re.search(r"(\d+(?:\.\d+)?)\s*%", str(percentage or ""))
+    return bool(found) and float(found.group(1)) > 0 and "not covered" not in str(percentage).lower()
 def _procedure_field(raw: dict, field: str, codes: tuple[str, ...]):
     field_aliases = {
         "frequency_limit": "frequency",
@@ -515,6 +521,16 @@ def _field_value(field: dict, raw: dict):
         return _value(plan, "d4341_quadrants") or "4"
     if source == "_ortho_age":
         return _value(plan, "orthodontic_age_limit") or "99"
+    # Jefferson (12/08): Subscriber Age Limit? is no limit (99) when the ortho
+    # age has none and adult orthodontics (D8090) is paid; otherwise unstated.
+    if source == "_subscriber_age":
+        age = str(_value(plan, "orthodontic_age_limit") or "99").strip()
+        return "99" if age in ("99", "999") and _pays(_procedure_percentage(raw, ("D8090",))) else None
+    # Jefferson (12/08): "Is Arestin Covered Same Day as SRPs / D4910?" is No
+    # when the plan doesn't cover Arestin (D4381) at all; otherwise unstated.
+    if source == "_arestin_same_day":
+        pct = _procedure_percentage(raw, ("D4381",))
+        return "No" if pct is not None and not _pays(pct) else None
     if source == "ins_name":
         return _value(plan, "insurance_name") or "Delta Dental of Rhode Island"
     if source == "patient_name":

@@ -19,6 +19,17 @@ _LIMIT_RE = re.compile(
     re.IGNORECASE)
 _COUNT_WORDS = {"once": 1, "one": 1, "twice": 2, "two": 2, "three": 3, "four": 4}
 
+# The same limit with what it counts between the count and the span: "1 per
+# quadrant in any 60 month period", "1 per tooth in 10 calendar years", "1
+# sealant per permanent 1st & 2nd non-restored molars in 60 months" (BPO
+# 12/09: D4341, D4260, D1351 left blank; D2950 the same). Lifetime wordings
+# ("1 per tooth per lifetime") the shared reading already reads.
+_QUALIFIED_LIMIT_RE = re.compile(
+    r"^\s*(?:(\d+)|(once|twice|one|two|three|four))\b(?:\s+(?:times?|sealants?))?"
+    r"\s+per\s+[^,;()]*?\s+(?:in|within)\s+(?:any\s+|a\s+)?(\d+)\s*"
+    r"(?:calendar\s*|fiscal\s*|contract\s*|plan\s*|benefit\s*|consecutive\s*)*(year|month)s?\b",
+    re.IGNORECASE)
+
 
 def form_frequency(value) -> str | None:
     """
@@ -34,7 +45,7 @@ def form_frequency(value) -> str | None:
     """
     from .vocabulary import _select_frequency_clause
     clause = _select_frequency_clause(str(value or ""), None)[0]
-    m = _LIMIT_RE.match(clause)
+    m = _LIMIT_RE.match(clause) or _QUALIFIED_LIMIT_RE.match(clause)
     if not m:
         return None
     count = int(m.group(1)) if m.group(1) else _COUNT_WORDS[m.group(2).lower()]
@@ -46,54 +57,20 @@ def form_frequency(value) -> str | None:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  THE EXPORT AS THE FILL FORM READS IT (BPO, 11/30)
+#  THE EXPORT AS THE FILL FORM READS IT
 # ══════════════════════════════════════════════════════════════════════════════
-
-# Plan Provisions › Cleanings and Periodontal Maintenance: "This plan combines
-# the frequency limitation for cleanings and periodontal maintenance visits.
-# The combined limit is 2" (also 4, and 0).
-_COMBINES_RE = re.compile(r"\bcombines\s+the\s+frequency\s+limitation", re.IGNORECASE)
-
-
-def _combines_cleaning_perio(portal_raw: dict) -> bool:
-    ml = (portal_raw or {}).get("metlife_data") or {}
-    return any(isinstance(p, dict)
-               and "cleanings and periodontal maintenance" in str(p.get("rule", "")).lower()
-               and _COMBINES_RE.search(str(p.get("value", "")))
-               for p in ml.get("provisions") or [])
-
-
-def prefill_export(portal_raw: dict) -> dict:
-    """
-    The export as the Fill Form reads it. The audit reads it as it arrives,
-    by the team's rules (carriers/metlife/portal.py, _portal_for_sheet).
-
-    · D1110 / D4910 History: when the plan combines the frequency limitation
-      for cleanings and periodontal maintenance, each code's History is every
-      date either carries, whatever combined limit is stated, "The combined
-      limit is 0" included. BPO 11/30: D4910 shares frequency with D1110;
-      D1110 11/19/26 and D4910 "—" must fill D4910 11/19/2026, which a fill
-      of an existing plan had overwritten with NH. The audit shares them only
-      above 0 (team rule, 11/20).
-    · A code MetLife answers with "We cannot currently provide coverage
-      information on the details shared." is left blank (BPO 11/30, D5899,
-      the only code seen with it): its record is dropped, so the panel lists
-      the row to check. The audit reads it as Not Covered (team rule, 11/10).
-    """
-    from .portal import _SHARED_HISTORY_CODES, _no_coverage_info, _shared_history
-    bc = portal_raw.get("benefit_coverage") if isinstance(portal_raw, dict) else None
-    procs = bc.get("procedures") if isinstance(bc, dict) else None
-    if not isinstance(procs, list):
-        return portal_raw
-    kept = [p for p in procs if not _no_coverage_info(p)]
-    shared = _shared_history(kept) if _combines_cleaning_perio(portal_raw) else None
-    if shared:
-        kept = [dict(p, late_date_of_service=shared)
-                if isinstance(p, dict) and str(p.get("procedure_code", "")).upper() in _SHARED_HISTORY_CODES
-                else p for p in kept]
-    if len(kept) == len(procs) and not shared:
-        return portal_raw
-    return dict(portal_raw, benefit_coverage=dict(bc, procedures=kept))
+#
+# Read exactly as the audit reads it (carriers/metlife/portal.py,
+# _portal_for_sheet); since 12/07 there is no Fill Form-only recast (no
+# prefill_export hook):
+#
+#  · D1110 / D4910 share History only when Plan Provisions › Cleanings and
+#    Periodontal Maintenance states a combined limit above 0. "The combined
+#    limit is 0" means they do not share (BPO 12/07, replacing 11/30's "any
+#    combined limit, 0 included"). Frequencies stay as MetLife states each code.
+#  · A code MetLife answers with "We cannot currently provide coverage
+#    information on the details shared." is Not Covered: 0 / NC (BPO 12/07 for
+#    D5899, replacing 11/30's "leave it blank"; the audit's 11/10 team rule).
 
 
 # Plan Overview › patient Relationship → the form's Relation to Insured.
@@ -118,16 +95,6 @@ def _first(table, text):
     return next((value for pattern, value in table if re.search(pattern, text, re.IGNORECASE)), None)
 
 
-# An amount a Maximums & Deductibles card states ("$ 50.00 total"). The
-# scraper's "0.0" stand-in for a plan with no Lifetime card is not one.
-_CARD_AMOUNT_RE = re.compile(r"\$\s*\d[\d,]*(?:\.\d+)?")
-
-
-def _card_has_amount(card) -> bool:
-    return isinstance(card, dict) and any(
-        _CARD_AMOUNT_RE.search(str(card.get(k) or "")) for k in ("total", "remaining", "used"))
-
-
 def _no_annual_maximum(financials: dict) -> bool:
     """
     True when the plan has no annual maximum: the export has no Annual card
@@ -137,6 +104,7 @@ def _no_annual_maximum(financials: dict) -> bool:
     maximum). When every card is N/A the tab was read before it loaded
     (extension 1.76's fix, 11/30), so nothing is said about the maximum.
     """
+    from .portal import _card_has_amount
     if _card_has_amount(financials.get("annual_max")):
         return False
     return any(_card_has_amount(card) for key, card in financials.items() if key != "annual_max")
@@ -144,8 +112,9 @@ def _no_annual_maximum(financials: dict) -> bool:
 
 def form_only(view: dict, values: dict) -> list[dict]:
     """
-    Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 when
-    the plan has none, Ortho Maximum Covered, Ortho Payment Timing.
+    Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 and
+    Yearly Max Used 0 when the plan has none, Ortho Maximum Covered, Ortho
+    Payment Timing.
     """
     from .portal import _ortho_is_covered
     from ...prefill import _money
@@ -182,9 +151,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "provisions.Benefit Period", "Calendar/Fiscal Year")
 
-    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02).
+    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02), and
+    # Yearly Max Used 0: nothing is used against a maximum the plan doesn't
+    # have, and the page shows no used amount (BPO 12/07, appointment 324361,
+    # left blank). Aetna and UCCI fill 0 under an unlimited maximum too.
     if "yearly_max" not in values and _no_annual_maximum(ml.get("financials") or {}):
         add("insuranceDetails.yearlyMaxAmount", "99999", "plan", "financials.annual_max", "Yearly Max($)")
+        if "yearly_max_paid" not in values:
+            add("benefitsInfo.yearlyMaxUsed", "0", "appointment", "financials.annual_max", "Yearly Max Used")
 
     if _ortho_is_covered(raw) is True:
         # Ortho Maximum Covered — MetLife's orthodontic maximum is its Lifetime card.

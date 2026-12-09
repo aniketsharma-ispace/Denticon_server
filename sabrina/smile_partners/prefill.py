@@ -573,6 +573,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
+    grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
     fields += _met_flags(values)
@@ -598,6 +599,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields.append(item)
+
+    grid, questions = _ortho_not_covered_blank(grid, questions)
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -638,6 +641,53 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+# Rows of the form left blank when the plan does not cover ortho (user 12/08):
+# Ortho Coverage (its % and age), D8090 and Ortho Payment Timing.
+_ORTHO_ROW_CODES = ("D8080", "D8090")
+
+
+def _ortho_not_covered_blank(grid: list, questions: list) -> tuple[list, list]:
+    """
+    Ortho not covered (Ortho Coverage reads 0): Ortho Coverage's % and age,
+    D8090 and Ortho Payment Timing are left blank rather than filled 0 / Age 0
+    (user 12/08: "these fields should be blank if Ortho is not covered").
+    """
+    ortho_pct = next((g["value"] for g in grid
+                      if g["code"] == "D8080" and g["column"] == "percentage"), None)
+    if str(ortho_pct or "").strip() not in ("0", "0%", "NC"):
+        return grid, questions
+    grid = [g for g in grid if g["code"] not in _ORTHO_ROW_CODES]
+    questions = [q for q in questions if q.get("question") != "OrthoPaymentTiming"
+                 and q.get("code") not in _ORTHO_ROW_CODES]
+    return grid, questions
+
+
+def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Frequency "NC" for every code whose Percentage is 0, whatever frequency
+    the portal printed for it (user 12/09, BPO appointment 360592: MetLife's
+    0% rows D5899, D6010, D6057, D6058, D5995 state frequency "NA" and were
+    filled "No Frequency"). Every Smile carrier: a 0% code is Not Covered,
+    so the rules below give it Age 0 and History NH as any Not Covered code.
+    A code whose row has no Frequency cell (Ortho Coverage) gets none.
+    """
+    zero = {g["code"] for g in grid
+            if g["column"] == "percentage" and str(g["value"]).strip() == "0"}
+    if not zero:
+        return grid
+    out = [{**g, "value": "NC"} if g["column"] == "frequency" and g["code"] in zero else g
+           for g in grid]
+    done = {g["code"] for g in out if g["column"] == "frequency"}
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "frequency" or target[0] not in zero or target[0] in done:
+            continue
+        done.add(target[0])
+        out.append({"code": target[0], "column": "frequency", "value": "NC", "level": "plan",
+                    "source": field["key"], "label": field["label"]})
+    return out
 
 
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
@@ -695,8 +745,9 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
 def _met_flags(values: dict) -> list[dict]:
     """
     INDIVIDUAL / FAMILY DEDUCTIBLE MET?, from the deductible and the amount
-    met. Only when the plan has a deductible: whether a $0 deductible counts
-    as met is the business team's call, so it is left to the user.
+    met: Yes once the amount met reaches the deductible. A $0 deductible is
+    met, Yes, whatever the amount met (user 12/07, every carrier: BPO
+    appointment 324361 left it blank). A deductible not read leaves it blank.
     """
     out = []
     for ded_key, paid_key, name, label in (
@@ -705,9 +756,15 @@ def _met_flags(values: dict) -> list[dict]:
             ("family_ded", "family_ded_paid", "benefitsInfo.familyDeductibleMet",
              "Family Deductible Met?")):
         ded, paid = _money(values.get(ded_key) or ""), _money(values.get(paid_key) or "")
-        if ded is None or paid is None or float(ded) <= 0:
+        if ded is None:
             continue
-        out.append({"name": name, "value": "Yes" if float(paid) >= float(ded) else "No",
+        if float(ded) <= 0:
+            met = "Yes"
+        elif paid is None:
+            continue
+        else:
+            met = "Yes" if float(paid) >= float(ded) else "No"
+        out.append({"name": name, "value": met,
                     "level": "appointment", "source": f"{ded_key}+{paid_key}", "label": label})
     return out
 

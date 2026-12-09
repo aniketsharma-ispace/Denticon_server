@@ -85,6 +85,17 @@ FORM_ONLY_SPEC = [
 ]
 
 
+# The Toolkit's relationship words → Smile's RELATION TO INSURED options, as
+# DD MO reads them: a child is "Child" (the panel falls back to "Dependent" on
+# a form without it), the Toolkit's own "Dependent" is Dependent.
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter", "Child"),
+    (r"dependent|student", "Dependent"),
+)
+
+
 # The Toolkit's ortho payment frequency → the form's Ortho Payment Timing option.
 _ORTHO_TIMING = {
     "monthly": "Monthly", "quarterly": "Quarterly",
@@ -108,6 +119,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if value:
             out.append({"name": name, "value": value, "level": level,
                         "source": source, "label": label})
+
+    # RELATION TO INSURED — the member picked in All Family Members
+    # (member_details.selectedMember.relationship), as the website says it
+    # (AI Extension Findings 12/08, Apps 368250 / 375511: left blank).
+    picked = (raw.get("member_details") or {}).get("selectedMember") or {}
+    relation = str(picked.get("relationship") or "").strip() if isinstance(picked, dict) else ""
+    add("demographic.relationToInsured",
+        next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)
+        if relation else None,
+        "appointment", "member_details.selectedMember.relationship", "Relation to Insured")
 
     # Plan Type — Client Benefit Information's product, e.g. "Delta Dental PPO
     # (Point-of-Service)" → PPO. Other products are left to the user.

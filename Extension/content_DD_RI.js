@@ -256,7 +256,7 @@ const BENEFIT_SERVICES_BY_CODE = {
   D9110: [
     "Palliative treatment (minor procedures necessary to relieve acute pain)",
   ],
-  D9310: ["Consultation"],
+  D9310: ["Consultations"],
   D2140: ["Amalgam (silver) fillings and composite (white) fillings"],
   D2150: ["Amalgam (silver) fillings and composite (white) fillings"],
   D2160: ["Amalgam (silver) fillings and composite (white) fillings"],
@@ -367,7 +367,6 @@ const clean = (str) =>
     .trim();
 const NO_FREQUENCY_CODES = new Set([
   "D9110",
-  "D9310",
   "D2160",
   "D2391",
   "D4355",

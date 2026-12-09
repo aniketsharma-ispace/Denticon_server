@@ -48,10 +48,20 @@ def scrape_network(portal_raw: dict) -> str | None:
     return _SCRAPE_NETWORK.get(str(portal_raw.get("network_choice") or "").strip().lower())
 
 
-# A code the DD MO coverage table lists with a blank Frequency cell fills
-# "No Frequency", as the shared reading gives it. The 12/02 change to "Frequency
-# not available" was meant for the Toolkit only (Jayarama 12/03: "this should
-# not be done for DDMO"; the insurance representative confirmed No Frequency).
+def form_frequency(value) -> str | None:
+    """
+    A code the DD MO coverage table lists with a blank Frequency cell is read
+    as "No Frequency"; the website states no frequency for it, so it fills the
+    form's "Frequency not available", as the Toolkit does (user 12/08; it
+    replaces 12/03's "No Frequency", which had reversed 12/02). DD MO states a
+    frequency as a count ("2 per Calendar Year") or leaves it blank, so every
+    "No Frequency" here is a blank cell. A stated frequency, NC and any other
+    wording go to the shared reading (None).
+    """
+    text = str(value or "").strip().lower()
+    if text in ("no frequency", "frequency not available"):
+        return "Frequency not available"
+    return None
 
 
 

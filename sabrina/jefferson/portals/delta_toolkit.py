@@ -410,7 +410,7 @@ def _frequency_from_text(text: str) -> str | None:
     # "in any five consecutive calendar years" (Timothy Zorn) is the same span
     # as "in any five consecutive years".
     month = re.search(
-        rf"(?:in|within)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
+        rf"(?:in|within|every)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
         tail,
     )
     if not month:
@@ -426,7 +426,7 @@ def _frequency_from_text(text: str) -> str | None:
             return f"{count}X{span}Months"
 
     year = re.search(
-        rf"(?:in|within)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?years?\b",
+        rf"(?:in|within|every)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?years?\b",
         tail,
     )
     if not year:
@@ -446,7 +446,7 @@ def _frequency_from_text(text: str) -> str | None:
     # "benefit year", "benefit period", "plan year" — and for every one of them
     # the limit is a count per that one-year period.
     period = r"(?:calendar|benefit|plan|contract)\s+(?:year|period)"
-    if re.search(rf"per\s+{period}\b", tail) or re.search(rf"(?:in|within)\s+(?:a|an|any|each)\s+{period}\b", tail):
+    if re.search(rf"per\s+{period}\b", tail) or re.search(rf"(?:(?:in|within)\s+(?:a|an|any|each)|every)\s+{period}\b", tail):
         return f"{count}X1Year"
 
     if re.search(r"per\s+(?:date of service|day)\b", tail):

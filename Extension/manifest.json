@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Insurance Auditor Pro",
-    "version": "1.83",
+    "version": "1.85",
     "permissions": [
         "storage",
         "activeTab",
@@ -163,6 +163,7 @@
                 "https://claimconnect.dentalxchange.com/*"
             ],
             "js": [
+                "client_codes.js",
                 "content_aetna.js"
             ],
             "all_frames": true
@@ -260,6 +261,7 @@
                 "https://providers.deltadentalmo.com/*"
             ],
             "js": [
+                "toolkit_requirements.generated.js",
                 "content_DD_MO.js"
             ],
             "run_at": "document_start",

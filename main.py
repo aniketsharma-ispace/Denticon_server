@@ -608,7 +608,11 @@ def get_prefill(member_id: str, client: str = "", network: str = "", dob: Option
         raise HTTPException(status_code=422, detail=str(e))
     result.update({"client": key, "client_label": CLIENTS[key]["label"],
                    "sabrina_client_id": CLIENTS[key].get("sabrina_client_id"),
-                   "scrape_id": scrape["id"], "scraped_at": scrape["scraped_at"]})
+                   "scrape_id": scrape["id"], "scraped_at": scrape["scraped_at"],
+                   # The client the operator saved in the extension popup when
+                   # scraping (only that client's codes were scraped): the panel
+                   # warns when it is not this form's client (12/08).
+                   "scraped_for_client": (scrape["data"] or {}).get("scraped_for_client")})
     return result
 
 

@@ -59,6 +59,43 @@
             background: #007bff;
         }
 
+        #clientBox {
+            margin: 0 0 10px;
+            padding: 8px;
+            font-size: 12px;
+            background: #f5f7fa;
+            border: 1px solid #e5e7eb;
+            border-radius: 5px;
+        }
+
+        #clientBox label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        #clientRow {
+            display: flex;
+            gap: 6px;
+        }
+
+        #clientSelect {
+            flex: 1;
+            min-width: 0;
+            font-size: 12px;
+        }
+
+        #btnSaveClient {
+            width: auto;
+            padding: 4px 10px;
+            background: #16a34a;
+        }
+
+        #clientSaved {
+            margin-top: 6px;
+            color: #4b5563;
+        }
+
         hr {
             margin: 10px 0;
             border: 0;
@@ -68,10 +105,19 @@
 </head>
 <body>
     <h3 id="appTitle">Insurance Scraper</h3>
+    <div id="clientBox">
+        <label for="clientSelect">Client you are verifying for</label>
+        <div id="clientRow">
+            <select id="clientSelect"></select>
+            <button id="btnSaveClient" type="button">Save</button>
+        </div>
+        <div id="clientSaved">No client saved yet.</div>
+    </div>
     <div id="status">Ready...</div>
     <button id="btnDownload" type="button">Download Captured JSON</button>
     <hr>
     <button id="btnCrawl" type="button">Crawl Full Insurance Plan</button>
+    <script src="client_codes.js"></script>
     <script src="popup.js"></script>
 </body>
 </html>

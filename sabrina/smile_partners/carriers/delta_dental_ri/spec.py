@@ -221,7 +221,7 @@ _SPEC: list[dict] = [
     {"key": "d5995", "label": "D5995", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D5995")},
     {"key": "d6057", "label": "D6057", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6057", "D6056")},
     {"key": "d6058", "label": "D6058", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6058", "D6065")},
-    {"key": "d9310", "label": "D9310", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9310")},
+    {"key": "d9310", "label": "D9310 Consultations", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9310")},
 ]
 
 

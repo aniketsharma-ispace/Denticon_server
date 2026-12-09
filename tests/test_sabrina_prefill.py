@@ -335,14 +335,15 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
-# 12/03: DD MO back to "No Frequency" for a listed code with a blank Frequency
-# cell (Jayarama 12/03: the 12/02 "Frequency not available" was for the Toolkit
-# only). Smile and Star: no DD MO frequency hook, the shared reading stands.
+# 12/08 (user): DD MO's blank Frequency cell fills "Frequency not available",
+# as the Toolkit (replaces 12/03's "No Frequency"). Smile, Star and Jefferson.
 from sabrina.smile_partners.carriers.delta_mo import prefill as _mopf      # noqa: E402
 from sabrina.star_dental.carriers.delta_mo import prefill as _star_mopf    # noqa: E402
-for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf)):
-    check(f"{_name} DD MO blank frequency -> No Frequency (no hook)",
-          hasattr(_mod, "form_frequency"), False)
+from sabrina.jefferson.carriers.delta_mo import prefill as _jef_mopf       # noqa: E402
+for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_mopf)):
+    check(f"{_name} DD MO blank frequency -> Frequency not available",
+          [_mod.form_frequency(v) for v in ("No Frequency", "2X1Year", "NC")],
+          ["Frequency not available", None, None])
 # 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
 check("Star Toolkit D8090 covered follows its %",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
@@ -356,7 +357,7 @@ fb["in_network"]["service_level_benefits"] += [
     _row("D1351", message="Not Covered", age="Maximum Age: 99"),
     _row("D1510", message="Not Covered"),
     _row("D8080", message="Not Covered"),
-    _row("D4355", "100% / 0%", "1 Unit, per 999 Months PER FULL MOUTH."),
+    _row("D4355", "20% / 80%", "1 Unit, per 999 Months PER FULL MOUTH."),   # plan pays 80% (a 0% plan share is NC since 12/09)
     _row("D1208", "0% / 100%", "1 Unit, for 1 Calendar Year PER FULL MOUTH.", age="Maximum Age: 14"),
 ]
 r_fb = build_prefill(fb, "In")
@@ -368,8 +369,18 @@ check("Aetna: Not Covered D1351 History NH, existing plan only (12/03)",
 check("Aetna: Not Covered D1510 left blank too (12/03)",
       [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
 check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
-check("other Not Covered codes still 0 / Age 0 (D8080)",
-      [cell(r_fb, "D8080", c) for c in ("percentage", "ageLimit")], ["0", "0"])
+check("Ortho not covered: Ortho Coverage % and age, D8090 left blank (user 12/08)",
+      [cell(r_fb, c, col) for c, col in (("D8080", "percentage"), ("D8080", "ageLimit"), ("D8090", "percentage"))],
+      [None, None, None])
+from sabrina.smile_partners.prefill import _ortho_not_covered_blank as _onc  # noqa: E402
+_og = [{"code": "D8080", "column": "percentage", "value": "0"}, {"code": "D8090", "column": "percentage", "value": "0"},
+       {"code": "D2160", "column": "percentage", "value": "80%"}]
+_oq = [{"question": "OrthoPaymentTiming", "value": "Monthly"}, {"question": "Other", "value": "x"}]
+check("Ortho not covered: Ortho Payment Timing left blank too, other rows kept (user 12/08)",
+      ([g["code"] for g in _onc(_og, _oq)[0]], [q["question"] for q in _onc(_og, _oq)[1]]),
+      (["D2160"], ["Other"]))
+_og[0]["value"] = "50%"
+check("Ortho covered: its rows and Payment Timing kept", (len(_onc(_og, _oq)[0]), len(_onc(_og, _oq)[1])), (3, 2))
 from sabrina.smile_partners.carriers.aetna.rules import _aetna_history as _ah12  # noqa: E402
 _h12 = {"service_level_benefits": [
     _row("D1110", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="2 Visits Remaining.",
@@ -386,6 +397,11 @@ _h12["service_level_benefits"].pop()
 _h12["service_level_benefits"][3]["history"] = "N/A"
 check("Aetna: D1110 with no D1110/D1120/D4910 date → NH, even when D4355 has one (12/07)",
       _ah12(_h12, "D1110"), "NH")
+_h1208 = {"service_level_benefits": [
+    _row("D4341", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="N/A"),
+    _row("D4342", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="Last paid date: 03/09/26")]}
+check("Aetna: D4341 takes D4342's history even when its Message lists no D4342 (Smile 12/08)",
+      _ah12(_h1208, "D4341"), "03/09/26")
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
@@ -530,12 +546,29 @@ ml4 = _c25.deepcopy(ML)
 ml4["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
 check("Maximums not read at all → deductibles not guessed as 0",
       field(build_prefill(ml4, "In"), "insuranceDetails.individualDeductible"), None)
+# BPO 12/07 (AI Extension Findings, appointment 347873): "no used amount for
+# Deductibles, AI left blank instead of 0". No deductible in network, one out of
+# network (scrapes 942 / 1404); the cards were read for In-Network and show none.
+ml_oon_ded = _c25.deepcopy(ML)
+for row in ml_oon_ded["metlife_data"]["covered_services"]:
+    row["out_of_network"] = row["out_of_network"].replace(": No", ": Yes")
+r_oon_ded = build_prefill(ml_oon_ded, "In")
+check("MetLife: no deductible in network (one out of network), In-Network cards → 0 / 0 met",
+      [field(r_oon_ded, n) for n in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                                     "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
+      ["0", "0", "0", "0"])
+ml_oon_ded["metlife_data"]["financials_network"] = "Out-of-Network"
+check("MetLife: the same rows on Out-of-Network cards → left blank (a deductible applies there)",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
+del ml_oon_ded["metlife_data"]["financials_network"]
+check("MetLife: cards' network not recorded → both columns count, as before",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
 
-# BPO 11/30: D4910 shares its frequency with D1110 (the plan combines them, "The
-# combined limit is 0"), so D4910's History is D1110's 11/19/26, which a fill of
-# an existing plan had overwritten with NH. And D5899 "We cannot currently
-# provide coverage information …" is left blank. Fill Form only: the audit keeps
-# the team's rules (shared above 0 only, 11/20; Not Covered, 11/10).
+# BPO 12/07 (replacing 11/30): Cleanings and Periodontal Maintenance "The
+# combined limit is 0" means D1110 and D4910 do NOT share; a limit above 0 means
+# they share (each code's History is every date either carries). D5899 "We
+# cannot currently provide coverage information …" is NC, not blank. The Fill
+# Form now reads both exactly as the audit does (team rules 11/20 and 11/10).
 ml5 = _c25.deepcopy(ML)
 ml5["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
     "This plan combines the frequency limitation for cleanings and periodontal maintenance visits. "
@@ -544,12 +577,21 @@ ml5["benefit_coverage"]["procedures"] += [
     dict(_ml_proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="11/19/26"),
     _ml_proc("D5899", "We cannot currently provide coverage information on the details shared.", "N/A", "")]
 r_ml5 = build_prefill(ml5, "In")
-check("MetLife: cleanings and perio combined (limit 0) → D4910 History is D1110's date",
-      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "11/19/2026"])
-check("MetLife: 'cannot currently provide coverage information' → D5899 left blank",
-      [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], [None, None])
+check("MetLife: combined limit 0 → D1110 / D4910 don't share: D4910 keeps its own History (BPO 12/07)",
+      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "NH"])
+check("MetLife: 'cannot currently provide coverage information' → D5899 NC / 0 (BPO 12/07)",
+      [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], ["0", "NC"])
 check("MetLife: a stated *NOT COVERED is still 0 / NC",
       [cell(r_ml5, "D9944", "percentage"), cell(r_ml5, "D9944", "frequency")], ["0", "NC"])
+ml5b = _c25.deepcopy(ml5)
+ml5b["metlife_data"]["provisions"][-1]["value"] = ml5b["metlife_data"]["provisions"][-1]["value"].replace(
+    "limit is 0", "limit is 4")
+r_ml5b = build_prefill(ml5b, "In")
+check("MetLife: combined limit 4 → D1110 / D4910 share: D4910 History is D1110's date (BPO 12/07)",
+      [cell(r_ml5b, "D1110", "history"), cell(r_ml5b, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+check("MetLife: shared history leaves each code's own Frequency",
+      [cell(r_ml5b, "D1110", "frequency"), cell(r_ml5b, "D4910", "frequency")],
+      [cell(r_ml5, "D1110", "frequency"), cell(r_ml5, "D4910", "frequency")])
 ml6 = _c25.deepcopy(ml5)
 ml6["metlife_data"]["provisions"] = ml6["metlife_data"]["provisions"][:3]
 check("MetLife: no combined provision → each code keeps its own history",
@@ -558,6 +600,45 @@ from sabrina.smile_partners.carriers.metlife.portal import _portal_for_sheet as 
 _audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]["procedures"]}
 check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
       (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
+
+# User 12/09 (BPO appointment 360592): "whenever the percentage is 0% frequency
+# should be NC". MetLife's 0% rows state frequency "NA" (D6010, D6057, D6058,
+# D5995, D5899), which read as No Frequency. Every Smile carrier.
+ml7 = _c25.deepcopy(ML)
+ml7["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc(c, "NA", "0%", "0-0"), patient_responsibility="100%")
+    for c in ("D5899", "D6010", "D6057", "D6058", "D5995")]
+ml7["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc("D1351", "1 TIME IN 36 MONTHS", "0%", "0-15"), patient_responsibility="100%"),
+    _ml_proc("D2740", "1 TIME IN 60 MONTHS", "50%")]
+r_ml7 = build_prefill(ml7, "In")
+check("0% with frequency NA → NC (user 12/09, appointment 360592)",
+      [(cell(r_ml7, c, "percentage"), cell(r_ml7, c, "frequency"))
+       for c in ("D5899", "D6010", "D6057", "D6058", "D5995")], [("0", "NC")] * 5)
+check("0% with a stated frequency → NC too, and its age cell 0 (Not Covered)",
+      [cell(r_ml7, "D1351", "frequency"), cell(r_ml7, "D1351", "ageLimit")], ["NC", "0"])
+check("a covered code keeps its frequency", cell(r_ml7, "D2740", "frequency"), "1X60Months")
+check("one frequency cell per 0% code",
+      sum(1 for g in r_ml7["grid"] if g["code"] == "D6010" and g["column"] == "frequency"), 1)
+
+# BPO 12/09 (MetLife): "1 per quadrant in any 60 month period" and "1 sealant per
+# permanent 1st & 2nd non-restored molars in 60 months" were left blank.
+ml8 = _c25.deepcopy(ML)
+ml8["benefit_coverage"]["procedures"] += [
+    _ml_proc("D4341", "1 per quadrant in any 60 month period"),
+    _ml_proc("D4260", "1 per quadrant in any 60 month period", "50%"),
+    _ml_proc("D1351", "1 sealant per permanent 1st & 2nd non-restored molars in 60 months"),
+    _ml_proc("D2950", "1 per tooth in 10 calendar years", "50%"),
+    _ml_proc("D1510", "1 per lifetime per area")]
+r_ml8 = build_prefill(ml8, "In")
+check("MetLife: a limit per quadrant / tooth / sealant reads its span (BPO 12/09)",
+      [cell(r_ml8, c, "frequency") for c in ("D4341", "D1351", "D2950")],
+      ["1X60Months", "1X60Months", "1X10Years"])
+check("MetLife: per lifetime per area still 1XLifetime", cell(r_ml8, "D1510", "frequency"), "1XLifetime")
+from sabrina.smile_partners.carriers.metlife.prefill import form_frequency as _mlff   # noqa: E402
+check("MetLife: a wording with no 'in N months/years' is left to the shared reading",
+      [_mlff("2 PER 1 PERIOD FOR CHILDREN SEPARATED BY 6 MONTHS, 1 PER 1 PERIOD FOR ADULTS"),
+       _mlff("1 per quadrant per lifetime"), _mlff("No Frequency Limit")], [None, None, None])
 
 # BPO 11/30 (out-of-network 324069 / 326698 / 325271): the scrape read every
 # Maximums card as N/A, and the Fill Form still wrote 0 met for both deductibles.
@@ -584,6 +665,53 @@ check("MetLife: every card N/A (tab not loaded; the 0.0 Lifetime stand-in is no 
       field(r_ml4, "insuranceDetails.yearlyMaxAmount"), None)
 check("MetLife: a stated annual maximum fills as before",
       field(r_ml, "insuranceDetails.yearlyMaxAmount"), "1500")
+
+# BPO 12/07, appointment 324361 (scrape 1789): a federal MetLife plan with no
+# annual maximum and no in-network deductible (one out of network). The
+# In-Network cards show only the Ortho Lifetime card ($3,000), so the $0
+# deductible rule, which wanted an Annual card as proof the tab loaded, never
+# ran: Met Amounts, Deductible Met? and Yearly Max Used were all left blank.
+ml8 = _c25.deepcopy(ML)
+ml8["metlife_data"]["financials"]["annual_max"] = dict(_NO_CARD, description="")
+ml8["metlife_data"]["financials"]["ortho_lifetime"] = {
+    "category": "Orthodontics", "total": "$ 3000.00 total", "used": "$ 0.00 used to date",
+    "remaining": "$ 3000.00 remaining"}
+for row in ml8["metlife_data"]["covered_services"]:
+    row["out_of_network"] = row["out_of_network"].replace(": No", ": Yes")
+r_ml8 = build_prefill(ml8, "In")
+check("MetLife 324361: no annual max, only the Ortho card read → deductibles 0, met 0",
+      [field(r_ml8, n) for n in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                                 "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
+      ["0", "0", "0", "0"])
+check("MetLife 324361: $0 deductibles → Individual / Family Deductible Met? Yes (user 12/07)",
+      [field(r_ml8, "benefitsInfo.individualDeductibleMet"), field(r_ml8, "benefitsInfo.familyDeductibleMet")],
+      ["Yes", "Yes"])
+check("MetLife 324361: Yearly Max 99999 with Yearly Max Used 0",
+      [field(r_ml8, "insuranceDetails.yearlyMaxAmount"), field(r_ml8, "benefitsInfo.yearlyMaxUsed")],
+      ["99999", "0"])
+check("MetLife: every card N/A → deductibles, Deductible Met? and Yearly Max Used stay blank",
+      [field(r_ml4, n) for n in ("insuranceDetails.individualDeductible", "benefitsInfo.individualDeductibleMet",
+                                 "benefitsInfo.yearlyMaxUsed")], [None, None, None])
+ml8b = _c25.deepcopy(ml8)
+ml8b["metlife_data"]["financials_network"] = "Out-of-Network"
+check("MetLife 324361 shape on Out-of-Network cards (a deductible applies there) → left blank",
+      field(build_prefill(ml8b, "In"), "insuranceDetails.individualDeductible"), None)
+ml9 = _c25.deepcopy(ML)
+ml9["metlife_data"]["financials"]["annual_max"]["remaining"] = "$ 1200.00 remaining"
+check("MetLife: a stated annual maximum keeps the portal's used amount (max − remaining)",
+      [field(build_prefill(ml9, "In"), n) for n in ("insuranceDetails.yearlyMaxAmount", "benefitsInfo.yearlyMaxUsed")],
+      ["1500", "300"])
+check("MetLife: $50 deductible, $0 met → Deductible Met? No, as before",
+      field(r_ml2, "benefitsInfo.individualDeductibleMet"), "No")
+
+# Shared rule, every Smile carrier (user 12/07): a $0 deductible is met.
+from sabrina.smile_partners.prefill import _met_flags   # noqa: E402
+check("Deductible Met?: $0 deductible → Yes whatever the amount met; met ≥ deductible → Yes",
+      [(f["name"].split(".")[1], f["value"]) for f in _met_flags(
+          {"indiv_ded": "0", "family_ded": "150.00", "family_ded_paid": "150"})],
+      [("individualDeductibleMet", "Yes"), ("familyDeductibleMet", "Yes")])
+check("Deductible Met?: deductible not read, or amount met not read → blank",
+      _met_flags({"indiv_ded_paid": "0", "family_ded": "50"}), [])
 
 print("── GUARDIAN: BPO QA 11/30 ──")
 # A made-up Guardian export (no real patient) in the shape content_guardian.js
@@ -784,10 +912,22 @@ def _tk_rel(rel):
 check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
       ["Self", "Spouse", "Child", "Child", None, None])
-check("Smile Toolkit is not given Star's Day / family / relation fields",
+check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
-       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev",
-        "demographic.relationToInsured")], [None, None, None])
+       ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
+
+
+def _tk_rel_smile(rel):
+    export = _tk("ppo", "PPO Dentist")
+    export["member_details"] = {"selectedMember": {"relationship": rel, "selected": True}}
+    return field(build_prefill(export, ""), "demographic.relationToInsured")
+
+
+# 12/08 (AI Extension Findings): Smile's Toolkit fill sets Relation to Insured
+# too, as the website says it (Dependent stays Dependent, a child is Child).
+check("Smile Toolkit: Relation to Insured (Self / Spouse / Dependent / Child)",
+      [_tk_rel_smile(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
+      ["Self", "Spouse", "Dependent", "Child", None, None])
 
 # BPO data check 11/30 (Janice Dempster, Star's form): D1351's Age Limit stayed
 # blank — the Toolkit words it "to age 16", which the reader did not know.
@@ -1194,6 +1334,16 @@ got = api.get("/api/prefill", params=dict(client="smile_partners", network="", m
                                           sabrina_client_id="26"))
 check("the Smile Fill Form fills from it, IN OR OON set from the scrape",
       (got.status_code, got.json().get("carrier"), got.json().get("network")), (200, "delta_dental_nj", "In"))
+check("no client saved in the popup: scraped_for_client is empty", got.json().get("scraped_for_client"), None)
+_nj_star = _nj_export()
+_nj_star["scraped_for_client"] = {"id": 19, "name": "Star Dental"}
+saved = api.post("/api/scrapes", json={"client": "smile_partners", "portal_data": _nj_star})
+got = api.get("/api/prefill", params=dict(client="smile_partners", network="", member_id="900111",
+                                          dob="10/13/1986", scrape_id=saved.json().get("id"), only_own="true",
+                                          sabrina_client_id="26"))
+check("a scrape saved for Star Dental fills a Smile form, and says whose it was (12/08)",
+      (got.status_code, got.json().get("scraped_for_client"), got.json().get("sabrina_client_id")),
+      (200, {"id": 19, "name": "Star Dental"}, 26))
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
 sys.exit(1 if _failed else 0)

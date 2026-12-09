@@ -1,7 +1,8 @@
 """
 One folder per insurance portal.
 
-    aetna/  cigna/  delta_dental/  delta_dental_ri/  delta_mo/  delta_toolkit/  metlife/
+    aetna/  cigna/  delta_dental/  delta_dental_nj/  delta_dental_ri/  delta_mo/
+    delta_toolkit/  metlife/
 
 Each folder holds the whole audit for its carrier:
 
@@ -32,6 +33,7 @@ CARRIERS = {
     "aetna":        "Aetna",
     "cigna":        "Cigna",
     "delta_dental": "Delta Dental",
+    "delta_dental_nj": "Delta Dental New Jersey",
     "delta_dental_ri": "Delta Dental of Rhode Island",
     "delta_mo":     "Delta Dental of Missouri",
     "delta_toolkit": "Delta Dental Office Toolkit",
@@ -47,6 +49,7 @@ _SOURCE_INSURER = {
     "delta dental": "delta_dental",
     "delta dental mo": "delta_mo",
     "delta dental of rhode island": "delta_dental_ri",
+    "delta dental nj": "delta_dental_nj",
 }
 
 
@@ -96,6 +99,13 @@ def detect_carrier(portal_raw) -> str | None:
     from ..portals.delta_dental_ri import _is_ddri_portal
     if _is_ddri_portal(portal_raw):
         return "delta_dental_ri"
+
+    # Delta Dental of New Jersey's export (12/08; Smile Partners' since 12/01),
+    # known by its procedure lookup and NJ state code, bare or wrapped.
+    from ..portals.delta_dental_nj import _is_dd_nj_portal
+    if any(_is_dd_nj_portal(c) for c in [portal_raw] + [portal_raw[k] for k in _WRAPPERS
+                                                         if isinstance(portal_raw.get(k), dict)]):
+        return "delta_dental_nj"
 
     translated = _SOURCE_INSURER.get(str(portal_raw.get("_source_insurer") or "").strip().lower())
     if translated:
