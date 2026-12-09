@@ -130,9 +130,9 @@ check("a tier covering several people does not decide (was Self)", _rel(tier), N
 check("…nor does Family", _rel(dict(tier, payer=dict(tier["payer"], coverage="Family"))), None)
 check("the member picked on the eligibility page decides: Spouse",
       _rel(dict(tier, selected_member={"name": "TEST PATIENT", "relationship": "Spouse"})), "Spouse")
-check("…the patient's row in the member list",
+check("…the patient's row in the member list (a child is Child, as the website says; 12/09)",
       _rel(dict(tier, eligibility_members=[{"name": "SOMEONE ELSE", "relationship": "Self"},
-                                          {"name": "Test Patient", "relationship": "Child"}])), "Dependent")
+                                          {"name": "Test Patient", "relationship": "Child"}])), "Child")
 check("…the patient is the subscriber (same name and DOB) → Self",
       _rel(dict(tier, subscriber={"name": "TEST PATIENT", "date_of_birth": "02/03/1990"})), "Self")
 check("…another subscriber, no relationship stated → left blank",
@@ -210,6 +210,13 @@ cg_total = _ns["_cigna_payload"]()
 cg_oon = _ns["_cigna_payload"]()
 cg_oon["plan_details"]["network"] = {"id": "OONET", "name": "Out-of-Network"}
 r_cg = build_prefill(cg_total, "")
+for _cov, _want in ((True, ["Seat Date"]), (False, [])):
+    _cg_mj = _ns["_cigna_payload"]()
+    _cg_mj["procedures"]["results"].append(
+        _ns["_cigna_proc"]("D2740", _cov, member="50%" if _cov else "", freq="1 per 5 years" if _cov else ""))
+    check(f"every carrier (Cigna): D2740 {'covered → Seat Date' if _cov else 'Not Covered → Prep/Seat blank'} (12/08)",
+          [q["value"] for q in build_prefill(_cg_mj, "")["questions"]
+           if q["question"] == "AreMajorServicesPaidonPreporSeatdate?"], _want)
 check("Cigna TOTAL needs no pick → In", (r_cg["carrier"], r_cg["network"], r_cg["network_from_scrape"]),
       ("cigna", "In", True))
 check("Cigna Out-of-Network → Out", build_prefill(cg_oon, "")["network"], "Out")
@@ -389,11 +396,30 @@ _h12 = {"service_level_benefits": [
     _row("D4355", "0% / 100%", "1 Unit, per 24 Months", hist="Last paid date: 01/15/25"),
     _row("D4346", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 02/02/26"),
     _row("D4910", "50% / 50%", "2 Units, for 1 Calendar Year", hist="Last paid date: 06/10/26")]}
-check("Aetna: D1110 history only from D1110, D1120 and D4910, not D4346/D4355 (12/07)",
-      _ah12(_h12, "D1110"), "06/10/26")
+check("Aetna: D1110 history never from D4910 / D4346 / D4355 (12/07, 12/09)",
+      _ah12(_h12, "D1110"), "NH")
 _h12["service_level_benefits"].append(
     _row("D1120", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 04/04/26"))
-check("Aetna: D1110 still counts D1120's date (12/07)", _ah12(_h12, "D1110"), "04/04/26\n06/10/26")
+check("Aetna: D1110 still counts D1120's date (12/07)", _ah12(_h12, "D1110"), "04/04/26")
+# Aetna SOP "Sharing Histories" (12/09): D1110 and D4910 share only when either's
+# Message lists the other, and then both ways; D1206 = D1208 both ways.
+_sh = {"service_level_benefits": [
+    _row("D1110", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="2 Visits Remaining.",
+         message="Shares frequency with D4910"),
+    _row("D4910", "50% / 50%", "2 Units, for 1 Calendar Year", hist="Last paid date: 06/10/26"),
+    _row("D1206", "0% / 100%", "2 Units, for 1 Calendar Year", hist="Last paid date: 02/02/26"),
+    _row("D1208", "0% / 100%", "2 Units, for 1 Calendar Year", hist="2 Units Remaining.")]}
+check("Aetna: D1110 lists D4910 → D1110 gets D4910's date", _ah12(_sh, "D1110"), "06/10/26")
+_sh["service_level_benefits"][0]["message"] = ""
+_sh["service_level_benefits"][1]["message"] = "Shares frequency with D1110"
+_sh["service_level_benefits"][1]["history"] = "N/A"
+_sh["service_level_benefits"][0]["history"] = "Last paid date: 05/05/26"
+check("Aetna: D4910 lists D1110 → shared both ways (D4910 gets D1110's date)", _ah12(_sh, "D4910"), "05/05/26")
+_sh["service_level_benefits"][1]["history"] = "Last paid date: 08/08/26"
+check("Aetna: …and D1110 gets D4910's date when only D4910 lists D1110", _ah12(_sh, "D1110"), "05/05/26\n08/08/26")
+_sh["service_level_benefits"][1]["message"] = ""
+check("Aetna: neither lists the other → D1110 keeps only its own", _ah12(_sh, "D1110"), "05/05/26")
+check("Aetna: D1206 history → D1208 too", _ah12(_sh, "D1208"), "02/02/26")
 _h12["service_level_benefits"].pop()
 _h12["service_level_benefits"][3]["history"] = "N/A"
 check("Aetna: D1110 with no D1110/D1120/D4910 date → NH, even when D4355 has one (12/07)",
@@ -403,6 +429,33 @@ _h1208 = {"service_level_benefits": [
     _row("D4342", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="Last paid date: 03/09/26")]}
 check("Aetna: D4341 takes D4342's history even when its Message lists no D4342 (Smile 12/08)",
       _ah12(_h1208, "D4341"), "03/09/26")
+_h1208["service_level_benefits"][0]["history"] = "Last paid date: 07/07/26"
+_h1208["service_level_benefits"][1]["history"] = "N/A"
+check("Aetna: D4342 takes D4341's history too (both ways, 12/09)", _ah12(_h1208, "D4342"), "07/07/26")
+# 12/08 (restored after 35bc23b dropped them): Major not covered and no yearly max.
+_mj = _c25.deepcopy(EXPORT)
+_mj["in_network"]["service_level_benefits"] = [
+    r for r in _mj["in_network"]["service_level_benefits"] if r["procedure_code"] != "D2740"
+] + [_row("D2740", message="Not Covered")]
+_r_mj = build_prefill(_mj, "In")
+check("Aetna: D2740 Not Covered → crown downgrade and prep/seat left blank (12/08)",
+      [q["value"] for q in _r_mj["questions"]
+       if q["question"] in ("ArePosteriorCrownsDowngraded?", "AreMajorServicesPaidonPreporSeatdate?")], [])
+check("Aetna: D2740 covered → Seat Date as before",
+      [q["value"] for q in r_in["questions"] if q["question"] == "AreMajorServicesPaidonPreporSeatdate?"], ["Seat Date"])
+_nm = _c25.deepcopy(EXPORT)
+for _b in ("in_network", "out_of_network"):
+    if isinstance(_nm.get(_b), dict):
+        _nm[_b]["maximums"] = [m for m in _nm[_b].get("maximums") or [] if "ortho" in m["type"].lower()]
+check("Aetna: no yearly maximum on the page (any plan, not only Federal) → Yearly Max 99999 (12/08)",
+      field(build_prefill(_nm, "In"), "insuranceDetails.yearlyMaxAmount"), "99999")
+from sabrina.smile_partners.carriers.aetna.prefill import _relation as _rel9  # noqa: E402
+check("Aetna: Self by name when no member list and no subscriber DOB (BPO 12/09)",
+      _rel9({"patient": {"name": "JOHN DOE", "date_of_birth": "01/01/1970"},
+             "subscriber": {"name": "JOHN DOE"}, "payer": {"coverage": "Employee and Family"}})[0], "Self")
+check("Aetna: a different subscriber name stays unknown (no guess)",
+      _rel9({"patient": {"name": "JANE DOE"}, "subscriber": {"name": "JOHN DOE"},
+             "payer": {"coverage": "Employee and Family"}})[0], None)
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
