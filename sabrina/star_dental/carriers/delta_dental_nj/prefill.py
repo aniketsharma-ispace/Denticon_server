@@ -9,9 +9,10 @@ and Smile Partners has its own copy of this folder.
 The extension's NJ pop-up picks PPO, Premier or Out of Network before the
 crawl (`selected_network`), so the export holds that one network and brings
 its own IN OR OON. Only what the portal states is filled (Star, 11/30):
-Smile's NJ payer ID / address, Seat Date and "Ortho Maximum Covered:
-Lifetime" are Smile's own and not here — the NJ export names no payer, and
-prints the orthodontic maximum without saying it is a lifetime one.
+Smile's NJ payer ID / address, its default Seat Date and "Ortho Maximum
+Covered: Lifetime" are Smile's own and not here — the NJ export names no
+payer, and prints the orthodontic maximum without saying it is a lifetime
+one. Seat comes only from the portal's "paid upon Completion Date" (12/09).
 """
 
 import re
@@ -93,7 +94,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     """
     Star's Fill Form cells the export states that Star's audit list doesn't
     read: Relation to Insured, Plan Type, Calendar/Fiscal Year, the plan
-    year's start Day, and Family Preventative / Diagnostic?.
+    year's start Day, Family Preventative / Diagnostic?, and "Frequency not
+    available" for a covered code whose lookup prints none (12/09).
     """
     raw = _export(values.get("_raw") or {})
     info = raw.get("patient_info") if isinstance(raw.get("patient_info"), dict) else {}
@@ -139,4 +141,39 @@ def form_only(view: dict, values: dict) -> list[dict]:
                                  ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             answer = {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower())
             add(f"insuranceDetails.{name}", answer, "plan", key, label)
+    return out + _frequency_not_available(view, values)
+
+
+FREQUENCY_NOT_AVAILABLE = "Frequency not available"
+
+
+def _frequency_not_available(view: dict, values: dict) -> list[dict]:
+    """
+    "Frequency not available" for a code the portal looked up, covers above
+    0%, and prints no frequency for ("N/A"), where its class row states none
+    either (Star UAT 12/09, Paul Rigby: D0240, D5511, D5650, D9110, D9222,
+    D9239). A failed lookup is not this: it says nothing, and stays blank.
+    Fill Form only; the audit reads such a code as not stated.
+    """
+    from .rules import _nj_pays
+    from .spec import _SPEC
+
+    procedures = {str(p.get("procedure_code") or "").upper(): p
+                  for p in ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+                  if isinstance(p, dict)}
+    out = []
+    for field in _SPEC:
+        source = field.get("portal")
+        if not (field.get("aspect") == "freq" and isinstance(source, tuple) and len(source) > 2
+                and source[0] == "codefield" and source[1] == "frequency_limit"):
+            continue
+        code = str(source[2]).upper()
+        proc = procedures.get(code)
+        if not proc or not proc.get("nj_listed") or not _nj_pays(proc) or proc.get("frequency_limit"):
+            continue
+        if str(values.get(field["key"]) or "").strip():
+            continue
+        out.append({"code": code, "column": "frequency", "value": FREQUENCY_NOT_AVAILABLE,
+                    "level": "plan", "replace": True, "source": f"{field['key']} (not stated)",
+                    "label": field["label"]})
     return out
