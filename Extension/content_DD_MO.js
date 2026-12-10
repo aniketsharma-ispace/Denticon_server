@@ -644,7 +644,7 @@
 
     // Find the enrollee the portal is showing by replaying summary-general for every identity the portal
     // itself used in this session and keeping the one whose returned name equals the dropdown selection.
-    async function resolveSelectedMember(state, nativeFetch, label) {
+    async function resolveSelectedMember(state, nativeFetch, label, role) {
         const url = `${state.benefitsBase}summary-general`;
         const getAuth = () => state.auth;
         const candidates = [];
@@ -689,8 +689,8 @@
             harvestMembers(state, resp);
             const row = selectedGeneralRow(Array.isArray(resp) ? resp : [], c.enrolleeId);
             const returned = row ? buildPatientName(row) : "(none)";
-            tried.push(`${c.enrolleeId} -> ${returned}`);
-            if (row && sameName(label, returned)) return c;
+            tried.push(`${c.enrolleeId} -> ${returned} (${row?.relationshipDescription || "?"})`);
+            if (row && sameName(label, returned) && roleMatches(row, role)) return c;
         }
         console.warn("DD MO: no captured identity matched the dropdown selection. Tried:", tried, "Selected:", label);
         return null;
@@ -699,6 +699,20 @@
     function nameTokens(text) {
         return String(text ?? "").toUpperCase().replace(/[^A-Z' -]/g, " ").split(/[\s]+/).filter(Boolean);
     }
+
+    // <ddmo-member-role>
+    // A dependent can carry the subscriber's name (12/10, appointment 360512):
+    // the name alone let the subscriber's record (Self) pass for the dependent
+    // shown on screen. The record must also have the role the radios show:
+    // Dependent → anything but Self, Subscriber → Self. An unknown role or
+    // relationship does not block the match.
+    function roleMatches(row, role) {
+        const rel = String(row?.relationshipDescription ?? "").trim();
+        if (!role || !rel) return true;
+        const isSelf = /^(?:self|subscriber)$/i.test(rel);
+        return role === "dependent" ? !isSelf : role === "subscriber" ? isSelf : true;
+    }
+    // </ddmo-member-role>
 
     function sameName(a, b) {
         const x = nameTokens(a), y = nameTokens(b);
@@ -757,6 +771,13 @@
 
     function shownMemberLabel() {
         return selectedDependentLabel() || selectedSubscriberLabel();
+    }
+
+    // Which radio the shown member is under: "dependent", "subscriber" or null.
+    function shownMemberRole() {
+        if (selectedDependentLabel()) return "dependent";
+        if (selectedSubscriberLabel()) return "subscriber";
+        return null;
     }
 
     function findInDirectory(state, label) {
@@ -892,12 +913,13 @@
         harvestPortalMemberOptions(state);
 
         const portalLabel = shownMemberLabel();
+        const portalRole = portalLabel ? shownMemberRole() : null;
         const run = { requestId, startedAt: Date.now(), acknowledged: false };
         state.activeRun = run;
         let ctx = { ...state.ctx };
         if (portalLabel) {
             setStatus("Matching the member shown in the portal…", "working", { state: "RUNNING" });
-            const match = await resolveSelectedMember(state, nativeFetch, portalLabel);
+            const match = await resolveSelectedMember(state, nativeFetch, portalLabel, portalRole);
             if (!match) {
                 throw new Error("Could not match the member shown in the portal. Select the member again, wait for the page to finish loading, then retry.");
             }
@@ -942,7 +964,7 @@
         if (portalLabel && Array.isArray(raw.general)) {
             const row = raw.general.find(r => String(r.enrolleeId) === String(ctx.enrolleeId));
             const returned = row ? `${row.firstName || ""} ${row.lastName || ""}`.trim() : "";
-            if (!row || !sameName(portalLabel, returned)) {
+            if (!row || !sameName(portalLabel, returned) || !roleMatches(row, portalRole)) {
                 throw new Error("The member returned by the portal does not match the member shown on screen. Nothing was saved. Select the member again and retry.");
             }
         }

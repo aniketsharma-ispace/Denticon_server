@@ -3,8 +3,8 @@ DD Toolkit Fill Form, Smile (12/09 review, New Plan): family deductible,
 ortho used amount and ortho payment timing were not filled.
 
 - A Toolkit deductible row with a family amount of $0 under an individual
-  deductible states no family deductible: Family Deductible, Family Met Amount
-  and Family Deductible Met? are left blank (user 12/09).
+  deductible: superseded 12/10 (user), three times the individual one
+  (tests/test_toolkit_1210_review.py).
 - Ortho Used Amount above the ortho maximum (used 2000, max 1500, remaining 0)
   is filled as the maximum: Sabrina refuses a used amount above Ortho Maximum
   (user 12/09).
@@ -61,11 +61,11 @@ def _timing(extras):
 
 
 # ── family deductible ────────────────────────────────────────────────────────
-def test_family_zero_under_individual_is_left_blank():
+def test_family_zero_under_individual_is_not_blanked():
+    # Superseded 12/10 (user): 3x the individual, read in the portal reading
+    # (tests/test_toolkit_1210_review.py); form_only no longer blanks it.
     f = _fields(_extras(_raw(family=(0, 0))))
-    for name in ("insuranceDetails.familyDeductible", "benefitsInfo.familyMetAmount",
-                 "benefitsInfo.familyDeductibleMet"):
-        assert f[name]["replace"] is True and f[name]["value"] is None, name
+    assert "insuranceDetails.familyDeductible" not in f
 
 
 def test_family_stated_is_left_to_the_spec():
