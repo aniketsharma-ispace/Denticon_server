@@ -143,6 +143,23 @@ def _num(value) -> float | None:
         return None
 
 
+def _calendar_from_dates(rows: list) -> str | None:
+    """Calendar / Fiscal from the general maximum's from / to dates, else None."""
+    general = next((r for r in rows if isinstance(r, dict)
+                    and str(r.get("type") or "").lower() == "maximum"
+                    and str(r.get("category") or "").strip().lower() == "general"), None)
+    if not general:
+        return None
+    start = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("from") or ""))
+    end = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("to") or ""))
+    if not start:
+        return None
+    if (int(start.group(1)), int(start.group(2))) == (1, 1) and (
+            not end or (int(end.group(1)), int(end.group(2))) == (12, 31)):
+        return "Calendar"
+    return "Fiscal"
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment
@@ -178,8 +195,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Calendar / Fiscal — Maximums and Deductibles' accumulation period:
     # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
+    # A period named without a year ("Benefit Period") is read off the general
+    # maximum's dates: 01/01 – 12/31 is Calendar, any other start is Fiscal
+    # (App 366225, 12/10: 04/01/2026 – 03/31/2027 was left blank).
     period = str((raw.get("maximums_and_deductibles") or {}).get("accumulationPeriodType") or "").lower()
     cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
+    if cal is None:
+        cal = _calendar_from_dates((raw.get("maximums_and_deductibles") or {}).get("rows") or [])
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
 
@@ -194,22 +216,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
         add("benefitsInfo.orthoMaximumCovered", "Lifetime" if lifetime else "Yearly",
             "appointment", "maximums_and_deductibles.rows", "Ortho Maximum Covered")
 
-    # Family deductible (12/09, user): a deductible row whose family amount is
-    # $0 under an individual deductible states no family deductible. Family
-    # Deductible, Family Met Amount and Family Deductible Met? stay blank
-    # (they used to fill 0, 0 and Yes).
-    deductibles = [r for r in rows if isinstance(r, dict)
-                   and str(r.get("type") or "").lower() == "deductible"
-                   and "ortho" not in str(r.get("category") or "").lower()]
-    if deductibles:
-        ind = _num((deductibles[0].get("individual") or {}).get("amount"))
-        fam = _num((deductibles[0].get("family") or {}).get("amount"))
-        if ind and ind > 0 and fam == 0:
-            for name, label in (("insuranceDetails.familyDeductible", "Family Deductible($)"),
-                                ("benefitsInfo.familyMetAmount", "Paid to Date($)"),
-                                ("benefitsInfo.familyDeductibleMet", "Family Deductible Met?")):
-                out.append({"name": name, "value": None, "replace": True, "level": "plan",
-                            "source": "maximums_and_deductibles.rows (family $0)", "label": label})
+    # Family deductible $0 under an individual deductible: three times the
+    # individual one, read in the portal reading (user 12/10, App 360590; it
+    # replaces 12/09's blank), so the audit and the Fill Form agree.
 
     # Ortho Used Amount above the ortho maximum (12/09, user: used 2000 under a
     # 1500 maximum, remaining 0): the maximum. Sabrina refuses a used amount
