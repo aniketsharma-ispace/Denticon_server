@@ -513,6 +513,50 @@
         return clean(trigger?.querySelector(":scope > span")?.textContent || trigger?.textContent) || "N/A";
     }
 
+    // The provider box once the tab has drawn it (up to 5 s).
+    async function providerNameWhenShown(timeout = 5000) {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline && !document.querySelector(".benefits__provider-list .pop-dropdown-trigger")) {
+            await sleep(250);
+        }
+        return selectedProviderName();
+    }
+
+    // <metlife-provider-guard>
+    // MetLife prices every procedure search for the provider picked in the
+    // "Select Provider" box on Benefit & Coverage Details. Left on that
+    // placeholder, the searches come back empty or partly answered (12/09, BPO
+    // appointment 368492: 0 of 95 codes, so the Fill Form's whole code grid was
+    // blank; 9 of 267 stored crawls had started that way). The crawl does not
+    // start then. Only the placeholder stops it: a box the page doesn't show
+    // (MetLife renamed it) reads "N/A" and the crawl runs as before, with the
+    // no-procedures warning below as the backstop.
+    function noProviderSelected(name) {
+        return /^\s*select\s+(?:a\s+)?provider\s*$/i.test(String(name || ""));
+    }
+    const NO_PROVIDER_MESSAGE = "MetLife: no provider selected. Pick the provider in the \"Select Provider\" box " +
+        "on Benefit & Coverage Details, then click Crawl again. Nothing was sent to the server.";
+    function noProceduresMessage(searched) {
+        return `MetLife returned none of the ${searched} procedure codes searched, so the Fill Form's code grid ` +
+            "will be blank. Check the provider on Benefit & Coverage Details and click Crawl again.";
+    }
+    // </metlife-provider-guard>
+
+    // A red note in the top-right corner of the page (the popup closes as soon
+    // as Crawl starts, so its status line is never seen). Top, so the green
+    // "Sent to the server" note in the bottom corner can't cover it.
+    function showPageNote(text) {
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;right:16px;top:16px;z-index:2147483647;max-width:420px;" +
+            "padding:12px 14px;border-radius:8px;font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;" +
+            "color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.25);background:#b42318;cursor:pointer";
+        box.textContent = text;
+        box.title = "Click to close";
+        box.onclick = () => box.remove();
+        (document.body || document.documentElement).appendChild(box);
+        setTimeout(() => box.remove(), 30000);
+    }
+
     function isTabActive(label) {
         return Array.from(document.querySelectorAll("[role='tab']")).some(tab =>
             clean(tab.textContent) === label &&
@@ -842,7 +886,12 @@
         // The provider — and so the network — every search below is priced for.
         // Read from the sticker beside the dropdown, which follows the
         // selection; the results badge only changes after the next search.
-        const providerName = selectedProviderName();
+        const providerName = await providerNameWhenShown();
+        if (noProviderSelected(providerName)) {
+            console.warn(`[Audit] Provider box reads "${providerName}" — crawl not started.`);
+            showPageNote(NO_PROVIDER_MESSAGE);
+            return { status: "[!] " + NO_PROVIDER_MESSAGE, noProvider: true };
+        }
         const providerNetworkStatus =
             normalizeNetworkStatus(document.querySelector("#in-network-status-stickers .content")?.textContent)
             || scrapeProviderInfo().provider_network_status;
@@ -954,6 +1003,13 @@
         if (providerChanged) {
             console.warn(`[Audit] Provider changed during crawl: ${providerName} -> ${providerAtEnd}. Re-run the crawl.`);
         }
+        // Nothing came back at all: still saved and sent (the plan's maximums
+        // and deductibles are read), but said plainly instead of "[+] Scraped 0".
+        const noProcedures = allCodes.length > 0 && allProcedures.length === 0;
+        if (noProcedures) {
+            console.warn(`[Audit] No procedures returned for ${providerName} (${allCodes.length} codes searched).`);
+            showPageNote(noProceduresMessage(allCodes.length));
+        }
 
         return new Promise((resolve) => {
             chrome.storage.local.get("audit_context", (res) => {
@@ -986,6 +1042,7 @@
                 chrome.storage.local.set({ audit_context: ctx }, () => {
                     resolve({ status: providerChanged
                         ? `[!] Provider changed during crawl (${providerName} -> ${providerAtEnd}) — re-run.`
+                        : noProcedures ? "[!] " + noProceduresMessage(allCodes.length)
                         : `[+] Scraped ${allProcedures.length} procedures for ${providerName} (${providerNetworkStatus}) across ${chunks.length} chunk(s).` });
                 });
             });
@@ -1197,6 +1254,11 @@
                 await new Promise(resolve => chrome.storage.local.set({ audit_context: {} }, resolve));
                 const picked = clientCodeFilter(request);
                 const res = await crawlBenefitCoverage("", picked);
+                // No provider picked: nothing crawled, nothing sent (12/10).
+                if (res.noProvider) {
+                    sendResponse({ status: res.status });
+                    return;
+                }
                 const plan = await crawlPlanOverview(false);
                 chrome.storage.local.get("audit_context", r => chrome.runtime.sendMessage({
                     type: "SCRAPE_DONE", carrier: "metlife",
