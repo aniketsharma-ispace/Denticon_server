@@ -60,17 +60,101 @@ def form_frequency(value) -> str | None:
 #  THE EXPORT AS THE FILL FORM READS IT
 # ══════════════════════════════════════════════════════════════════════════════
 #
-# Read exactly as the audit reads it (carriers/metlife/portal.py,
-# _portal_for_sheet); since 12/07 there is no Fill Form-only recast (no
-# prefill_export hook):
+# Read as the audit reads it (carriers/metlife/portal.py, _portal_for_sheet),
+# after prefill_export below, which adds what only the Fill Form reads:
 #
-#  · D1110 / D4910 share History only when Plan Provisions › Cleanings and
-#    Periodontal Maintenance states a combined limit above 0. "The combined
-#    limit is 0" means they do not share (BPO 12/07, replacing 11/30's "any
-#    combined limit, 0 included"). Frequencies stay as MetLife states each code.
+#  · Codes the website says share a frequency share their History: a date on
+#    one fills the other's blank History (BPO 12/10, appointment 379509: "D1110
+#    & D4910 shares frequency, however AI missed to capture history for
+#    D4910"). Frequencies stay as MetLife states each code.
+#      - D1110 / D4910 whenever Plan Provisions › Cleanings and Periodontal
+#        Maintenance says the plan combines them, whatever combined limit it
+#        states. "The combined limit is 0" now shares too (12/07 had it not
+#        share; every stored scrape that left one of the two blank was a
+#        limit-0 plan). The audit keeps the 11/20 team rule (above 0 only).
+#      - D0140 / D0150 when D0140's footnote says "Problem focused/limited oral
+#        exams share frequency with comprehensive oral exams" (one plan shape
+#        dates D0150 only). "… do not share …" leaves each its own.
+#    A code MetLife states is not covered takes no date: it has no frequency
+#    to share.
+#  · A plan stating orthodontics is not covered reads Ortho Coverage and D8090
+#    as not covered when the procedure search returned no row for them (BPO
+#    12/10, appointment 368492: "no Ortho coverage, missed to update Zero";
+#    scrapes 2679–2711 crawled with no provider selected came back with no
+#    procedures at all). They fill 0 / Age 0 like any not-covered plan.
 #  · A code MetLife answers with "We cannot currently provide coverage
 #    information on the details shared." is Not Covered: 0 / NC (BPO 12/07 for
 #    D5899, replacing 11/30's "leave it blank"; the audit's 11/10 team rule).
+
+_CLEANINGS_PERIO_RULE = "cleanings and periodontal maintenance"
+_COMBINES_RE = re.compile(r"\bcombine[sd]?\b", re.IGNORECASE)
+_NOT_COMBINED_RE = re.compile(r"\b(?:does|do|is)\s+not\s+combine", re.IGNORECASE)
+_EXAMS_SHARE_RE = re.compile(r"limited\s+oral\s+exams?\s+(do\s+not\s+|does\s+not\s+)?share\s+frequency",
+                             re.IGNORECASE)
+_NOT_COVERED_RE = re.compile(r"\bnot\s+covered\b", re.IGNORECASE)
+_ORTHO_ROW_CODES = ("D8080", "D8090")
+
+
+def _cleanings_perio_combined(portal_raw: dict) -> bool:
+    """Plan Provisions › Cleanings and Periodontal Maintenance says the plan combines them."""
+    ml = (portal_raw or {}).get("metlife_data") or {}
+    for prov in (ml.get("provisions") or []):
+        if isinstance(prov, dict) and _CLEANINGS_PERIO_RULE in str(prov.get("rule") or "").lower():
+            text = str(prov.get("value") or "")
+            return bool(_COMBINES_RE.search(text)) and not _NOT_COMBINED_RE.search(text)
+    return False
+
+
+def _exams_share(procs: list) -> bool:
+    """A procedure footnote says limited oral exams share frequency with comprehensive ones."""
+    for p in procs:
+        m = _EXAMS_SHARE_RE.search(str(p.get("footnote") or "")) if isinstance(p, dict) else None
+        if m:
+            return not m.group(1)
+    return False
+
+
+def _share_history(procs: list, codes: tuple) -> list:
+    """Each of the codes MetLife covers gets every date the codes carry between them."""
+    from .portal import _shared_history
+    shared = _shared_history(procs, codes)
+    if not shared:
+        return procs
+    return [dict(p, late_date_of_service=shared)
+            if isinstance(p, dict) and str(p.get("procedure_code") or "").upper() in codes
+            and not _NOT_COVERED_RE.search(str(p.get("frequency_limit") or ""))
+            else p
+            for p in procs]
+
+
+def _ortho_rows_from_plan(portal_raw: dict, procs: list) -> list:
+    """MetLife's own *NOT COVERED rows for the ortho codes the search didn't return."""
+    from .portal import _ortho_is_covered
+    if _ortho_is_covered(portal_raw) is not False:
+        return procs
+    have = {str(p.get("procedure_code") or "").upper() for p in procs if isinstance(p, dict)}
+    return procs + [
+        {"procedure_code": code, "description": "Orthodontics is not covered under this plan (Plan Provisions)",
+         "frequency_limit": "*NOT COVERED", "benefit_level": "N/A", "deductible": "N/A", "age_limit": "",
+         "late_date_of_service": "—", "network_fee": "N/A", "patient_responsibility": "0.00"}
+        for code in _ORTHO_ROW_CODES if code not in have]
+
+
+def prefill_export(portal_raw: dict) -> dict:
+    """The export as the Fill Form reads it (see above); the audit never sees this."""
+    bc = (portal_raw or {}).get("benefit_coverage")
+    procs = bc.get("procedures") if isinstance(bc, dict) else None
+    if not isinstance(procs, list):
+        return portal_raw
+    out = procs
+    if _cleanings_perio_combined(portal_raw):
+        out = _share_history(out, ("D1110", "D4910"))
+    if _exams_share(out):
+        out = _share_history(out, ("D0140", "D0150"))
+    out = _ortho_rows_from_plan(portal_raw, out)
+    if out == procs:
+        return portal_raw
+    return dict(portal_raw, benefit_coverage=dict(bc, procedures=out))
 
 
 # Plan Overview › patient Relationship → the form's Relation to Insured.
@@ -166,6 +250,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if ortho_max is not None and float(ortho_max) > 0:
             add("benefitsInfo.orthoMaximumCovered", "Lifetime", "appointment",
                 "financials.ortho_lifetime", "Ortho Maximum Covered")
+            # Ortho Used Amount above the maximum: the maximum. Sabrina refuses a
+            # used amount above Ortho Maximum, so the stated one never stayed on
+            # the form (BPO 12/10, appointment 367626: "used amount for ortho
+            # lifetime Maximum, AI missed to capture"; scrapes 2609 $2000 used of
+            # $1500, 2807 $3823.40 of $3500). The user's 12/09 Toolkit rule.
+            ortho_used = _money(values.get("ortho_max_paid") or "")
+            if ortho_used is not None and float(ortho_used) > float(ortho_max):
+                out.append({"name": "benefitsInfo.orthoUsedAmount", "value": ortho_max, "replace": True,
+                            "level": "appointment", "source": "financials.ortho_lifetime (used above the maximum)",
+                            "label": "Orthodontics Used Amount $"})
         # Ortho Payment Timing — a question row in the benefits grid.
         timing = _first(_ORTHO_TIMING, provisions.get("ortho payment method", ""))
         if timing:

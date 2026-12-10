@@ -57,14 +57,15 @@ def _cleaning_perio_combined_limit(portal_raw: dict) -> int | None:
     return None
 
 
-def _shared_history(procs: list) -> str | None:
+def _shared_history(procs: list, codes: tuple = _SHARED_HISTORY_CODES) -> str | None:
     """
-    Every service date D1110 and D4910 carry between them, most recent first,
-    or None when neither has one (each keeps its own "—").
+    Every service date the codes (D1110 and D4910 unless told otherwise) carry
+    between them, most recent first, or None when none has one (each keeps its
+    own "—").
     """
     dates = {}
     for p in procs:
-        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in _SHARED_HISTORY_CODES:
+        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in codes:
             continue
         for raw in re.findall(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", str(p.get("late_date_of_service") or "")):
             norm = _num_date(raw)
