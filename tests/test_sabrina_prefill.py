@@ -130,9 +130,9 @@ check("a tier covering several people does not decide (was Self)", _rel(tier), N
 check("…nor does Family", _rel(dict(tier, payer=dict(tier["payer"], coverage="Family"))), None)
 check("the member picked on the eligibility page decides: Spouse",
       _rel(dict(tier, selected_member={"name": "TEST PATIENT", "relationship": "Spouse"})), "Spouse")
-check("…the patient's row in the member list",
+check("…the patient's row in the member list (a child is Child, as the website says; 12/09)",
       _rel(dict(tier, eligibility_members=[{"name": "SOMEONE ELSE", "relationship": "Self"},
-                                          {"name": "Test Patient", "relationship": "Child"}])), "Dependent")
+                                          {"name": "Test Patient", "relationship": "Child"}])), "Child")
 check("…the patient is the subscriber (same name and DOB) → Self",
       _rel(dict(tier, subscriber={"name": "TEST PATIENT", "date_of_birth": "02/03/1990"})), "Self")
 check("…another subscriber, no relationship stated → left blank",
@@ -210,6 +210,13 @@ cg_total = _ns["_cigna_payload"]()
 cg_oon = _ns["_cigna_payload"]()
 cg_oon["plan_details"]["network"] = {"id": "OONET", "name": "Out-of-Network"}
 r_cg = build_prefill(cg_total, "")
+for _cov, _want in ((True, ["Seat Date"]), (False, [])):
+    _cg_mj = _ns["_cigna_payload"]()
+    _cg_mj["procedures"]["results"].append(
+        _ns["_cigna_proc"]("D2740", _cov, member="50%" if _cov else "", freq="1 per 5 years" if _cov else ""))
+    check(f"every carrier (Cigna): D2740 {'covered → Seat Date' if _cov else 'Not Covered → Prep/Seat blank'} (12/08)",
+          [q["value"] for q in build_prefill(_cg_mj, "")["questions"]
+           if q["question"] == "AreMajorServicesPaidonPreporSeatdate?"], _want)
 check("Cigna TOTAL needs no pick → In", (r_cg["carrier"], r_cg["network"], r_cg["network_from_scrape"]),
       ("cigna", "In", True))
 check("Cigna Out-of-Network → Out", build_prefill(cg_oon, "")["network"], "Out")
@@ -335,15 +342,16 @@ from sabrina.star_dental.carriers.delta_toolkit import prefill as _star_tkpf  # 
 check("Star Toolkit unstated frequency → Frequency not available",
       (_star_tkpf.form_frequency("Frequency not available"), _star_tkpf.form_frequency("No Frequency")),
       ("Frequency not available", None))
-# 12/08 (user): DD MO's blank Frequency cell fills "Frequency not available",
-# as the Toolkit (replaces 12/03's "No Frequency"). Smile, Star and Jefferson.
+# 12/09 (user, Jayarama 362986): DD MO's blank Frequency cell fills "No Frequency"
+# (the insurance representative's answer; replaces 12/08's "Frequency not
+# available"). Smile, Star and Jefferson. The Toolkit keeps "Frequency not available".
 from sabrina.smile_partners.carriers.delta_mo import prefill as _mopf      # noqa: E402
 from sabrina.star_dental.carriers.delta_mo import prefill as _star_mopf    # noqa: E402
 from sabrina.jefferson.carriers.delta_mo import prefill as _jef_mopf       # noqa: E402
 for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_mopf)):
-    check(f"{_name} DD MO blank frequency -> Frequency not available",
-          [_mod.form_frequency(v) for v in ("No Frequency", "2X1Year", "NC")],
-          ["Frequency not available", None, None])
+    check(f"{_name} DD MO blank frequency -> No Frequency",
+          [_mod.form_frequency(v) for v in ("No Frequency", "Frequency not available", "2X1Year", "NC")],
+          ["No Frequency", "No Frequency", None, None])
 # 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
 check("Star Toolkit D8090 covered follows its %",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
@@ -388,11 +396,30 @@ _h12 = {"service_level_benefits": [
     _row("D4355", "0% / 100%", "1 Unit, per 24 Months", hist="Last paid date: 01/15/25"),
     _row("D4346", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 02/02/26"),
     _row("D4910", "50% / 50%", "2 Units, for 1 Calendar Year", hist="Last paid date: 06/10/26")]}
-check("Aetna: D1110 history only from D1110, D1120 and D4910, not D4346/D4355 (12/07)",
-      _ah12(_h12, "D1110"), "06/10/26")
+check("Aetna: D1110 history never from D4910 / D4346 / D4355 (12/07, 12/09)",
+      _ah12(_h12, "D1110"), "NH")
 _h12["service_level_benefits"].append(
     _row("D1120", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="Last paid date: 04/04/26"))
-check("Aetna: D1110 still counts D1120's date (12/07)", _ah12(_h12, "D1110"), "04/04/26\n06/10/26")
+check("Aetna: D1110 still counts D1120's date (12/07)", _ah12(_h12, "D1110"), "04/04/26")
+# Aetna SOP "Sharing Histories" (12/09): D1110 and D4910 share only when either's
+# Message lists the other, and then both ways; D1206 = D1208 both ways.
+_sh = {"service_level_benefits": [
+    _row("D1110", "0% / 100%", "2 Visits, for 1 Calendar Year", hist="2 Visits Remaining.",
+         message="Shares frequency with D4910"),
+    _row("D4910", "50% / 50%", "2 Units, for 1 Calendar Year", hist="Last paid date: 06/10/26"),
+    _row("D1206", "0% / 100%", "2 Units, for 1 Calendar Year", hist="Last paid date: 02/02/26"),
+    _row("D1208", "0% / 100%", "2 Units, for 1 Calendar Year", hist="2 Units Remaining.")]}
+check("Aetna: D1110 lists D4910 → D1110 gets D4910's date", _ah12(_sh, "D1110"), "06/10/26")
+_sh["service_level_benefits"][0]["message"] = ""
+_sh["service_level_benefits"][1]["message"] = "Shares frequency with D1110"
+_sh["service_level_benefits"][1]["history"] = "N/A"
+_sh["service_level_benefits"][0]["history"] = "Last paid date: 05/05/26"
+check("Aetna: D4910 lists D1110 → shared both ways (D4910 gets D1110's date)", _ah12(_sh, "D4910"), "05/05/26")
+_sh["service_level_benefits"][1]["history"] = "Last paid date: 08/08/26"
+check("Aetna: …and D1110 gets D4910's date when only D4910 lists D1110", _ah12(_sh, "D1110"), "05/05/26\n08/08/26")
+_sh["service_level_benefits"][1]["message"] = ""
+check("Aetna: neither lists the other → D1110 keeps only its own", _ah12(_sh, "D1110"), "05/05/26")
+check("Aetna: D1206 history → D1208 too", _ah12(_sh, "D1208"), "02/02/26")
 _h12["service_level_benefits"].pop()
 _h12["service_level_benefits"][3]["history"] = "N/A"
 check("Aetna: D1110 with no D1110/D1120/D4910 date → NH, even when D4355 has one (12/07)",
@@ -402,6 +429,33 @@ _h1208 = {"service_level_benefits": [
     _row("D4342", "10% / 90%", "1 Unit, per 24 Months PER QUADRANT.", hist="Last paid date: 03/09/26")]}
 check("Aetna: D4341 takes D4342's history even when its Message lists no D4342 (Smile 12/08)",
       _ah12(_h1208, "D4341"), "03/09/26")
+_h1208["service_level_benefits"][0]["history"] = "Last paid date: 07/07/26"
+_h1208["service_level_benefits"][1]["history"] = "N/A"
+check("Aetna: D4342 takes D4341's history too (both ways, 12/09)", _ah12(_h1208, "D4342"), "07/07/26")
+# 12/08 (restored after 35bc23b dropped them): Major not covered and no yearly max.
+_mj = _c25.deepcopy(EXPORT)
+_mj["in_network"]["service_level_benefits"] = [
+    r for r in _mj["in_network"]["service_level_benefits"] if r["procedure_code"] != "D2740"
+] + [_row("D2740", message="Not Covered")]
+_r_mj = build_prefill(_mj, "In")
+check("Aetna: D2740 Not Covered → crown downgrade and prep/seat left blank (12/08)",
+      [q["value"] for q in _r_mj["questions"]
+       if q["question"] in ("ArePosteriorCrownsDowngraded?", "AreMajorServicesPaidonPreporSeatdate?")], [])
+check("Aetna: D2740 covered → Seat Date as before",
+      [q["value"] for q in r_in["questions"] if q["question"] == "AreMajorServicesPaidonPreporSeatdate?"], ["Seat Date"])
+_nm = _c25.deepcopy(EXPORT)
+for _b in ("in_network", "out_of_network"):
+    if isinstance(_nm.get(_b), dict):
+        _nm[_b]["maximums"] = [m for m in _nm[_b].get("maximums") or [] if "ortho" in m["type"].lower()]
+check("Aetna: no yearly maximum on the page (any plan, not only Federal) → Yearly Max 99999 (12/08)",
+      field(build_prefill(_nm, "In"), "insuranceDetails.yearlyMaxAmount"), "99999")
+from sabrina.smile_partners.carriers.aetna.prefill import _relation as _rel9  # noqa: E402
+check("Aetna: Self by name when no member list and no subscriber DOB (BPO 12/09)",
+      _rel9({"patient": {"name": "JOHN DOE", "date_of_birth": "01/01/1970"},
+             "subscriber": {"name": "JOHN DOE"}, "payer": {"coverage": "Employee and Family"}})[0], "Self")
+check("Aetna: a different subscriber name stays unknown (no guess)",
+      _rel9({"patient": {"name": "JANE DOE"}, "subscriber": {"name": "JOHN DOE"},
+             "payer": {"coverage": "Employee and Family"}})[0], None)
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
@@ -528,6 +582,16 @@ check("an Orthodontics Lifetime card fills max, used and Lifetime",
       [field(r_ml2, "benefitsInfo.orthoMaximumAmount"), field(r_ml2, "benefitsInfo.orthoUsedAmount"),
        field(r_ml2, "benefitsInfo.orthoMaximumCovered")], ["1000", "250", "Lifetime"])
 check("a stated deductible is kept", field(r_ml2, "insuranceDetails.individualDeductible"), "50")
+# BPO 12/10 (appointment 367626): ortho used amount missing. Sabrina refuses a
+# used amount above Ortho Maximum (scrape 2807: $3823.40 used of $3500), so the
+# maximum is filled, as the Toolkit does (user 12/09).
+ml2u = _c25.deepcopy(ml2)
+ml2u["metlife_data"]["financials"]["ortho_lifetime"].update(
+    total="$ 3500.00 total", used="$ 3823.40 used to date", remaining="$ 0.00 remaining")
+r_ml2u = build_prefill(ml2u, "In")
+check("MetLife: ortho used above the maximum → Ortho Used Amount is the maximum (BPO 12/10)",
+      [field(r_ml2u, "benefitsInfo.orthoMaximumAmount"), field(r_ml2u, "benefitsInfo.orthoUsedAmount"),
+       sum(1 for f in r_ml2u["fields"] if f["name"] == "benefitsInfo.orthoUsedAmount")], ["3500", "3500", 1])
 check("Subscriber → Self, CALENDAR YEAR → Calendar, Monthly Repetitive → Monthly",
       [field(r_ml2, "demographic.relationToInsured"), field(r_ml2, "insuranceDetails.calendarorfiscal"),
        next((q["value"] for q in r_ml2["questions"] if q["question"] == "OrthoPaymentTiming"), None)],
@@ -564,11 +628,14 @@ del ml_oon_ded["metlife_data"]["financials_network"]
 check("MetLife: cards' network not recorded → both columns count, as before",
       field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
 
-# BPO 12/07 (replacing 11/30): Cleanings and Periodontal Maintenance "The
-# combined limit is 0" means D1110 and D4910 do NOT share; a limit above 0 means
-# they share (each code's History is every date either carries). D5899 "We
-# cannot currently provide coverage information …" is NC, not blank. The Fill
-# Form now reads both exactly as the audit does (team rules 11/20 and 11/10).
+# Cleanings and Periodontal Maintenance "This plan combines … The combined limit
+# is N" shares D1110 / D4910 History (each code's History is every date either
+# carries) only when N is above 0. User 12/11 (appointments 368242 / 368892):
+# "As per website D1110 & D4910 does not share frequency, however AI Extension
+# updated history for D4910 from D1110 … If value is 0 then it doesn't share
+# frequency but if it more than 0 then it is". That reverses BPO 12/10
+# (appointment 379509, which shared at 0) and matches the audit's 11/20 rule.
+# D5899 "We cannot currently provide coverage information …" is NC (12/07).
 ml5 = _c25.deepcopy(ML)
 ml5["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
     "This plan combines the frequency limitation for cleanings and periodontal maintenance visits. "
@@ -577,8 +644,14 @@ ml5["benefit_coverage"]["procedures"] += [
     dict(_ml_proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="11/19/26"),
     _ml_proc("D5899", "We cannot currently provide coverage information on the details shared.", "N/A", "")]
 r_ml5 = build_prefill(ml5, "In")
-check("MetLife: combined limit 0 → D1110 / D4910 don't share: D4910 keeps its own History (BPO 12/07)",
+check("MetLife: combined limit 0 → D1110 / D4910 don't share: D4910 keeps its own NH (user 12/11)",
       [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "NH"])
+ml5r = _c25.deepcopy(ml5)
+_ml5r = {p["procedure_code"]: p for p in ml5r["benefit_coverage"]["procedures"]}
+_ml5r["D1110"]["late_date_of_service"] = "—"
+_ml5r["D4910"]["late_date_of_service"] = "03/02/26"
+check("MetLife: combined limit 0 → D4910's date stays off D1110 (user 12/11)",
+      [cell(build_prefill(ml5r, "In"), c, "history") for c in ("D1110", "D4910")], ["NH", "03/02/2026"])
 check("MetLife: 'cannot currently provide coverage information' → D5899 NC / 0 (BPO 12/07)",
       [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], ["0", "NC"])
 check("MetLife: a stated *NOT COVERED is still 0 / NC",
@@ -589,10 +662,37 @@ ml5b["metlife_data"]["provisions"][-1]["value"] = ml5b["metlife_data"]["provisio
 r_ml5b = build_prefill(ml5b, "In")
 check("MetLife: combined limit 4 → D1110 / D4910 share: D4910 History is D1110's date (BPO 12/07)",
       [cell(r_ml5b, "D1110", "history"), cell(r_ml5b, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+ml5br = _c25.deepcopy(ml5b)
+_ml5br = {p["procedure_code"]: p for p in ml5br["benefit_coverage"]["procedures"]}
+_ml5br["D1110"]["late_date_of_service"] = "—"
+_ml5br["D4910"]["late_date_of_service"] = "03/02/26"
+check("MetLife: combined limit 4 → shared both ways: D4910's date fills D1110's blank History",
+      [cell(build_prefill(ml5br, "In"), c, "history") for c in ("D1110", "D4910")], ["03/02/2026", "03/02/2026"])
+# A not-covered D4910 takes no date from the Fill Form's own share. The audit's
+# share (_portal_for_sheet, above 0) still stamps it afterwards, as on master
+# before 12/11: open, the old check ran at limit 0 and never reached it.
+from sabrina.smile_partners.carriers.metlife.prefill import prefill_export as _ml_prefill_export   # noqa: E402
+ml5nc = _c25.deepcopy(ml5b)
+next(p for p in ml5nc["benefit_coverage"]["procedures"] if p["procedure_code"] == "D4910").update(
+    frequency_limit="*NOT COVERED", benefit_level="N/A")
+check("MetLife: the Fill Form's share gives a not-covered D4910 no date (no frequency to share)",
+      next(p["late_date_of_service"] for p in _ml_prefill_export(ml5nc)["benefit_coverage"]["procedures"]
+           if p["procedure_code"] == "D4910"),
+      next(p["late_date_of_service"] for p in ml5nc["benefit_coverage"]["procedures"]
+           if p["procedure_code"] == "D4910"))
+ml5x = _c25.deepcopy(ml5b)
+ml5x["metlife_data"]["provisions"][-1]["value"] = "This plan does not combine the frequency limitation …"
+check("MetLife: 'does not combine' → each code keeps its own History",
+      cell(build_prefill(ml5x, "In"), "D4910", "history"), "NH")
+ml5n = _c25.deepcopy(ml5b)
+ml5n["metlife_data"]["provisions"][-1]["value"] = (
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits.")
+check("MetLife: combines but no limit stated → each code keeps its own History",
+      cell(build_prefill(ml5n, "In"), "D4910", "history"), "NH")
 check("MetLife: shared history leaves each code's own Frequency",
       [cell(r_ml5b, "D1110", "frequency"), cell(r_ml5b, "D4910", "frequency")],
       [cell(r_ml5, "D1110", "frequency"), cell(r_ml5, "D4910", "frequency")])
-ml6 = _c25.deepcopy(ml5)
+ml6 = _c25.deepcopy(ml5b)
 ml6["metlife_data"]["provisions"] = ml6["metlife_data"]["provisions"][:3]
 check("MetLife: no combined provision → each code keeps its own history",
       cell(build_prefill(ml6, "In"), "D4910", "history"), "NH")
@@ -600,6 +700,44 @@ from sabrina.smile_partners.carriers.metlife.portal import _portal_for_sheet as 
 _audit = {p["procedure_code"]: p for p in _ml_sheet(ml5, {})["benefit_coverage"]["procedures"]}
 check("MetLife audit unchanged: limit 0 not shared, D5899 read as Not Covered",
       (_audit["D4910"]["late_date_of_service"], _audit["D5899"]["frequency_limit"]), ("—", "Not Covered"))
+
+# BPO 12/10: "limited oral exams share frequency with comprehensive oral exams"
+# (D0140's footnote) shares D0140 / D0150 History; one plan shape dates D0150
+# only (scrapes 2186, 2414: D0140 was NH beside D0150 06/26/26).
+_EXAM_FN = "* Problem focused/limited oral exams {}share frequency with comprehensive oral exams."
+ml_ex = _c25.deepcopy(ML)
+ml_ex["benefit_coverage"]["procedures"] += [
+    dict(_ml_proc("D0150", "1 in 6 months", "100%"), late_date_of_service="06/26/26"),
+    dict(_ml_proc("D0140", "1 in 6 months", "100%"), footnote=_EXAM_FN.format(""))]
+r_ex = build_prefill(ml_ex, "In")
+check("MetLife: D0140 footnote 'share frequency' → D0140 History is D0150's date (BPO 12/10)",
+      [cell(r_ex, "D0140", "history"), cell(r_ex, "D0150", "history")], ["06/26/2026", "06/26/2026"])
+check("MetLife: an exam code the plan doesn't say shares keeps its own History (D0120)",
+      cell(r_ex, "D0120", "history"), "NH")
+ml_ex["benefit_coverage"]["procedures"][-1]["footnote"] = _EXAM_FN.format("do not ")
+check("MetLife: footnote 'do not share frequency' → D0140 keeps its own History",
+      cell(build_prefill(ml_ex, "In"), "D0140", "history"), "NH")
+_audit_ex = {p["procedure_code"]: p for p in _ml_sheet(ml_ex, {})["benefit_coverage"]["procedures"]}
+check("MetLife audit: exam footnote not read (Fill Form only)", _audit_ex["D0140"]["late_date_of_service"], "—")
+
+# BPO 12/10 (appointment 368492): "no Ortho coverage, AI missed to update Zero
+# for percentage". The crawl ran with no provider selected (scrapes 2679–2711):
+# no procedures came back, so Ortho Coverage had no D8080 row. The plan's own
+# "Orthodontics is not covered under this plan" fills 0 / Age 0 / D8090 0.
+ml_on = _c25.deepcopy(ML)
+ml_on["metlife_data"]["provisions"][1]["value"] = (
+    "Orthodontics is not covered under this plan Percentage considered at initial ortho placement: 0%")
+ml_on["benefit_coverage"]["procedures"] = []
+r_on = build_prefill(ml_on, "In")
+check("MetLife: ortho not covered, no ortho rows returned → Ortho Coverage 0, Age 0, D8090 0",
+      [cell(r_on, "D8080", "percentage"), cell(r_on, "D8080", "ageLimit"), cell(r_on, "D8090", "percentage")],
+      ["0", "0", "0"])
+check("MetLife: ...and only the ortho rows are made up (nothing else on the grid)",
+      sorted({g["code"] for g in r_on["grid"]}), ["D8080", "D8090"])
+ml_oc = _c25.deepcopy(ML)
+ml_oc["benefit_coverage"]["procedures"] = []
+check("MetLife: ortho covered, no ortho rows returned → Ortho Coverage left blank",
+      cell(build_prefill(ml_oc, "In"), "D8080", "percentage"), None)
 
 # User 12/09 (BPO appointment 360592): "whenever the percentage is 0% frequency
 # should be NC". MetLife's 0% rows state frequency "NA" (D6010, D6057, D6058,

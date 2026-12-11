@@ -94,4 +94,88 @@ def form_only(view: dict, values: dict) -> list[dict]:
         covered = "Lifetime"
     add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
         "financials.maximum_records", "Ortho Maximum Covered")
+
+    # Waiting period (user 12/09, Teri Bahri): every code under a waiting
+    # period leaves Percentage, Frequency and Age blank (not 0 / NC), and so
+    # do BASIC(D2160)% / MAJOR(D2740)% when that class waits.
+    waits = _cigna_waits(raw)
+    for code in sorted(waits["codes"]):
+        for column in ("percentage", "frequency", "ageLimit"):
+            out.append({"code": code, "column": column, "value": None, "replace": True,
+                        "level": "plan", "source": "waiting_period",
+                        "label": f"{code} under waiting period"})
+    # Their downgrade questions follow the code (user 12/09): D2391 blank ->
+    # composites downgraded blank; D2740 blank -> crowns downgraded blank.
+    for code, question in (("D2391", "ArePosteriorCompositesDowngradedToAmalgam?"),
+                           ("D2740", "ArePosteriorCrownsDowngraded?")):
+        if code in waits["codes"]:
+            out.append({"question": question, "value": None, "replace": True, "level": "plan",
+                        "source": "waiting_period", "label": f"{code} under waiting period"})
+    for applies_to, name in (("Basic", "insuranceDetails.basic"),
+                             ("Major", "insuranceDetails.major")):
+        if applies_to in waits["classes"]:
+            out.append({"name": name, "value": None, "replace": True, "level": "plan",
+                        "source": "waiting_period", "label": f"{applies_to} % (waiting period)"})
     return out
+
+
+# Cigna's class codes on a waiting period record: only Basic and Major get a
+# row on the Fill Form (business team, 11/2026).
+_WAIT_CLASSES = {"2": "Basic", "3": "Major"}
+
+
+def _cigna_waits(raw: dict) -> dict:
+    """
+    {"classes": {"Basic": "12", ...}, "codes": {"D2160", ...}} for the
+    crawled network. Read from the plan's waiting period table and from each
+    code's own waiting_period (the plan table may list Basic only: older
+    extensions dropped every record after the first).
+    """
+    from ...portals.cigna import _cigna_network_matches
+
+    network = raw.get("selected_network") or (raw.get("plan_details") or {}).get("network") or {}
+
+    def records(value):
+        return [r for r in (value if isinstance(value, list) else [value])
+                if isinstance(r, dict)
+                and str(r.get("waitingPeriodIndicator") or "Y").upper() == "Y"
+                and _cigna_network_matches(r, network)]
+
+    def class_of(record):
+        found = _WAIT_CLASSES.get(str(record.get("classCode") or "").strip())
+        if found:
+            return found
+        desc = str(record.get("classDesc") or "").lower()
+        return "Basic" if "basic" in desc else "Major" if "major" in desc else None
+
+    classes, codes = {}, set()
+
+    def take(record):
+        months = re.search(r"\d+", str(record.get("waitingPeriodMonth") or ""))
+        label = class_of(record)
+        if label and months:
+            classes.setdefault(label, months.group(0))
+
+    for record in records((raw.get("notes") or {}).get("waiting_period")):
+        take(record)
+    procedures = raw.get("procedures") or {}
+    results = procedures.get("results") if isinstance(procedures, dict) else procedures
+    for proc in results or []:
+        if not isinstance(proc, dict):
+            continue
+        found = records((proc.get("api_details") or {}).get("waiting_period"))
+        if found and proc.get("procedure_code"):
+            codes.add(str(proc["procedure_code"]).upper())
+            for record in found:
+                take(record)
+    return {"classes": classes, "codes": codes}
+
+
+def waiting_periods(view: dict) -> list[dict]:
+    """Is there a waiting period = Yes, with a Basic and/or Major row (12 / Months)."""
+    from .rules import _cigna_export
+
+    waits = _cigna_waits(_cigna_export(view) or {})["classes"]
+    return [{"applies_to": label, "period": waits[label], "unit": "Months",
+             "source": "notes.waiting_period"}
+            for label in ("Basic", "Major") if label in waits]

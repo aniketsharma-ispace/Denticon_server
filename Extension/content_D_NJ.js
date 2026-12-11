@@ -1065,6 +1065,19 @@ function getAllNjProcedureCodes() {
     ];
 }
 
+// The saved client's codes, sent by the popup with START_CRAWL (12/09): only
+// those are searched, 5 per search (a failed search is retried code by code,
+// so a code the portal does not know fails on its own). No codes sent
+// ("Other client (all codes)", no saved client): every code in the batches.
+function clientCrawlCodes(message) {
+    const client = message?.client || null;
+    const codes = [...new Set((message?.clientCodes || [])
+        .map(code => String(code).trim().toUpperCase())
+        .filter(code => /^D\d{4}$/.test(code)))];
+    if (codes.length) console.log(`${client?.name || "Saved client"}: searching ${codes.length} codes`);
+    return { client, codes: codes.length ? codes : null };
+}
+
 function selectNjProcedureCodes(client, clientCodes) {
     const allCodes = getAllNjProcedureCodes();
     if (!client || client.id === 0 || client.name === "Other client (all codes)") {
@@ -1181,7 +1194,8 @@ function triggerDownload(auditData) {
 
 async function runAudit({ selectedPatient = null, client = null, clientCodes = null } = {}) {
     console.log(`=== Delta Dental ${STATE_CODE} Scraper Starting ===`);
-    const requestedCodes = selectNjProcedureCodes(client, clientCodes);
+    const picked = clientCrawlCodes({ client, clientCodes });
+    const requestedCodes = selectNjProcedureCodes(picked.client, picked.codes);
     const auditData = {
         // "source" now reflects the detected state too, not a hardcoded "AR"
         // label regardless of which of the 4 sites this actually ran on.
@@ -1191,7 +1205,7 @@ async function runAudit({ selectedPatient = null, client = null, clientCodes = n
         data_warnings: [],
         requested_procedure_codes: requestedCodes,
     };
-    if (client) auditData.scraped_for_client = { id: client.id, name: client.name };
+    auditData.scraped_for_client = picked.client;   // the client saved in the popup
 
     console.log("Scraping patient info...");
     const scrapedPatientInfo = scrapePatientInfo();

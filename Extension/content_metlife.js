@@ -513,6 +513,50 @@
         return clean(trigger?.querySelector(":scope > span")?.textContent || trigger?.textContent) || "N/A";
     }
 
+    // The provider box once the tab has drawn it (up to 5 s).
+    async function providerNameWhenShown(timeout = 5000) {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline && !document.querySelector(".benefits__provider-list .pop-dropdown-trigger")) {
+            await sleep(250);
+        }
+        return selectedProviderName();
+    }
+
+    // <metlife-provider-guard>
+    // MetLife prices every procedure search for the provider picked in the
+    // "Select Provider" box on Benefit & Coverage Details. Left on that
+    // placeholder, the searches come back empty or partly answered (12/09, BPO
+    // appointment 368492: 0 of 95 codes, so the Fill Form's whole code grid was
+    // blank; 9 of 267 stored crawls had started that way). The crawl does not
+    // start then. Only the placeholder stops it: a box the page doesn't show
+    // (MetLife renamed it) reads "N/A" and the crawl runs as before, with the
+    // no-procedures warning below as the backstop.
+    function noProviderSelected(name) {
+        return /^\s*select\s+(?:a\s+)?provider\s*$/i.test(String(name || ""));
+    }
+    const NO_PROVIDER_MESSAGE = "MetLife: no provider selected. Pick the provider in the \"Select Provider\" box " +
+        "on Benefit & Coverage Details, then click Crawl again. Nothing was sent to the server.";
+    function noProceduresMessage(searched) {
+        return `MetLife returned none of the ${searched} procedure codes searched, so the Fill Form's code grid ` +
+            "will be blank. Check the provider on Benefit & Coverage Details and click Crawl again.";
+    }
+    // </metlife-provider-guard>
+
+    // A red note in the top-right corner of the page (the popup closes as soon
+    // as Crawl starts, so its status line is never seen). Top, so the green
+    // "Sent to the server" note in the bottom corner can't cover it.
+    function showPageNote(text) {
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;right:16px;top:16px;z-index:2147483647;max-width:420px;" +
+            "padding:12px 14px;border-radius:8px;font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;" +
+            "color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.25);background:#b42318;cursor:pointer";
+        box.textContent = text;
+        box.title = "Click to close";
+        box.onclick = () => box.remove();
+        (document.body || document.documentElement).appendChild(box);
+        setTimeout(() => box.remove(), 30000);
+    }
+
     function isTabActive(label) {
         return Array.from(document.querySelectorAll("[role='tab']")).some(tab =>
             clean(tab.textContent) === label &&
@@ -822,7 +866,18 @@
     // CRAWL — BENEFIT & COVERAGE  (all batches merged, chunked by 10)
     // ══════════════════════════════════════════════════════════════════════════
 
-    async function crawlBenefitCoverage(extraCodes = "") {
+    // The saved client's codes, sent by the popup with START_CRAWL (12/08):
+    // only those of the codes above are searched, in their order. No codes sent
+    // ("Other client (all codes)", no saved client, or the Benefit & Coverage
+    // button) searches every code as before.
+    function clientCodeFilter(request) {
+        const client = request?.client || null;
+        const sent = (request?.clientCodes || []).map(c => String(c).trim().toUpperCase()).filter(Boolean);
+        if (!sent.length) return { client, wanted: null };
+        return { client, wanted: new Set(sent) };
+    }
+
+    async function crawlBenefitCoverage(extraCodes = "", picked = { client: null, wanted: null }) {
         // Clicking the tab when it is already shown can remount it and drop the
         // provider the user picked, so it is only clicked when needed.
         const tabEl = findByText("Benefit & Coverage Details");
@@ -831,7 +886,12 @@
         // The provider — and so the network — every search below is priced for.
         // Read from the sticker beside the dropdown, which follows the
         // selection; the results badge only changes after the next search.
-        const providerName = selectedProviderName();
+        const providerName = await providerNameWhenShown();
+        if (noProviderSelected(providerName)) {
+            console.warn(`[Audit] Provider box reads "${providerName}" — crawl not started.`);
+            showPageNote(NO_PROVIDER_MESSAGE);
+            return { status: "[!] " + NO_PROVIDER_MESSAGE, noProvider: true };
+        }
         const providerNetworkStatus =
             normalizeNetworkStatus(document.querySelector("#in-network-status-stickers .content")?.textContent)
             || scrapeProviderInfo().provider_network_status;
@@ -861,17 +921,30 @@
             ? extraCodes.split(",").map(c => c.trim().toUpperCase()).filter(Boolean)
             : [];
 
-        const baseCodes = [...new Set([
+        let baseCodes = [...new Set([
             ...BATCH_1, ...BATCH_2, ...BATCH_3,
             ...BATCH_4, ...BATCH_5, ...BATCH_6,
             ...BATCH_7, ...BATCH_8, ...extraList
         ])];
-        const starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
-        const allCodes = [...baseCodes, ...starCodes];
+        let starCodes = STAR_DENTAL_CODES.filter(code => !baseCodes.includes(code));
+        // The saved client's codes the lists above lack (other clients' rows):
+        // searched in chunks of their own after the others. The portal answers
+        // any code it knows (12/09 test: D0270, D4342, D0601, D2150, D7220 all
+        // came back); D2194 is left out, ClaimConnect rejects it as invalid.
+        let clientExtraCodes = [];
+        if (picked.wanted) {
+            const known = new Set([...baseCodes, ...starCodes]);
+            clientExtraCodes = [...picked.wanted].filter(code => !known.has(code) && /^D\d{4}$/.test(code) && code !== "D2194");
+            baseCodes = baseCodes.filter(code => picked.wanted.has(code));
+            starCodes = starCodes.filter(code => picked.wanted.has(code));
+            console.log(`[Audit] ${picked.client?.name || "Saved client"}: searching ${baseCodes.length + starCodes.length + clientExtraCodes.length} codes`);
+        }
+        const allCodes = [...baseCodes, ...starCodes, ...clientExtraCodes];
 
         const CHUNK_SIZE = 10;
         const chunks = [];
-        for (const part of [baseCodes, starCodes]) {
+        // A saved client's codes go in full chunks of 10, one after another.
+        for (const part of picked.wanted ? [allCodes] : [baseCodes, starCodes]) {
             for (let i = 0; i < part.length; i += CHUNK_SIZE) {
                 chunks.push(part.slice(i, i + CHUNK_SIZE));
             }
@@ -930,6 +1003,13 @@
         if (providerChanged) {
             console.warn(`[Audit] Provider changed during crawl: ${providerName} -> ${providerAtEnd}. Re-run the crawl.`);
         }
+        // Nothing came back at all: still saved and sent (the plan's maximums
+        // and deductibles are read), but said plainly instead of "[+] Scraped 0".
+        const noProcedures = allCodes.length > 0 && allProcedures.length === 0;
+        if (noProcedures) {
+            console.warn(`[Audit] No procedures returned for ${providerName} (${allCodes.length} codes searched).`);
+            showPageNote(noProceduresMessage(allCodes.length));
+        }
 
         return new Promise((resolve) => {
             chrome.storage.local.get("audit_context", (res) => {
@@ -962,6 +1042,7 @@
                 chrome.storage.local.set({ audit_context: ctx }, () => {
                     resolve({ status: providerChanged
                         ? `[!] Provider changed during crawl (${providerName} -> ${providerAtEnd}) — re-run.`
+                        : noProcedures ? "[!] " + noProceduresMessage(allCodes.length)
                         : `[+] Scraped ${allProcedures.length} procedures for ${providerName} (${providerNetworkStatus}) across ${chunks.length} chunk(s).` });
                 });
             });
@@ -1171,9 +1252,18 @@
                 // network. Plan Overview then merges into the same context and
                 // reads maximums & deductibles for that provider's network.
                 await new Promise(resolve => chrome.storage.local.set({ audit_context: {} }, resolve));
-                const res = await crawlBenefitCoverage("");
+                const picked = clientCodeFilter(request);
+                const res = await crawlBenefitCoverage("", picked);
+                // No provider picked: nothing crawled, nothing sent (12/10).
+                if (res.noProvider) {
+                    sendResponse({ status: res.status });
+                    return;
+                }
                 const plan = await crawlPlanOverview(false);
-                chrome.storage.local.get("audit_context", r => chrome.runtime.sendMessage({ type: "SCRAPE_DONE", carrier: "metlife", data: r.audit_context || {} }));
+                chrome.storage.local.get("audit_context", r => chrome.runtime.sendMessage({
+                    type: "SCRAPE_DONE", carrier: "metlife",
+                    data: { ...(r.audit_context || {}), scraped_for_client: picked.client }   // the client saved in the popup
+                }));
                 // Plan Overview's own message only when it has a warning.
                 const planNote = plan.status.includes("[!]") ? " " + plan.status : "";
                 sendResponse({ status: res.status + planNote + " Sent to the server." });

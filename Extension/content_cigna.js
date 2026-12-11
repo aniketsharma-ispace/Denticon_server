@@ -268,7 +268,9 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const getVal = (selector) => document.querySelector(`[data-test-id="${selector}"]`)?.innerText?.trim() || "N/A";
 
 // ── Code lists ─────────────────────────────────────────────────────────────
-const PROCEDURE_CODES = [
+// Every code this script can search. A crawl searches PROCEDURE_CODES (below):
+// the saved client's codes, or all of these (cignaCrawlCodes).
+const CIGNA_ALL_PROCEDURE_CODES = [
     "D0180", "D0120", "D0140", "D0150","D1208",
     "D0210", "D0220", "D0230", "D0240", "D0274", "D0330", "D0364", "D0431",
     "D1510", "D1110", "D1120", "D1206", "D1351",
@@ -1523,7 +1525,12 @@ function failedProcedure(requested, errorMessage = "Benefit response was unavail
 }
 
 const DESCRIPTION_CONCURRENCY = 8;
-const BENEFIT_REQUEST_CONCURRENCY = 3;
+// One benefit request at a time (12/09, Benjamin Bazan): run 3 at a time, the
+// same exam request (D0120 + D0140 + D0150) came back Covered 1 of 2, then
+// with no coinsurance, then "Not a covered service" with D0150 at 50%, a
+// minute apart; the D0210 + D0330 frequency also came and went. Cigna appears
+// to mix requests in flight together for the same patient.
+const BENEFIT_REQUEST_CONCURRENCY = 1;
 const PROCEDURES_PER_REQUEST = 10;
 
 // Cigna returns the most reliable implant details when these related D6xxx
@@ -1534,6 +1541,30 @@ const CIGNA_GROUPED_BENEFIT_BATCH_CODES = Object.freeze([
 ]);
 
 
+// The codes this crawl searches: set at START_CRAWL from the client saved in
+// the extension popup (12/08). The popup sends that client's codes
+// (client_codes.js); only those in CIGNA_ALL_PROCEDURE_CODES are searched,
+// plus every dedicated batch below whole (buildBenefitBatches needs each
+// group complete, and the group decides the frequency Cigna reports). No
+// codes sent ("Other client (all codes)", or no saved client): every code.
+let PROCEDURE_CODES = CIGNA_ALL_PROCEDURE_CODES.slice();
+
+function cignaCrawlCodes(request) {
+    const client = request?.client || null;
+    const sent = (request?.clientCodes || []).map(normalizeProcedureCode).filter(Boolean);
+    if (!sent.length) {
+        console.log(`Cigna: No client code list${client ? ` for ${client.name}` : ""}; searching every code.`);
+        return { client, codes: CIGNA_ALL_PROCEDURE_CODES.slice() };
+    }
+    const wanted = new Set(sent);
+    CIGNA_DEDICATED_BENEFIT_BATCHES.forEach(group => group.forEach(code => wanted.add(code)));
+    const codes = CIGNA_ALL_PROCEDURE_CODES.filter(code => wanted.has(code));
+    const unsearched = sent.filter(code => !CIGNA_ALL_PROCEDURE_CODES.includes(code));
+    console.log(`Cigna: ${client?.name || "Saved client"}: searching ${codes.length} of ${CIGNA_ALL_PROCEDURE_CODES.length} codes` +
+        (unsearched.length ? ` (not in the Cigna list: ${unsearched.join(", ")})` : ""));
+    return { client, codes };
+}
+
 // Codes Cigna must evaluate together. Each set goes in its own request, never
 // mixed with other codes and never split: Cigna limits the codes in one
 // request as if they were done together, so the set decides the frequency it
@@ -1542,10 +1573,15 @@ const CIGNA_GROUPED_BENEFIT_BATCH_CODES = Object.freeze([
 //   - Implants: most reliable implant details when evaluated together.
 //   - D0210 + D0330: business rule, searched together.
 //   - D0120 + D0140 + D0150: business rule, searched together.
+//   - D1110 alone (12/09, Benjamin Bazan): searched with D1120, D1206, D1208,
+//     D1351, D2160 and D2391 it came back "Not a covered service" twice; with
+//     another mix it came back Covered, 2 of 2 used. A client's shorter code
+//     list changes which codes share its request, so it gets its own.
 const CIGNA_DEDICATED_BENEFIT_BATCHES = Object.freeze([
     CIGNA_GROUPED_BENEFIT_BATCH_CODES,
     Object.freeze(["D0210", "D0330"]),
     Object.freeze(["D0120", "D0140", "D0150"]),
+    Object.freeze(["D1110"]),
     Object.freeze(["D4910"]),
     Object.freeze(["D7140"])
 ]);
@@ -1738,7 +1774,7 @@ function matchBatchResponses(batch, responseItems, stats) {
 function uniqueStrings(values) {
     const seen = new Set();
     return (Array.isArray(values) ? values : []).filter(value => {
-        const normalized = String(value ?? "").trim();
+        const normalized = value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "").trim();
         const key = normalized.toUpperCase();
         if (!normalized || seen.has(key)) return false;
         seen.add(key);
@@ -2811,6 +2847,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             cancelled: false, startedAt: Date.now()
         };
         activeCignaRun = run;
+        const picked = cignaCrawlCodes(request);
+        PROCEDURE_CODES = picked.codes;
         lockPage();
 
         clearPreviousCignaStorage().then(() => runCignaCrawl(run)).then(fullData => {
@@ -2826,6 +2864,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             validateProcedureResultIntegrity(fullData.procedures.results);
             fullData.data_quality = "full_api";
             const output = compactCignaOutput(fullData);
+            output.scraped_for_client = picked.client;   // the client saved in the popup
             chrome.runtime.sendMessage({ type: "SCRAPE_DONE", carrier: "cigna", data: output });
 
             chrome.storage.local.get("audit_context", res => {

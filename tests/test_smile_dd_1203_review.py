@@ -5,7 +5,7 @@ Synthetic data only.
   Toolkit  D6057 / D6058 no longer take the implant sentence (Smile only; Star keeps 11/25)
   Toolkit  "oral evaluations are limited to two per calendar year" is the exams' frequency
   Toolkit  a covered D1206 / D1208 with no age limit fills Age Limit 99
-  DD MO    a blank frequency fills "No Frequency" again (Smile and Star)
+  DD MO    a blank frequency fills "No Frequency" (Smile and Star; 12/09 again)
   DD MO    Life Partner is Spouse; Child is Child
   DD INS   Relation to Insured from the member type
   DD INS   ortho not covered fills Ortho Maximum / Used 0; a lifetime ortho maximum is Lifetime
@@ -80,12 +80,13 @@ def test_fluoride_stated_age_or_not_covered_left_alone():
 
 # ── DD MO ────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("prefill", [build_prefill, star_prefill], ids=["smile", "star"])
-def test_ddmo_blank_frequency_is_frequency_not_available(prefill):
-    # 12/08 (user): as the Toolkit; replaces 12/03's "No Frequency".
+def test_ddmo_blank_frequency_is_no_frequency(prefill):
+    # 12/09 (user, Jayarama 362986): "No Frequency"; replaces 12/08's
+    # "Frequency not available" (the Toolkit keeps that one).
     freqs = {g["code"]: g["value"] for g in prefill(_export_167("ppo"), "")["grid"]
              if g["column"] == "frequency"}
-    assert freqs["D0120"] == "Frequency not available"
-    assert "No Frequency" not in freqs.values()
+    assert freqs["D0120"] == "No Frequency"
+    assert "Frequency not available" not in freqs.values()
 
 
 def _mo(**member):

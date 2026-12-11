@@ -122,7 +122,11 @@ _RELATIONS = (
 # The "Orthodontic Payment" provision's wording → the form's Ortho Payment
 # Timing option. Wording that names no schedule is left to the user.
 _ORTHO_TIMING = (
-    (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full", "One Time"),
+    # "orthodontic payments will be made on a payment-in-full basis until the
+    # plan maximum has been reached" is One Time (user 12/11, Smile; the
+    # same wording table is on Jefferson).
+    (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full"
+     r"|payment[\s-]+in[\s-]+full", "One Time"),
     (r"semi[\s-]*annual|semi[\s-]*yearly|every\s+six\s+months", "Semi Yearly"),
     (r"quarterly|every\s+three\s+months", "Quarterly"),
     (r"monthly|each\s+month|every\s+month", "Monthly"),
@@ -220,14 +224,53 @@ def _findings_1203(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _no_annual_maximum(raw: dict) -> bool:
+    """
+    True when the Overview lists no annual maximum: its Maximums table was
+    read, the tab had loaded (a maximum, deductible or benefits row is there),
+    and no maximum other than a lifetime one is listed (the records the audit
+    takes the yearly maximum from). A tab that came back empty says nothing.
+    """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    maximums = overview.get("maximums")
+    if not isinstance(maximums, list):
+        return False
+    if not any(overview.get(k) for k in ("maximums", "deductibles", "benefits_overview")):
+        return False
+    return not any(isinstance(r, dict) and "maximum" in str(r.get("type") or "").lower()
+                   and "lifetime" not in str(r.get("type") or "").lower() for r in maximums)
+
+
+def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
+    """
+    A plan with no annual maximum (user 12/11, appt 369082: left blank): Yearly
+    Max 99999, Yearly Max Used 0 (nothing is used against a maximum the plan
+    doesn't have) and Preventative Included in Yearly Max No, as MetLife's
+    12/02 / 12/07 rule. Fill Form only; the audit is unchanged.
+    """
+    if "yearly_max" in values or not _no_annual_maximum(raw):
+        return []
+    out = [{"name": "insuranceDetails.yearlyMaxAmount", "value": "99999", "level": "plan",
+            "source": "overview.maximums (no annual maximum)", "label": "Yearly Max($)"}]
+    if "yearly_max_paid" not in values:
+        out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
+                    "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
+    if "prev_in_max" not in values:
+        out.append({"question": "PreventativeIncludedinYearlymax?", "value": "No", "level": "plan",
+                    "source": "overview.maximums (no annual maximum)",
+                    "label": "Preventative Included in Yearly Max?"})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
     plan); Relation to Insured, ortho maximum / used / covered / payment
-    timing and D4341 Quads (12/03).
+    timing and D4341 Quads (12/03); Yearly Max 99999 with no annual maximum
+    (12/11).
     """
     raw = values.get("_raw") or {}
-    out = []
+    out = _no_annual_maximum_fields(raw, values)
     plan_type = _plan_type(raw)
     if plan_type:
         out.append({"name": "insuranceDetails.planType", "value": plan_type, "level": "plan",
@@ -269,6 +312,10 @@ def _months_between(begins, ends) -> int | None:
 _EXTRA_WAITING_CODES = (
     ("Endo", ("D3310", "D3320", "D3330")),     # root canals
     ("Ortho", ("D8080", "D8090", "D8070")),    # comprehensive ortho
+    # 12/09 (user, mail "Waiting Period Consideration While Creating New Plans
+    # in Sabrina"): the form's other Applies To options too.
+    ("Perio", ("D4341", "D4342", "D4260")),    # scaling / root planing, osseous surgery
+    ("O.S", ("D7210", "D7240", "D7140")),      # extractions
 )
 
 

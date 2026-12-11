@@ -60,25 +60,34 @@ def _cigna_fl_row(portal_raw: dict, codes: tuple[str, ...]) -> dict | None:
 
 
 def _cigna_preventive_pct(portal_raw: dict) -> str | None:
-    """The plan's in-network Preventive percentage, as the plan pays it."""
+    """
+    The plan's Preventive percentage, as the plan pays it, for the network the
+    crawl ran on (the Plan View dropdown — Out-of-Network / OONET included,
+    BPO feedback 12/09). A row for another network is used only when the
+    export has none for the crawled network.
+    """
     raw = _cigna_export(portal_raw)
     if not raw:
         return None
+    selected = raw.get("selected_network") or (raw.get("plan_details") or {}).get("network") or {}
+    wanted = {str(selected.get(key) or "").strip().upper()
+              for key in ("id", "name") if str(selected.get(key) or "").strip()}
+    fallback = None
     for row in raw.get("coinsurance") or []:
         if not isinstance(row, dict):
             continue
         category = str(row.get("category", "")).lower()
         if "preventive" not in category and "preventative" not in category:
             continue
-        network = str(_coalesce_keys(row, "network", "network_id") or "").upper()
-        if "OON" in network:                      # in-network percentage
-            continue
         member = _num_pct(row.get("patient_pays"))
         if member is None:
             continue
-        plan = 100 - member
-        return f"{plan:g}%"
-    return None
+        plan = f"{100 - member:g}%"
+        network = {str(row.get(key) or "").strip().upper() for key in ("network", "network_id")}
+        if not wanted or wanted & network:
+            return plan
+        fallback = fallback or plan
+    return fallback
 
 
 def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,

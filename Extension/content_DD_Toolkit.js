@@ -118,10 +118,25 @@
     if (MANDATORY_PROCEDURE_CODES.length !== 236) {
         console.error("Delta Toolkit requirements configuration missing/invalid; expected 236 mandatory codes.");
     }
-    const PROCEDURE_CODES = Object.freeze([...new Set([
+    const TOOLKIT_ALL_PROCEDURE_CODES = Object.freeze([...new Set([
         ...MANDATORY_PROCEDURE_CODES,
         ...SUPPLEMENTAL_PROCEDURE_CODES
     ])].sort());
+    // The codes this crawl looks up (one API request each): set at START_CRAWL
+    // from the client saved in the extension popup (12/09), which sends that
+    // client's codes (client_codes.js); only those in the list above are looked
+    // up. No codes sent ("Other client (all codes)", no saved client): all.
+    let PROCEDURE_CODES = TOOLKIT_ALL_PROCEDURE_CODES;
+    let scrapedForClient = null;
+
+    function useClientCodes(client, clientCodes) {
+        scrapedForClient = client || null;
+        const wanted = new Set(toArray(clientCodes).map(code => String(code).trim().toUpperCase()));
+        PROCEDURE_CODES = wanted.size
+            ? Object.freeze(TOOLKIT_ALL_PROCEDURE_CODES.filter(code => wanted.has(code)))
+            : TOOLKIT_ALL_PROCEDURE_CODES;
+        if (wanted.size) console.info(`Delta Toolkit: ${client?.name || "Saved client"}: looking up ${PROCEDURE_CODES.length} of ${TOOLKIT_ALL_PROCEDURE_CODES.length} codes`);
+    }
     const LEGACY_CATEGORY_CODES = Object.freeze({
         EXAMS: ["D0180", "D0120", "D0140", "D0150"],
         DIAGNOSTIC: ["D0210", "D0220", "D0230", "D0240", "D0272", "D0274", "D0330", "D0364", "D0367", "D0431"],
@@ -409,7 +424,8 @@
                     sendPopupStatus(`Starting the ${choice.name} crawl…`, "working");
                     window.postMessage({
                         source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key,
-                        planNetwork: choice.planNetwork || null
+                        planNetwork: choice.planNetwork || null,
+                        client: request.client || null, clientCodes: request.clientCodes || []
                     }, window.location.origin);
                 });
                 return false;
@@ -553,7 +569,10 @@ text.textContent = "Which of this plan's networks does the office participate in
                 });
             });
 
-            chrome.runtime.sendMessage({ type: "SCRAPE_DONE", carrier: "delta_toolkit", data: buildWorkbookOnlyOutput(data) });
+            chrome.runtime.sendMessage({
+                type: "SCRAPE_DONE", carrier: "delta_toolkit",
+                data: { ...buildWorkbookOnlyOutput(data), scraped_for_client: data?.scraped_for_client || null }
+            });
         }
     }
 
@@ -1070,6 +1089,7 @@ text.textContent = "Which of this plan's networks does the office participate in
                     requestId: message.requestId,
                     status: "[+] Delta Toolkit crawl requested. Validating member/API context…"
                 });
+                useClientCodes(message.client, message.clientCodes);
                 startCrawl(state, nativeFetch, message.requestId, message.network, message.planNetwork).catch(error => {
                     setStatus(state, error.message, "error", { state: "FAILED" });
                     postPageMessage("ERROR", { requestId: message.requestId, error: error.message });
@@ -3635,6 +3655,7 @@ text.textContent = "Which of this plan's networks does the office participate in
 
         const outputBody = {
             source: "Delta Dental Office Toolkit",
+            scraped_for_client: scrapedForClient,   // the client saved in the popup
             portal: location.hostname,
             page: "Member Details & Benefits",
             captured_at: new Date().toISOString(),
@@ -3649,7 +3670,9 @@ text.textContent = "Which of this plan's networks does the office participate in
                 extension_build_id: "1.35.28",
                 requirements_spec_version: TOOLKIT_REQUIREMENTS_SPEC?.source_workbook_sha256 || null,
                 extraction_scope: "GLOBAL_WORKBOOK_REQUIREMENTS",
-                selected_client_profile: { sheet_name: null, selection_method: null, status: "NOT_REQUIRED_GLOBAL_MODE" },
+                selected_client_profile: scrapedForClient
+                    ? { sheet_name: scrapedForClient.name, selection_method: "EXTENSION_POPUP", status: "SELECTED" }
+                    : { sheet_name: null, selection_method: null, status: "NOT_REQUIRED_GLOBAL_MODE" },
                 portal_context: {
                     member_identity_status: memberApiContext.matched ? "VERIFIED" : (patientName !== "N/A" ? "UNVERIFIED" : "NOT_RETURNED"),
                     plan_context_status: state.procedureTemplate ? "CAPTURED" : "NOT_RETURNED",
@@ -3729,7 +3752,10 @@ text.textContent = "Which of this plan's networks does the office participate in
             }];
         }));
         const returnedApiCodes = new Set(rawByCode.keys ? [...rawByCode.keys()] : []);
-        const mandatoryCodesNotAttempted = MANDATORY_PROCEDURE_CODES.filter(code => !returnedApiCodes.has(code));
+        // Codes this crawl meant to look up and got nothing back for (a saved
+        // client's crawl only looks up that client's codes).
+        const mandatoryCodesNotAttempted = MANDATORY_PROCEDURE_CODES.filter(code =>
+            PROCEDURE_CODES.includes(code) && !returnedApiCodes.has(code));
         const pdfOnlyCodes = mergedProcedureRows.filter(row => row?.result_source === "PDF_ONLY").map(row => normalizeCode(row.procedureCode));
         const pdfSupplementedApiFailureCodes = mergedProcedureRows
             .filter(row => /^PDF_WITH_API_(?:FAILURE|UNAVAILABLE)$/.test(String(row?.result_source || "")))

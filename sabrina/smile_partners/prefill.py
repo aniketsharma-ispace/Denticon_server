@@ -586,8 +586,15 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             extras = reader(values.get("_view") or {}, values) or []
         except Exception:          # a form-only extra must never sink the fill
             extras = []
+        plain = []
         for item in extras:
             if item.get("question"):
+                # "replace": the carrier's answer takes the place of the spec's
+                # (no value: the question is left blank).
+                if item.pop("replace", False):
+                    questions = [q for q in questions if q.get("question") != item["question"]]
+                    if item.get("value") in (None, ""):
+                        continue
                 questions.append(item)
             elif item.get("code") and item.get("column"):
                 # The carrier's own reading wins over the spec's for this cell
@@ -598,9 +605,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                         continue
                 grid.append(item)
             else:
-                fields.append(item)
+                plain.append(item)
+        fields = _apply_field_extras(fields, plain)
 
-    grid, questions = _ortho_not_covered_blank(grid, questions)
+    # Every carrier (BPO feedback 12/08): Major not covered — D2740 filled as
+    # NC / 0% — leaves "Are Major Services Paid on Prep or Seat date?" blank.
+    if any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+           (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+           for g in grid):
+        questions = [q for q in questions if q.get("question") != GRID_QUESTIONS["major_paid_on"]]
+    # Aetna only (user 12/09): Cigna's not-covered ortho still fills 0.
+    if carrier in _ORTHO_BLANK_CARRIERS:
+        grid, questions = _ortho_not_covered_blank(grid, questions)
+    # Cigna (user 12/09): not-covered ortho fills 0 but Ortho Coverage's age stays blank.
+    elif carrier == "cigna":
+        grid = _ortho_not_covered_no_age(grid)
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -644,8 +663,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
 
 # Rows of the form left blank when the plan does not cover ortho (user 12/08):
-# Ortho Coverage (its % and age), D8090 and Ortho Payment Timing.
+# Ortho Coverage (its % and age), D8090 and Ortho Payment Timing. Aetna only
+# (user 12/09: "blank in Aetna's case, not in Cigna's"); every other carrier
+# fills not-covered ortho as 0 / Age 0.
 _ORTHO_ROW_CODES = ("D8080", "D8090")
+_ORTHO_BLANK_CARRIERS = {"aetna"}
 
 
 def _ortho_not_covered_blank(grid: list, questions: list) -> tuple[list, list]:
@@ -662,6 +684,15 @@ def _ortho_not_covered_blank(grid: list, questions: list) -> tuple[list, list]:
     questions = [q for q in questions if q.get("question") != "OrthoPaymentTiming"
                  and q.get("code") not in _ORTHO_ROW_CODES]
     return grid, questions
+
+
+def _ortho_not_covered_no_age(grid: list) -> list:
+    """Ortho Coverage reads 0: drop its Age Limit (blank, not 0); the % and D8090 stay 0."""
+    ortho_pct = next((g["value"] for g in grid
+                      if g["code"] == "D8080" and g["column"] == "percentage"), None)
+    if str(ortho_pct or "").strip() not in ("0", "0%", "NC"):
+        return grid
+    return [g for g in grid if not (g["code"] == "D8080" and g["column"] == "ageLimit")]
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
@@ -740,6 +771,21 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
     return out
+
+
+def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
+    """
+    form_only's plain fields. One with "replace": True takes the place of the
+    field of the same name the spec read (12/09); with no value, that field is
+    dropped and left blank on the form. The others are added.
+    """
+    for item in extras:
+        if item.pop("replace", False):
+            fields = [f for f in fields if f["name"] != item["name"]]
+            if item.get("value") in (None, ""):
+                continue
+        fields.append(item)
+    return fields
 
 
 def _met_flags(values: dict) -> list[dict]:

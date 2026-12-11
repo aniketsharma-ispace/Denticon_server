@@ -104,10 +104,10 @@ def test_star_keeps_12_02_pairs_only():
     assert h["D1208"] == set() and h["D0274"] == set()
 
 
-# ── Preventative Included in Yearly Max: MAXAdvantage as it reads (kept) ───
+# ── Preventative Included in Yearly Max: the inverse of MAXAdvantage (12/08) ─
 
-@pytest.mark.parametrize("flag", ["Yes", "No"])
-def test_max_advantage_read_as_is(flag):
+@pytest.mark.parametrize("flag, want", [("Yes", "No"), ("No", "Yes")])
+def test_max_advantage_inverted(flag, want):
     norm = smile_mo._normalize_dd_mo_portal(_export([], max_advantage=flag))
     from sabrina.smile_partners.carriers.delta_mo.rules import _mo_prev_in_max
-    assert _mo_prev_in_max(norm) == flag
+    assert _mo_prev_in_max(norm) == want

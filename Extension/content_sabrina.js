@@ -462,11 +462,68 @@
     return null;
   }
 
+  // ── a plain field by the label beside it ──────────────────────────────────
+  // Jefferson's form (12/11, Cigna fill report): "Does Plan has OON
+  // Benefits?" and "Does Missing Tooth Clause Apply?" were "not on this form"
+  // while "DOES THE PLAN HAS OON COVERAGE?" and "DOES MISSING TOOTH CLAUSE
+  // APPLY?" stayed blank: plain fields under names the server doesn't know.
+  // The server then sends `field_labels`, the label as the Still blank list
+  // prints it (labelOf); tried only after the name, and only for an item
+  // that has them (Jefferson's server is the only one sending them).
+  // <plain-field-labels>
+  function matchFieldLabel(labels, candidates) {
+    if (!labels || !labels.length) return null;
+    for (const label of labels) {
+      const want = new RegExp("^" + labelKey(label).split("*").join(".*") + "$");
+      const hit = candidates.find(c => c.key && want.test(c.key));
+      if (hit) return hit.el;
+    }
+    return null;
+  }
+  // </plain-field-labels>
+  let fieldIndex = null;                      // rebuilt with labelIndex
+  function fieldByFormLabel(labels) {
+    if (!labels || !labels.length) return null;
+    if (!fieldIndex) {
+      fieldIndex = [...document.querySelectorAll("input[name], select[name], textarea[name]")]
+        .filter(el => !el.closest("#iap-sabrina-panel") && !GRID_NAME.test(el.name) && visible(el)
+                      && !/^(hidden|checkbox|radio|button|submit)$/i.test(el.type || ""))
+        .map(el => ({ el, key: labelKey(labelOf(el)).replace(/\*/g, "") }));
+    }
+    return matchFieldLabel(labels, fieldIndex);
+  }
+  const fieldEl = f => byName(f.name) || fieldByFormLabel(f.field_labels);
+
   // Grid cells and questions not on the page at the first pass, to try again
   // on each SPECIALITIES tab (fillOnTabs):
   // { byName, byLabel, value, key, label, overwrite, at }.
   let offPage = [];
   const findCell = m => m.byName() || m.byLabel();
+
+  // <existing-plan-amounts>
+  // Sabrina keeps a used / met amount only when the plan amount beside it is
+  // at least as large (its form rules: Yearly Max >= Yearly Max Used, Family
+  // Deductible >= Family Met Amount, ...; a blank plan amount counts as 0 and
+  // the used amount is cleared). "Fill as Existing plan" fills visit fields
+  // only, so on a plan whose form had no Yearly Max or deductibles the used
+  // and met amounts were thrown away (12/09, DD Toolkit 377960944: Yearly Max
+  // Used 128.80 left blank). The plan amount is filled too, only where the
+  // form has it blank (an amount already on the plan stays).
+  const PLAN_AMOUNT_FOR = {
+    "benefitsInfo.yearlyMaxUsed": "insuranceDetails.yearlyMaxAmount",
+    "benefitsInfo.individualMetAmount": "insuranceDetails.individualDeductible",
+    "benefitsInfo.familyMetAmount": "insuranceDetails.familyDeductible",
+    "benefitsInfo.orthoUsedAmount": "benefitsInfo.orthoMaximumAmount",
+    "benefitsInfo.orthoDedMetAmount": "benefitsInfo.orthoDedAmount",
+  };
+  function existingPlanAmounts(fields, blankOnForm) {
+    const visit = new Set(fields.filter(f => f.level === "appointment" && f.value !== "" && f.value != null)
+                                .map(f => f.name));
+    const needed = new Set(Object.entries(PLAN_AMOUNT_FOR)
+                                 .filter(([used]) => visit.has(used)).map(([, plan]) => plan));
+    return fields.filter(f => f.level !== "appointment" && needed.has(f.name) && blankOnForm(f.name));
+  }
+  // </existing-plan-amounts>
 
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
@@ -476,19 +533,25 @@
     const log = [];
     offPage = [];
     labelIndex = null;
+    fieldIndex = null;
     const cell = (m) => {
       const el = findCell(m);
       if (!el) offPage.push(Object.assign(m, { at: log.length }));
       fillOne(el, m.value, m.key, m.label, m.overwrite, log);
     };
-    const isSelect = n => byName(n)?.tagName === "SELECT";
+    const isSelect = f => fieldEl(f)?.tagName === "SELECT";
+    // Existing plan: the plan amounts a filled used / met amount needs, where
+    // the form has them blank (12/09), before the amounts that need them.
+    const planAmounts = existing
+      ? existingPlanAmounts(prefill.fields || [], n => { const el = byName(n); return !!el && isEmpty(el); })
+      : [];
     // Dropdowns first: changing one can reset the amounts after it.
-    (prefill.fields || []).filter(wanted)
-      .sort((a, b) => (isSelect(a.name) ? 0 : 1) - (isSelect(b.name) ? 0 : 1))
-      .forEach(f => fillOne(byName(f.name), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
+    [...planAmounts, ...(prefill.fields || []).filter(wanted)]
+      .sort((a, b) => (isSelect(a) ? 0 : 1) - (isSelect(b) ? 0 : 1))
+      .forEach(f => fillOne(fieldEl(f), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
     (prefill.questions || []).filter(wanted)
       .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
-                           byLabel: () => byFormLabel(q.form_labels, null),
+                           byLabel: () => byFormLabel(q.form_labels, null) || fieldByFormLabel(q.field_labels),
                            value: q.value, key: "q:" + q.question, label: q.label || q.question,
                            overwrite: false }));
     (prefill.grid || []).filter(wanted)
@@ -571,6 +634,7 @@
   // since): fill them in place of their "not on this form" line.
   function fillMissed(log) {
     labelIndex = null;
+    fieldIndex = null;
     const still = [];
     for (const m of offPage) {
       const el = findCell(m);
@@ -607,6 +671,7 @@
                           gridOnPage().map(el => el.name).join("|") !== before, 3000);
       await sleep(300);
       labelIndex = null;
+      fieldIndex = null;
       const still = [];
       for (const m of offPage) {
         const el = findCell(m);

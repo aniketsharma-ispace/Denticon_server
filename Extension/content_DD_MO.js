@@ -111,10 +111,25 @@
         ].map(normalizeCode).filter(Boolean))].sort();
     })());
 
-    // The ONLY procedure codes this scraper keeps (order preserved). Everything else
-    // returned by the portal API is dropped from the normalized coverage output.
-    const PROCEDURE_CODES = Object.freeze([...new Set([...SHEET_CODES, ...TOOLKIT_CODES])]);
-    const PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    // The codes this scraper keeps without a saved client (order preserved).
+    const BASE_PROCEDURE_CODES = Object.freeze([...new Set([...SHEET_CODES, ...TOOLKIT_CODES])]);
+
+    // The ONLY procedure codes this scraper keeps: the list above plus the saved
+    // client's codes it lacks (12/09: the popup sends that client's codes with
+    // START_CRAWL), appended after the others. Everything else returned by the
+    // portal API is dropped from the normalized coverage output. The portal
+    // answers every code in one request, so no extra request is made.
+    let PROCEDURE_CODES = BASE_PROCEDURE_CODES;
+    let PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    let scrapedForClient = null;
+
+    function useClientCodes(client, clientCodes) {
+        scrapedForClient = client || null;
+        const extra = [...new Set((Array.isArray(clientCodes) ? clientCodes : [])
+            .map(normalizeCode).filter(code => /^D\d{4}$/.test(code) && !BASE_PROCEDURE_CODES.includes(code)))];
+        PROCEDURE_CODES = Object.freeze([...BASE_PROCEDURE_CODES, ...extra]);
+        PROCEDURE_CODE_SET = new Set(PROCEDURE_CODES);
+    }
 
     // Retained category/label metadata for the requested procedure-code set.
     const CATEGORY_CODES = Object.freeze({
@@ -315,7 +330,10 @@
                         // STARTED and ERROR answer the popup through sendPopupStatus too.
                         pendingStarts.set(requestId, { sendResponse: () => {}, timer });
                         sendPopupStatus(`Starting the ${choice.name} crawl…`, "working");
-                        window.postMessage({ source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key }, window.location.origin);
+                        window.postMessage({
+                            source: EXT_SOURCE, type: "START_CRAWL", requestId, network: choice.key,
+                            client: request.client || null, clientCodes: request.clientCodes || []
+                        }, window.location.origin);
                     });
                 });
                 return true;
@@ -626,7 +644,7 @@
 
     // Find the enrollee the portal is showing by replaying summary-general for every identity the portal
     // itself used in this session and keeping the one whose returned name equals the dropdown selection.
-    async function resolveSelectedMember(state, nativeFetch, label) {
+    async function resolveSelectedMember(state, nativeFetch, label, role) {
         const url = `${state.benefitsBase}summary-general`;
         const getAuth = () => state.auth;
         const candidates = [];
@@ -671,8 +689,8 @@
             harvestMembers(state, resp);
             const row = selectedGeneralRow(Array.isArray(resp) ? resp : [], c.enrolleeId);
             const returned = row ? buildPatientName(row) : "(none)";
-            tried.push(`${c.enrolleeId} -> ${returned}`);
-            if (row && sameName(label, returned)) return c;
+            tried.push(`${c.enrolleeId} -> ${returned} (${row?.relationshipDescription || "?"})`);
+            if (row && sameName(label, returned) && roleMatches(row, role)) return c;
         }
         console.warn("DD MO: no captured identity matched the dropdown selection. Tried:", tried, "Selected:", label);
         return null;
@@ -681,6 +699,20 @@
     function nameTokens(text) {
         return String(text ?? "").toUpperCase().replace(/[^A-Z' -]/g, " ").split(/[\s]+/).filter(Boolean);
     }
+
+    // <ddmo-member-role>
+    // A dependent can carry the subscriber's name (12/10, appointment 360512):
+    // the name alone let the subscriber's record (Self) pass for the dependent
+    // shown on screen. The record must also have the role the radios show:
+    // Dependent → anything but Self, Subscriber → Self. An unknown role or
+    // relationship does not block the match.
+    function roleMatches(row, role) {
+        const rel = String(row?.relationshipDescription ?? "").trim();
+        if (!role || !rel) return true;
+        const isSelf = /^(?:self|subscriber)$/i.test(rel);
+        return role === "dependent" ? !isSelf : role === "subscriber" ? isSelf : true;
+    }
+    // </ddmo-member-role>
 
     function sameName(a, b) {
         const x = nameTokens(a), y = nameTokens(b);
@@ -739,6 +771,13 @@
 
     function shownMemberLabel() {
         return selectedDependentLabel() || selectedSubscriberLabel();
+    }
+
+    // Which radio the shown member is under: "dependent", "subscriber" or null.
+    function shownMemberRole() {
+        if (selectedDependentLabel()) return "dependent";
+        if (selectedSubscriberLabel()) return "subscriber";
+        return null;
     }
 
     function findInDirectory(state, label) {
@@ -835,6 +874,7 @@
                     return;
                 }
                 postPageMessage("STARTED", { requestId: message.requestId, status: `[+] DD MO crawl requested (${choice.name}). Fetching member benefits…` });
+                useClientCodes(message.client, message.clientCodes);
                 startCrawl(state, nativeFetch, message.requestId, choice).catch(error => {
                     state.activeRun = null;
                     setStatus("[!] " + error.message, "error", { state: "FAILED" });
@@ -873,12 +913,13 @@
         harvestPortalMemberOptions(state);
 
         const portalLabel = shownMemberLabel();
+        const portalRole = portalLabel ? shownMemberRole() : null;
         const run = { requestId, startedAt: Date.now(), acknowledged: false };
         state.activeRun = run;
         let ctx = { ...state.ctx };
         if (portalLabel) {
             setStatus("Matching the member shown in the portal…", "working", { state: "RUNNING" });
-            const match = await resolveSelectedMember(state, nativeFetch, portalLabel);
+            const match = await resolveSelectedMember(state, nativeFetch, portalLabel, portalRole);
             if (!match) {
                 throw new Error("Could not match the member shown in the portal. Select the member again, wait for the page to finish loading, then retry.");
             }
@@ -923,7 +964,7 @@
         if (portalLabel && Array.isArray(raw.general)) {
             const row = raw.general.find(r => String(r.enrolleeId) === String(ctx.enrolleeId));
             const returned = row ? `${row.firstName || ""} ${row.lastName || ""}`.trim() : "";
-            if (!row || !sameName(portalLabel, returned)) {
+            if (!row || !sameName(portalLabel, returned) || !roleMatches(row, portalRole)) {
                 throw new Error("The member returned by the portal does not match the member shown on screen. Nothing was saved. Select the member again and retry.");
             }
         }
@@ -1072,6 +1113,7 @@
         return {
             source: "Delta Dental of Missouri Provider Portal",
             carrier: CARRIER,
+            scraped_for_client: scrapedForClient,   // the client saved in the popup
             extracted_at: new Date().toISOString(),
             // The network picked before the crawl; every figure below is that network's.
             network_choice: choice.key,
