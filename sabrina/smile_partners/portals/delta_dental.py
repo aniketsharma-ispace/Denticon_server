@@ -5,8 +5,9 @@ Recognizes the provider-portal export, translates it into the shared contract,
 and applies the corrections that only make sense for this carrier.
 """
 
+import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .common import _blank_present_end_date, _dollar
 
@@ -519,6 +520,28 @@ def _dd_names_network(records, network):
         _dd_network_kind(n) == kind for r in records for n in (r.get('networks') or []))
 
 
+def _dd_plan_year_start(start, end):
+    """
+    The plan year's first day, from an accumulation period printed on the
+    Overview. A period longer than a year is a carryover deductible's
+    (10/1/2025 - 12/31/2026: the last quarter of 2025 counts toward 2026):
+    it ends with the plan year, which began a year before the day after its
+    end (1/1/2026). Any other period starts the plan year.
+    """
+    def _parse(text):
+        for fmt in ('%m/%d/%Y', '%m/%d/%y'):
+            try:
+                return datetime.strptime(text, fmt)
+            except ValueError:
+                pass
+        return None
+    s, e = _parse(start), _parse(end)
+    if not s or not e or (e - s).days <= 366:
+        return start
+    first = e + timedelta(days=1)
+    return f'{first.month}/{first.day}/{first.year - 1}'
+
+
 def _dd_amount(value):
     """A printed dollar amount as a number, for choosing between records."""
     m = re.search(r'\d[\d,]*(?:\.\d+)?', str(value or ''))
@@ -768,14 +791,46 @@ def _normalize_dd_portal(raw):
     # year turns over. Published as a Benefit Period provision so the shared
     # reader prefers it over the member's effective date, which is merely when
     # this member joined.
-    period = re.search(r'\((\d{1,2}/\d{1,2}/\d{2,4})\s*-\s*(\d{1,2}/\d{1,2}/\d{2,4})\)',
-                       str(annual.get('type') or ''))
+    #
+    # A plan with no annual maximum (user 12/11, appt 369082: September, the
+    # member's effective month, for a January plan) still prints the period on
+    # its deductible, or on another maximum: that one is read instead. With no
+    # period anywhere, benefit limitations that count only "within a calendar
+    # year" make it a calendar-year plan, as the Fill Form's Calendar/Fiscal
+    # Year already reads them.
+    period_re = r'\((\d{1,2}/\d{1,2}/\d{2,4})\s*-\s*(\d{1,2}/\d{1,2}/\d{2,4})\)'
+    period_record = annual
+    period = re.search(period_re, str(annual.get('type') or ''))
+    if not period:
+        # A carryover deductible's period begins in the carryover quarter, so
+        # a plan-year record ("Calendar …", "Contract …") is preferred.
+        dated = [r for r in list(maximums) + list(deductibles)
+                 if isinstance(r, dict) and re.search(period_re, str(r.get('type') or ''))]
+        dated.sort(key=lambda r: 'carryover' in str(r.get('type') or '').lower())
+        if dated:
+            period_record = dated[0]
+            period = re.search(period_re, str(period_record.get('type') or ''))
+    period_start = _dd_plan_year_start(period.group(1), period.group(2)) if period else ''
+    # Calendar or not: the annual maximum's name, as before; with no annual
+    # maximum, the name of the record the period came from, or a period
+    # running January to December (a carryover deductible's).
+    period_calendar = 'calendar' in str((annual or period_record).get('type') or '').lower()
+    if period and not annual and re.match(r'0?1/0?1/', period_start) \
+            and re.match(r'12/31/', period.group(2)):
+        period_calendar = True
     if period:
-        kind = 'CALENDAR YEAR' if 'calendar' in str(annual.get('type') or '').lower() else 'PLAN YEAR'
+        kind = 'CALENDAR YEAR' if period_calendar else 'PLAN YEAR'
         provisions.append({
             'rule': 'Benefit Period',
-            'value': f'{kind} Start Date: {period.group(1)} End Date: {period.group(2)}',
+            'value': f'{kind} Start Date: {period_start} End Date: {period.group(2)}',
         })
+    else:
+        limits = json.dumps(tabs.get('benefits_search') or [])
+        calendar = bool(re.search(r'\bcalendar\s+year\b', limits, re.IGNORECASE))
+        fiscal = bool(re.search(r'\b(?:contract|benefit|plan|policy|fiscal)\s+year\b', limits, re.IGNORECASE))
+        if calendar and not fiscal:
+            period_calendar = True
+            provisions.append({'rule': 'Benefit Period', 'value': 'CALENDAR YEAR'})
 
     # ── service history, shared across codes ───────────────────────────────
     # A Delta limitation covers a set of codes and names them: "Limitation may
@@ -952,10 +1007,12 @@ def _normalize_dd_portal(raw):
             # When the benefit year began ("(1/1/2026 - 12/31/2026)" on the
             # annual maximum) and when the portal was read — the window a
             # service date has to fall in to count against a frequency.
-            'benefit_period_start': period.group(1) if period else '',
+            'benefit_period_start': period_start,
             # "Calendar Individual Maximum …" — a calendar-year plan. Anything
             # else (plan, fiscal or contract year) is not.
-            'benefit_period_calendar': 'calendar' in str(annual.get('type') or '').lower(),
+            # (Read off the deductible's period when the plan has no annual
+            # maximum, 12/11.)
+            'benefit_period_calendar': period_calendar,
             'scraped_on': str(raw.get('timestamp') or ''),
             'annual_treatment_types': annual.get('treatment_types') or [],
             'lifetime_treatment_types': lifetime.get('treatment_types') or [],
@@ -965,6 +1022,10 @@ def _normalize_dd_portal(raw):
             'ortho_deductible': _ortho_deductible(),
             # The scraper found the Deductibles table (it may still be empty).
             'deductible_table_read': isinstance(overview.get('deductibles'), list),
+            # Plan Provisions was read (it has rows): a plan with no COB row
+            # there is Standard (user 12/11).
+            'plan_provisions_read': any(isinstance(r, dict) and r.get('provision_name')
+                                        for r in tabs.get('plan_provisions') or []),
             # The Overview tab's tables were read at all. An export where they
             # never loaded carries none of maximums / deductibles / overview.
             'overview_read': any(isinstance(overview.get(k), list)

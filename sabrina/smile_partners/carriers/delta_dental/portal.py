@@ -256,6 +256,12 @@ def _portal_cob(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
         # raw text rather than silently claiming the portal said nothing.
         return str(prov.get("value", "")).strip() or None
 
+    # No COB row on Plan Provisions: Delta Dental's default, Standard (user
+    # 12/11; replaces 12/10's blank for appt 369153, whose only nearby row is
+    # "Group Internal Dual Coverage"). Audit and Fill Form, as Cigna's and DD
+    # RI's defaults. A tab that was never read says nothing.
+    if ((portal_raw or {}).get("_dd_meta") or {}).get("plan_provisions_read"):
+        return "Standard"
     return None
 
 
