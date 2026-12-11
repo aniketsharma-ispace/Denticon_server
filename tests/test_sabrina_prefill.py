@@ -628,11 +628,13 @@ del ml_oon_ded["metlife_data"]["financials_network"]
 check("MetLife: cards' network not recorded → both columns count, as before",
       field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
 
-# BPO 12/10 (appointment 379509, replacing 12/07 for the Fill Form): "D1110 &
-# D4910 shares frequency, however AI missed to capture history for D4910".
-# Cleanings and Periodontal Maintenance "This plan combines …" shares History at
-# any combined limit, "The combined limit is 0" included (each code's History
-# is every date either carries); the audit keeps the 11/20 rule (above 0 only).
+# Cleanings and Periodontal Maintenance "This plan combines … The combined limit
+# is N" shares D1110 / D4910 History (each code's History is every date either
+# carries) only when N is above 0. User 12/11 (appointments 368242 / 368892):
+# "As per website D1110 & D4910 does not share frequency, however AI Extension
+# updated history for D4910 from D1110 … If value is 0 then it doesn't share
+# frequency but if it more than 0 then it is". That reverses BPO 12/10
+# (appointment 379509, which shared at 0) and matches the audit's 11/20 rule.
 # D5899 "We cannot currently provide coverage information …" is NC (12/07).
 ml5 = _c25.deepcopy(ML)
 ml5["metlife_data"]["provisions"].append({"rule": "Cleanings and Periodontal Maintenance", "value":
@@ -642,23 +644,14 @@ ml5["benefit_coverage"]["procedures"] += [
     dict(_ml_proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="11/19/26"),
     _ml_proc("D5899", "We cannot currently provide coverage information on the details shared.", "N/A", "")]
 r_ml5 = build_prefill(ml5, "In")
-check("MetLife: combined limit 0 → D1110 / D4910 still share: D4910 History is D1110's date (BPO 12/10)",
-      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+check("MetLife: combined limit 0 → D1110 / D4910 don't share: D4910 keeps its own NH (user 12/11)",
+      [cell(r_ml5, "D1110", "history"), cell(r_ml5, "D4910", "history")], ["11/19/2026", "NH"])
 ml5r = _c25.deepcopy(ml5)
 _ml5r = {p["procedure_code"]: p for p in ml5r["benefit_coverage"]["procedures"]}
 _ml5r["D1110"]["late_date_of_service"] = "—"
 _ml5r["D4910"]["late_date_of_service"] = "03/02/26"
-check("MetLife: shared both ways: D4910's date fills D1110's blank History",
-      [cell(build_prefill(ml5r, "In"), c, "history") for c in ("D1110", "D4910")], ["03/02/2026", "03/02/2026"])
-ml5nc = _c25.deepcopy(ml5)
-next(p for p in ml5nc["benefit_coverage"]["procedures"] if p["procedure_code"] == "D4910").update(
-    frequency_limit="*NOT COVERED", benefit_level="N/A")
-check("MetLife: a not-covered D4910 takes no shared date (no frequency to share): NH",
-      cell(build_prefill(ml5nc, "In"), "D4910", "history"), "NH")
-ml5x = _c25.deepcopy(ml5)
-ml5x["metlife_data"]["provisions"][-1]["value"] = "This plan does not combine the frequency limitation …"
-check("MetLife: 'does not combine' → each code keeps its own History",
-      cell(build_prefill(ml5x, "In"), "D4910", "history"), "NH")
+check("MetLife: combined limit 0 → D4910's date stays off D1110 (user 12/11)",
+      [cell(build_prefill(ml5r, "In"), c, "history") for c in ("D1110", "D4910")], ["NH", "03/02/2026"])
 check("MetLife: 'cannot currently provide coverage information' → D5899 NC / 0 (BPO 12/07)",
       [cell(r_ml5, "D5899", "percentage"), cell(r_ml5, "D5899", "frequency")], ["0", "NC"])
 check("MetLife: a stated *NOT COVERED is still 0 / NC",
@@ -669,10 +662,37 @@ ml5b["metlife_data"]["provisions"][-1]["value"] = ml5b["metlife_data"]["provisio
 r_ml5b = build_prefill(ml5b, "In")
 check("MetLife: combined limit 4 → D1110 / D4910 share: D4910 History is D1110's date (BPO 12/07)",
       [cell(r_ml5b, "D1110", "history"), cell(r_ml5b, "D4910", "history")], ["11/19/2026", "11/19/2026"])
+ml5br = _c25.deepcopy(ml5b)
+_ml5br = {p["procedure_code"]: p for p in ml5br["benefit_coverage"]["procedures"]}
+_ml5br["D1110"]["late_date_of_service"] = "—"
+_ml5br["D4910"]["late_date_of_service"] = "03/02/26"
+check("MetLife: combined limit 4 → shared both ways: D4910's date fills D1110's blank History",
+      [cell(build_prefill(ml5br, "In"), c, "history") for c in ("D1110", "D4910")], ["03/02/2026", "03/02/2026"])
+# A not-covered D4910 takes no date from the Fill Form's own share. The audit's
+# share (_portal_for_sheet, above 0) still stamps it afterwards, as on master
+# before 12/11: open, the old check ran at limit 0 and never reached it.
+from sabrina.smile_partners.carriers.metlife.prefill import prefill_export as _ml_prefill_export   # noqa: E402
+ml5nc = _c25.deepcopy(ml5b)
+next(p for p in ml5nc["benefit_coverage"]["procedures"] if p["procedure_code"] == "D4910").update(
+    frequency_limit="*NOT COVERED", benefit_level="N/A")
+check("MetLife: the Fill Form's share gives a not-covered D4910 no date (no frequency to share)",
+      next(p["late_date_of_service"] for p in _ml_prefill_export(ml5nc)["benefit_coverage"]["procedures"]
+           if p["procedure_code"] == "D4910"),
+      next(p["late_date_of_service"] for p in ml5nc["benefit_coverage"]["procedures"]
+           if p["procedure_code"] == "D4910"))
+ml5x = _c25.deepcopy(ml5b)
+ml5x["metlife_data"]["provisions"][-1]["value"] = "This plan does not combine the frequency limitation …"
+check("MetLife: 'does not combine' → each code keeps its own History",
+      cell(build_prefill(ml5x, "In"), "D4910", "history"), "NH")
+ml5n = _c25.deepcopy(ml5b)
+ml5n["metlife_data"]["provisions"][-1]["value"] = (
+    "This plan combines the frequency limitation for cleanings and periodontal maintenance visits.")
+check("MetLife: combines but no limit stated → each code keeps its own History",
+      cell(build_prefill(ml5n, "In"), "D4910", "history"), "NH")
 check("MetLife: shared history leaves each code's own Frequency",
       [cell(r_ml5b, "D1110", "frequency"), cell(r_ml5b, "D4910", "frequency")],
       [cell(r_ml5, "D1110", "frequency"), cell(r_ml5, "D4910", "frequency")])
-ml6 = _c25.deepcopy(ml5)
+ml6 = _c25.deepcopy(ml5b)
 ml6["metlife_data"]["provisions"] = ml6["metlife_data"]["provisions"][:3]
 check("MetLife: no combined provision → each code keeps its own history",
       cell(build_prefill(ml6, "In"), "D4910", "history"), "NH")

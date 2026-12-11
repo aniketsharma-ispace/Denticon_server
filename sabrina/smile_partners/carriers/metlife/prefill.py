@@ -67,11 +67,12 @@ def form_frequency(value) -> str | None:
 #    one fills the other's blank History (BPO 12/10, appointment 379509: "D1110
 #    & D4910 shares frequency, however AI missed to capture history for
 #    D4910"). Frequencies stay as MetLife states each code.
-#      - D1110 / D4910 whenever Plan Provisions › Cleanings and Periodontal
-#        Maintenance says the plan combines them, whatever combined limit it
-#        states. "The combined limit is 0" now shares too (12/07 had it not
-#        share; every stored scrape that left one of the two blank was a
-#        limit-0 plan). The audit keeps the 11/20 team rule (above 0 only).
+#      - D1110 / D4910 when Plan Provisions › Cleanings and Periodontal
+#        Maintenance states a combined limit above 0 ("The combined limit is
+#        4"). "The combined limit is 0" means they do not share (user 12/11,
+#        appointments 368242 / 368892: "As per website D1110 & D4910 does not
+#        share frequency, however AI Extension updated history for D4910 from
+#        D1110"), which reverses 12/10 and matches the audit's 11/20 rule.
 #      - D0140 / D0150 when D0140's footnote says "Problem focused/limited oral
 #        exams share frequency with comprehensive oral exams" (one plan shape
 #        dates D0150 only). "… do not share …" leaves each its own.
@@ -96,12 +97,20 @@ _ORTHO_ROW_CODES = ("D8080", "D8090")
 
 
 def _cleanings_perio_combined(portal_raw: dict) -> bool:
-    """Plan Provisions › Cleanings and Periodontal Maintenance says the plan combines them."""
+    """
+    Plan Provisions › Cleanings and Periodontal Maintenance combines them with
+    a combined limit above 0. A limit of 0, no limit stated, or "does not
+    combine" is no sharing (user 12/11).
+    """
+    from .portal import _cleaning_perio_combined_limit
     ml = (portal_raw or {}).get("metlife_data") or {}
     for prov in (ml.get("provisions") or []):
         if isinstance(prov, dict) and _CLEANINGS_PERIO_RULE in str(prov.get("rule") or "").lower():
             text = str(prov.get("value") or "")
-            return bool(_COMBINES_RE.search(text)) and not _NOT_COMBINED_RE.search(text)
+            if not _COMBINES_RE.search(text) or _NOT_COMBINED_RE.search(text):
+                return False
+            limit = _cleaning_perio_combined_limit(portal_raw)
+            return bool(limit and limit > 0)
     return False
 
 
