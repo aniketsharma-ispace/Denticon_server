@@ -7,7 +7,7 @@ and applies the corrections that only make sense for this carrier.
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .common import _blank_present_end_date, _dollar
 
@@ -520,6 +520,28 @@ def _dd_names_network(records, network):
         _dd_network_kind(n) == kind for r in records for n in (r.get('networks') or []))
 
 
+def _dd_plan_year_start(start, end):
+    """
+    The plan year's first day, from an accumulation period printed on the
+    Overview. A period longer than a year is a carryover deductible's
+    (10/1/2025 - 12/31/2026: the last quarter of 2025 counts toward 2026):
+    it ends with the plan year, which began a year before the day after its
+    end (1/1/2026). Any other period starts the plan year.
+    """
+    def _parse(text):
+        for fmt in ('%m/%d/%Y', '%m/%d/%y'):
+            try:
+                return datetime.strptime(text, fmt)
+            except ValueError:
+                pass
+        return None
+    s, e = _parse(start), _parse(end)
+    if not s or not e or (e - s).days <= 366:
+        return start
+    first = e + timedelta(days=1)
+    return f'{first.month}/{first.day}/{first.year - 1}'
+
+
 def _dd_amount(value):
     """A printed dollar amount as a number, for choosing between records."""
     m = re.search(r'\d[\d,]*(?:\.\d+)?', str(value or ''))
@@ -780,19 +802,27 @@ def _normalize_dd_portal(raw):
     period_record = annual
     period = re.search(period_re, str(annual.get('type') or ''))
     if not period:
-        for record in list(maximums) + list(deductibles):
-            found = isinstance(record, dict) and re.search(period_re, str(record.get('type') or ''))
-            if found:
-                period_record, period = record, found
-                break
+        # A carryover deductible's period begins in the carryover quarter, so
+        # a plan-year record ("Calendar …", "Contract …") is preferred.
+        dated = [r for r in list(maximums) + list(deductibles)
+                 if isinstance(r, dict) and re.search(period_re, str(r.get('type') or ''))]
+        dated.sort(key=lambda r: 'carryover' in str(r.get('type') or '').lower())
+        if dated:
+            period_record = dated[0]
+            period = re.search(period_re, str(period_record.get('type') or ''))
+    period_start = _dd_plan_year_start(period.group(1), period.group(2)) if period else ''
     # Calendar or not: the annual maximum's name, as before; with no annual
-    # maximum, the name of the record the period came from.
+    # maximum, the name of the record the period came from, or a period
+    # running January to December (a carryover deductible's).
     period_calendar = 'calendar' in str((annual or period_record).get('type') or '').lower()
+    if period and not annual and re.match(r'0?1/0?1/', period_start) \
+            and re.match(r'12/31/', period.group(2)):
+        period_calendar = True
     if period:
         kind = 'CALENDAR YEAR' if period_calendar else 'PLAN YEAR'
         provisions.append({
             'rule': 'Benefit Period',
-            'value': f'{kind} Start Date: {period.group(1)} End Date: {period.group(2)}',
+            'value': f'{kind} Start Date: {period_start} End Date: {period.group(2)}',
         })
     else:
         limits = json.dumps(tabs.get('benefits_search') or [])
@@ -977,7 +1007,7 @@ def _normalize_dd_portal(raw):
             # When the benefit year began ("(1/1/2026 - 12/31/2026)" on the
             # annual maximum) and when the portal was read — the window a
             # service date has to fall in to count against a frequency.
-            'benefit_period_start': period.group(1) if period else '',
+            'benefit_period_start': period_start,
             # "Calendar Individual Maximum …" — a calendar-year plan. Anything
             # else (plan, fiscal or contract year) is not.
             # (Read off the deductible's period when the plan has no annual

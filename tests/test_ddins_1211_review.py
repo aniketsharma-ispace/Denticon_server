@@ -182,6 +182,24 @@ def test_plan_month_from_contract_deductible_period():
     assert out["insuranceDetails.planMonth"] == "July"
 
 
+CARRYOVER = dict(DEDUCTIBLE, type="Carryover Individual Deductible Accumulation period for this program "
+                                  "(10/1/2025 - 12/31/2026)")
+
+
+def test_plan_month_from_carryover_deductible_is_the_plan_year():
+    # The carryover quarter (10/1/2025) is not the plan year: it ends 12/31/2026,
+    # so the year began 1/1/2026 (a real export's shape, its maximum removed).
+    out = _fill(_export(maximums=(LIFETIME,), deductibles=(CARRYOVER,)))
+    assert out["insuranceDetails.planMonth"] == "January"
+
+
+def test_plan_year_deductible_preferred_over_carryover():
+    ded = dict(DEDUCTIBLE, type="Contract Individual Deductible Accumulation period for this program "
+                                "(7/1/2026 - 6/30/2027)")
+    out = _fill(_export(maximums=(LIFETIME,), deductibles=(CARRYOVER, ded)))
+    assert out["insuranceDetails.planMonth"] == "July"
+
+
 def test_plan_month_from_calendar_year_limitations():
     out = _fill(_export(maximums=(LIFETIME,), deductibles=()))
     assert out["insuranceDetails.planMonth"] == "January"
