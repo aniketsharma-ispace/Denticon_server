@@ -136,6 +136,30 @@
       : m[3];
     return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${y}`;
   };
+  function identityMismatchDetails(formMemberId, formDob, portalMemberId, portalDob) {
+    const rows = [];
+    if (portalMemberId && normId(formMemberId) !== normId(portalMemberId)) {
+      rows.push({
+        label: "MEMBER#",
+        status: "mismatch",
+        value: `Fill Form: ${formMemberId || "not stated"}; portal: ${portalMemberId}`,
+      });
+    }
+    const formDate = normDate(formDob);
+    const portalDate = normDate(portalDob);
+    if (formDate && portalDate && formDate !== portalDate) {
+      rows.push({
+        label: "Patient DOB",
+        status: "mismatch",
+        value: `Fill Form: ${formDate}; portal: ${portalDate}`,
+      });
+    }
+    return rows;
+  }
+  if (typeof window.__IAP_SABRINA_TEST_HOOK__ === "function") {
+    window.__IAP_SABRINA_TEST_HOOK__({ identityMismatchDetails });
+    return;
+  }
   // The Fill Form page itself, whether or not its sections are open yet.
   const onFillForm = () => /fillform/i.test(location.pathname);
 
@@ -1017,7 +1041,7 @@
     clearTimeout(detailsTimer);
     detailsTimer = setTimeout(() => {
       const before = ui.$("dsum").textContent;
-      const blank = showDetails(lastDetails.log, lastDetails.prefill);
+      const blank = showDetails(lastDetails.log, lastDetails.prefill, lastDetails.options);
       if (ui.$("dsum").textContent !== before) {
         say(blank ? `${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details). Review, then Save or Submit.`
                   : "Nothing left blank. Review, then Save or Submit.", blank ? "warn" : "ok");
@@ -1028,19 +1052,21 @@
     if (e.target && e.target.closest && !e.target.closest("#iap-sabrina-panel")) recheckDetails();
   }, true));
 
-  function showDetails(log, prefill) {
-    lastDetails = { log, prefill };
+  function showDetails(log, prefill, options = {}) {
+    lastDetails = { log, prefill, options };
     // DD NJ only (PR #97): values for cells this form has no row for are not
     // listed under Details.
     const isNj = String(prefill.carrier || "").toLowerCase() === "delta_dental_nj";
     const issues = log.filter(r => !(isNj && r.status === "not on this form")
                                    && r.status !== "filled" && r.status !== "already same"
                                    && !(r.status === "not ticked" && tickedNow(r)));
-    const blankEls = stillBlank();
+    const blankEls = options.onlyMismatches ? [] : stillBlank();
     // A blank field the portal has a suggestion for: say it once, with the value.
     const hintFor = new Map();
-    Object.entries(prefill.hints || {}).forEach(([label, value]) =>
-      (HINT_FIELDS[label] || []).forEach(name => hintFor.set(name, value)));
+    if (!options.onlyMismatches) {
+      Object.entries(prefill.hints || {}).forEach(([label, value]) =>
+        (HINT_FIELDS[label] || []).forEach(name => hintFor.set(name, value)));
+    }
     const blank = blankEls.map(el => labelOf(el) + (hintFor.has(el.name) ? ` (portal says: ${hintFor.get(el.name)})` : ""));
     const list = ui.$("list");
     list.innerHTML = "";
@@ -1067,25 +1093,27 @@
     };
     blank.forEach((label, i) => blankLine(label, blankEls[i]));
     let extraBlank = 0;
-    Object.entries(BLANK_BY_LABEL).forEach(([label, re]) => {
-      const box = fieldByLabel(re);
-      if (box && boxEmpty(box)) { blankLine(label, box); extraBlank++; }
-    });
-    // Hints whose field isn't on this form at all: still worth showing.
-    Object.entries(prefill.hints || {}).forEach(([k, v]) => {
-      if ((HINT_FIELDS[k] || []).some(name => byName(name))) return;
-      const li = document.createElement("li");
-      li.textContent = `Pick yourself: ${k} = ${v}`;
-      list.appendChild(li);
-    });
-    (prefill.left_for_user || []).forEach(t => {
-      const fields = LEFT_FIELDS[t];
-      if (fields === null) return;                                   // never shown
-      if (fields && fields.some(name => byName(name))) return;       // "Still blank" covers it
-      const li = document.createElement("li");
-      li.textContent = `Left for you: ${t}`;
-      list.appendChild(li);
-    });
+    if (!options.onlyMismatches) {
+      Object.entries(BLANK_BY_LABEL).forEach(([label, re]) => {
+        const box = fieldByLabel(re);
+        if (box && boxEmpty(box)) { blankLine(label, box); extraBlank++; }
+      });
+      // Hints whose field isn't on this form at all: still worth showing.
+      Object.entries(prefill.hints || {}).forEach(([k, v]) => {
+        if ((HINT_FIELDS[k] || []).some(name => byName(name))) return;
+        const li = document.createElement("li");
+        li.textContent = `Pick yourself: ${k} = ${v}`;
+        list.appendChild(li);
+      });
+      (prefill.left_for_user || []).forEach(t => {
+        const fields = LEFT_FIELDS[t];
+        if (fields === null) return;                                   // never shown
+        if (fields && fields.some(name => byName(name))) return;       // "Still blank" covers it
+        const li = document.createElement("li");
+        li.textContent = `Left for you: ${t}`;
+        list.appendChild(li);
+      });
+    }
     ui.$("dsum").textContent = `Details (${issues.length + blank.length + extraBlank} to check)`;
     ui.$("details").hidden = !list.children.length;
     return blank.length + extraBlank;
@@ -1153,6 +1181,17 @@
     }
     if (!r.ok) {
       if (r.reloaded) setButtons(false);
+      if (String(r.identityMismatch && r.identityMismatch.carrier || "").toLowerCase() === "delta_dental_nj") {
+        const mismatch = r.identityMismatch;
+        const rows = identityMismatchDetails(
+          mismatch.form_member_id, mismatch.form_dob, mismatch.portal_member_id, mismatch.portal_dob
+        );
+        if (!rows.length) {
+          rows.push({ label: "Patient identity", status: "mismatch", value: r.error || "Patient details differ." });
+        }
+        showDetails(rows, { carrier: mismatch.carrier }, { onlyMismatches: true });
+        return say(`${r.error} Mismatch details are listed under Details to Check.`, "err");
+      }
       return say(r.error, "err");
     }
     const prefill = r.prefill;
@@ -1166,6 +1205,18 @@
     const dobKnown = !!(portalDob && dob);
     const dobSame = dobKnown && portalDob === dob;
     if ((dobKnown && !dobSame) || (!memberSame && !dobSame)) {
+      if (String(prefill.carrier || "").toLowerCase() === "delta_dental_nj") {
+        const rows = identityMismatchDetails(memberId, dob, c.member_id, c.patient_dob);
+        if (!rows.length) {
+          rows.push({
+            label: "Patient identity",
+            status: "mismatch",
+            value: `Fill Form: member ${memberId || "not stated"}, DOB ${dob || "not stated"}; ` +
+                   `portal: member ${c.member_id || "not stated"}, DOB ${c.patient_dob || "not stated"}`,
+          });
+        }
+        showDetails(rows, prefill, { onlyMismatches: true });
+      }
       const family = memberSame && dobKnown
         ? ` (born ${dob}): another family member on the same member ID. Scrape this patient on the portal first.`
         : ".";

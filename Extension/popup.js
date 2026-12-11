@@ -140,7 +140,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // The operator saves the client they are verifying for; payers that
     // support it then scrape only that client's codes (client_codes.js)
     // instead of every client's. It stays saved until they change it.
-    const CLIENT_SCRAPE_PAYER = isAetna || isUCCI;   // payers that read the saved client
+    const CLIENT_SCRAPE_PAYER = isAetna || isUCCI || isDeltaNJ;
+    const clientStorageKey = isDeltaNJ ? 'iapScrapeClient_delta_nj' : 'iapScrapeClient';
     const clientSelect  = document.getElementById('clientSelect');
     const btnSaveClient = document.getElementById('btnSaveClient');
     const clientSaved   = document.getElementById('clientSaved');
@@ -165,7 +166,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    let savedClient = (await chrome.storage.local.get('iapScrapeClient')).iapScrapeClient || null;
+    let savedClient = (await chrome.storage.local.get(clientStorageKey))[clientStorageKey] || null;
     showSavedClient(savedClient);
 
     btnSaveClient.onclick = async () => {
@@ -176,7 +177,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const id = Number(clientSelect.value);
         const list = clientLists.find(c => c.id === id);
         savedClient = list ? { id: list.id, name: list.name } : ALL_CODES;
-        await chrome.storage.local.set({ iapScrapeClient: savedClient });
+        await chrome.storage.local.set({ [clientStorageKey]: savedClient });
         showSavedClient(savedClient);
         if (CLIENT_SCRAPE_PAYER) status.textContent = `Click Crawl to scrape ${savedClient.name}'s codes.`;
     };
@@ -767,9 +768,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        // The saved client's codes go with the crawl (UCCI looks up only those).
+        // The saved client's codes go with the crawl for payers that use
+        // popup-provided client scoping.
         const crawlMsg = { command: 'START_CRAWL' };
-        if (isUCCI && savedClient) {
+        if ((isUCCI || isDeltaNJ) && savedClient) {
             crawlMsg.client = savedClient;
             crawlMsg.clientCodes = (clientLists.find(c => c.id === savedClient.id) || {}).codes || [];
         }
