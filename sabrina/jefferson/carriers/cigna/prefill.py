@@ -23,7 +23,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Insured, Plan Type, Calendar/Fiscal Year and Ortho Maximum
     Covered, from the Patient and Plan Detail and Benefit Maximums cards
-    (business rules, 11/2026).
+    (business rules, 11/2026); Family Preventative / Diagnostic? from the
+    family deductible and a Not Covered D1510's cells (12/11).
     """
     from .rules import _cigna_export
     from ...portals.cigna import _cigna_class_codes, _cigna_matching_records
@@ -94,4 +95,49 @@ def form_only(view: dict, values: dict) -> list[dict]:
         covered = "Lifetime"
     add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
         "financials.maximum_records", "Ortho Maximum Covered")
+
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — on Jefferson's live form
+    # (Cigna fill report, 12/11). Star's reading of the same card: the family
+    # deductible's own classes, class 1 (Diagnostic and Preventive) listed →
+    # Yes, else No. No family deductible: not stated.
+    family = [r for r in _cigna_matching_records(
+                  (raw.get("financials") or {}).get("deductible_records") or [], network)
+              if isinstance(r, dict) and str(r.get("covers") or "").upper() == "FAM" and not has_ortho(r)]
+    if family:
+        classes = _cigna_class_codes(family[0])
+        desc = str(family[0].get("classDesc") or "").lower()
+        for word, name, label in (("preventive", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                  ("diagnostic", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
+                "plan", "financials.deductible_records[FAM].classCode", label)
+
+    out += _d1510_not_covered(raw)
     return out
+
+
+def _d1510_not_covered(raw: dict) -> list[dict]:
+    """
+    D1510 that Cigna answers "Not a covered service" / "No benefits for this
+    service": 0, NC and its history (NH without a date), as every other Not
+    Covered code on Jefferson's form (Cigna fill report, 12/11: the row was
+    left blank). The audit keeps its own rule (rules.py,
+    _CIGNA_BLANK_WHEN_NOT_COVERED: nothing to compare). A failed lookup
+    ("Benefit lookup failed") says nothing and stays blank.
+    """
+    from ...prefill import _history
+    results = (raw.get("procedures") or {}).get("results") or []
+    rec = next((r for r in results if isinstance(r, dict)
+                and str(r.get("procedure_code") or "").upper() == "D1510"), None)
+    if not rec or rec.get("covered") is not False:
+        return []
+    said = f'{rec.get("benefit_status") or ""} {rec.get("frequency_limit") or ""}'
+    if not re.search(r"not\s+a\s+covered|no\s+benefits?\s+for", said, re.IGNORECASE):
+        return []
+    dates = (rec.get("api_details") or {}).get("history_dates") or []
+    history = _history(", ".join(str(d) for d in dates if d) or rec.get("history_date") or "") or "NH"
+    label = "D1510 – Space Maintainer - unilateral – per quad"
+    return [{"code": "D1510", "column": column, "value": value, "replace": True,
+             "level": "appointment" if column == "history" else "plan",
+             "source": "procedures.results[D1510] (Not a covered service)", "label": f"{label} · {name}"}
+            for column, value, name in (("percentage", "0", "Percentage"), ("frequency", "NC", "Frequency"),
+                                        ("history", history, "History"))]

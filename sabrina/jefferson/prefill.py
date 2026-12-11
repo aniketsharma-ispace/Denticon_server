@@ -22,8 +22,10 @@ Breakdown prints it (Austin, 11/25/2026):
     D1206", "Replacement Frequency:Crown", "D4910_Shared_Freq_Prophy", …).
     The panel finds a row by that label when no input is named as guessed.
   * Not on Jefferson's form, so never sent: Calendar/Fiscal Year, Plan Start
-    Day, Plan Type, Family Preventative / Diagnostic?, the ortho deductible
-    and its met amount, Insurance Phone (_NOT_ON_FORM_FIELDS).
+    Day, a plan Diagnostic % field, the ortho deductible and its met amount,
+    Insurance Phone (_NOT_ON_FORM_FIELDS). PLAN TYPE and FAMILY PREVENTATIVE?
+    / FAMILY DIAGNOSTIC? are on the live form (Cigna fill report, 12/11) and
+    are sent.
   * On the form only (no Excel row): Pre-Molars Covered?, D1354 / D2991
     Coverage, Amalgam D2194, Inlay D2520, D4921, D5940, Consultation D9311,
     D8040, "-or- Seat?", the D2740 → D2791 downgrade, Waiting Period:Months,
@@ -35,13 +37,21 @@ Breakdown prints it (Austin, 11/25/2026):
   * Orthodontics: a "Coverage" row (the plan's ortho %), D8080 and D8090 rows
     with a covered Yes/No, "Is Orthodontics a Covered Benefit?", Subscriber /
     Dependent Age Limit? rows.
-  * Plan percentages: PREVENTIVE(D0120)%, Diagnostic (D0220), Basic (D2160),
-    Major (D2740), read from those codes (FORM_ONLY_SPEC).
+  * Scaling Root Planing (D4341) has Age Limit and Quads columns: the quad
+    count goes in Quads, as on Smile's and Star's forms. Neither SRP row has a
+    Yes/No cell (Cigna fill report, 12/11).
+  * Plan percentages: PREVENTIVE(D0120)%, Basic (D2160), Major (D2740), read
+    from those codes (FORM_ONLY_SPEC). The live form has no plan Diagnostic %:
+    D0220's % goes on the "PAs - D0220 and D0230 % ?" row, with its
+    Frequency and History.
 
 Input names are Sabrina's own and assumed to follow Star's and Smile's forms
 (`insuranceDetails.*`, `<GUID>_<code or label>_<column>`); the row labels
-above are the fallback. Anything the panel cannot find on Jefferson's form is
-listed under Details as "not on this form", never forced.
+above are the fallback. Plain fields and questions also carry `field_labels`:
+the label the live form prints beside the input ("DOES THE PLAN HAS OON
+COVERAGE?"), which the panel tries when no input has the name (extension
+1.89). Anything the panel cannot find on Jefferson's form is listed under
+Details as "not on this form", never forced.
 
 The audit already works out, field by field, what the portal says in the
 sheet's own words (`carriers/<carrier>/portal.py`). Prefill asks the same
@@ -114,14 +124,28 @@ FORM_FIELDS: dict[str, tuple[str, str]] = {
 # On every carrier's Fill Form but not Jefferson's (Aniket, 12/03: "In the
 # Excel but not on the Sabrina form", and fields the form has no row for).
 # A carrier hook copied from Star may still read them; they are dropped here.
+# 12/11 (Cigna fill report, U77755134 01): PLAN TYPE, FAMILY PREVENTATIVE? and
+# FAMILY DIAGNOSTIC? are on the live form and are sent now; the plan
+# Diagnostic % (insuranceDetails.diagnostic) is not on it ("not on this form",
+# and no blank field for it), so D0220's % goes on the PAs row only.
 _NOT_ON_FORM_FIELDS = {
     "insuranceDetails.calendarorfiscal",
     "insuranceDetails.planDay",
-    "insuranceDetails.planType",
-    "insuranceDetails.familyDeductibleAppliesPrev",
-    "insuranceDetails.familyDeductibleAppliesDiag",
+    "insuranceDetails.diagnostic",
     "benefitsInfo.orthoDedAmount",
     "benefitsInfo.orthoDedMetAmount",
+}
+
+# The label the live form prints beside a plain field whose input name isn't
+# known (Cigna fill report, 12/11: "Does Plan has OON Benefits?" was "not on
+# this form" while "DOES THE PLAN HAS OON COVERAGE?" stayed blank). Sent as
+# `field_labels`; the panel tries them when no input has the field's name
+# (`*` = anything).
+FIELD_LABELS: dict[str, list[str]] = {
+    "insuranceDetails.planHasOonBenefits":          ["DOES THE PLAN HAS OON COVERAGE?*", "*PLAN HAS OON COVERAGE*"],
+    "insuranceDetails.planType":                    ["PLAN TYPE"],
+    "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
+    "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
 }
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
@@ -153,7 +177,20 @@ FORM_ONLY_SPEC: list[dict] = [
     *[{"key": f"{code.lower()}__freq", "label": f"{code} · Frequency", "kind": "frequency",
        "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", code),
        "derived": True, "row_key": code.lower(), "aspect": "freq"}
-      for code in ("D6010", "D6056", "D6057", "D6190")],
+      for code in ("D6010", "D6056", "D6057", "D6190", "D4921")],
+    # Columns the live form has on rows whose Excel row is a % only (Cigna
+    # fill report, 12/11): PAs - D0220 and D0230 Frequency / History, D4921
+    # Frequency (above), and Scaling Root Planing's Quads (the quad count each
+    # carrier reads for "Restricts to only 2 quads per day?").
+    {"key": "d0220__freq", "label": "PAs - D0220 and D0230 · Frequency", "kind": "frequency",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", "D0220", "D0230"),
+     "derived": True, "row_key": "d0220", "aspect": "freq"},
+    {"key": "d0220__hist", "label": "PAs - D0220 and D0230 · History", "kind": "history",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "late_date_of_service", "D0220", "D0230"),
+     "derived": True, "row_key": "d0220", "aspect": "hist"},
+    {"key": "d4341__quads", "label": "Scaling Root Planing · Quads", "kind": "agelimit",
+     "section": "Coverage by CDT Code", "portal": "_d4341_quads",
+     "derived": True, "row_key": "d4341", "aspect": "age"},
     # The plan's class percentages, for a plan whose portal lists no D0120 /
     # D2160 / D2740 (Aetna's co-insurance table): what Star's form gets.
     {"key": "pct_prev_class",  "label": "Preventive class %", "kind": "pct", "section": "Plan Provisions",
@@ -181,6 +218,10 @@ _SHEET_QUESTIONS = {f["key"]: f for f in _SHEET_SPEC
 
 # Questions that are a cell on a code's row rather than a row of their own
 # (the Excel's Confirmative column on that code): spec key → (code, column).
+# The live form has no such cell on either SRP row (Cigna fill report, 12/11:
+# both "not on this form"); the quad count goes in D4341's Quads column
+# (FORM_ONLY_SPEC, d4341__quads). These Yes/No answers stay the audit's, and
+# on the form they are dropped as cells Jefferson's grid doesn't have.
 QUESTION_CELLS: dict[str, tuple[str, str]] = {
     "srp_two_quads":   ("D4341", "covered"),
     "d4342_two_quads": ("D4342", "covered"),
@@ -226,6 +267,12 @@ COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
                                              ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266")),
     "IsOralSurgeryaCoveredBenefit?":        ("Is Oral Surgery a Covered Benefit?",
                                              ("D7140", "D7210", "D7220", "D7230", "D7240", "D7250")),
+    # The same reading for two rows of the live form left blank (Cigna fill
+    # report, 12/11): D2391–D2394 are the posterior composites, D2740 the
+    # porcelain / ceramic crown. Whether either is downgraded is its own row.
+    "AreCompositeFillingsCoveredonPosteriorTeeth?": ("Are Composite Fillings Covered on Posterior Teeth?",
+                                             ("D2391", "D2392", "D2393", "D2394")),
+    "Ceramic/PorcelainCrownsCovered?":      ("Ceramic / Porcelain Crowns Covered?", ("D2740",)),
 }
 # Found by the label, and by its middle where the form drops "Is" (the DD RI
 # test, 12/08, saw "ORTHODONTICS A COVERED BENEFIT?" as "not on this form").
@@ -234,6 +281,16 @@ for _name, (_label, _codes) in COVERED_BENEFIT_QUESTIONS.items():
 # Rows whose covered Yes/No column is their own percentage (Excel: Coverage %
 # and a Confirmative question on the same row).
 COVERED_ROWS = ("D8080", "D8090")
+# More rows with a Yes/No cell beside their Frequency / % (Cigna fill report,
+# 12/11: "D1354 Coverage", "D2991 Coverage", "D4921 Gingival Irrigation",
+# "D9932" … "D9935" left blank): the same reading, Yes above 0%, No at 0 /
+# Not Covered. Code → the row labels to try first.
+COVERAGE_CELLS: dict[str, list[str]] = {
+    "D1354": ["D1354 Coverage*"],
+    "D2991": ["D2991 Coverage*"],
+    "D4921": ["D4921 Gingival Irrigation*"],
+    "D9932": [], "D9933": [], "D9934": [], "D9935": [],
+}
 
 # Jefferson's grid rows that are not a CDT code's row: spec key → (row, column).
 GRID_ROWS: dict[str, tuple[str, str]] = {
@@ -291,8 +348,13 @@ def _form_labels(item: dict) -> list[str]:
     return labels
 
 
-# Cells Jefferson's form doesn't have, though a carrier's spec may read them.
-_NOT_ON_FORM: set[tuple[str, str]] = set()
+# Cells Jefferson's form doesn't have, though a carrier's spec may read them:
+# "not on this form" on the live form while the row's other cells filled and
+# nothing on the row was left blank (Cigna fill report, 12/11).
+_NOT_ON_FORM: set[tuple[str, str]] = {
+    ("D2520", "history"), ("D5940", "history"), ("D6250", "history"), ("D9311", "history"),
+    ("D9230", "frequency"), ("D8040", "frequency"), ("D8040", "history"),
+}
 
 # Spec aspect → grid column. D4341's "age" row is its quad count, which the
 # Fill Form keeps in a column of its own.
@@ -419,7 +481,13 @@ def portal_values(portal_raw: dict, network: str) -> tuple[str, dict, list[dict]
         portal_raw = recast(portal_raw)
     # Fill Form cells the sheet doesn't print: read the same way, never audited.
     extra = list(getattr(hooks, "FORM_ONLY_SPEC", None) or []) + FORM_ONLY_SPEC
+    # SRP Quads: the quad count by the reader this carrier's "Restricts to
+    # only 2 quads per day?" uses (the Toolkit has its own), before that
+    # question turns it into Yes / No.
+    srp = next((s for s in spec if s["key"] == "srp_two_quads"), None)
     for f in extra:
+        if f["key"] == "d4341__quads" and srp and srp.get("portal"):
+            f = dict(f, portal=srp["portal"])
         if f["key"] not in {s["key"] for s in spec}:
             spec = list(spec) + [f]
 
@@ -850,6 +918,14 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
         if item.get("code") in GRID_ALIASES:
             item.setdefault("aliases", GRID_ALIASES[item["code"]])
+    # A question may be a plain field on the live form ("DOES MISSING TOOTH
+    # CLAUSE APPLY?", 12/11): tried by its label there too, after the grid.
+    for item in questions:
+        if item.get("form_labels"):
+            item.setdefault("field_labels", item["form_labels"])
+    for f in fields:
+        if f["name"] in FIELD_LABELS:
+            f.setdefault("field_labels", FIELD_LABELS[f["name"]])
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -1012,10 +1088,12 @@ def _jefferson_cells() -> set[tuple[str, str]]:
             continue
         row = "Coverage" if parent["key"] == _ORTHO_COVERAGE_KEY else str(src[1]).upper()
         column = _GRID_COLUMN.get(f.get("aspect") or "pct")
+        if f.get("aspect") == "age" and row == "D4341":
+            column = "quads"                     # as _grid_target sends it
         if column:
             cells.add((row, column))
-    cells |= set(QUESTION_CELLS.values()) | {(c, "covered") for c in COVERED_ROWS} | set(GRID_ROWS.values())
-    return cells
+    cells |= {(c, "covered") for c in (*COVERED_ROWS, *COVERAGE_CELLS)} | set(GRID_ROWS.values())
+    return cells - _NOT_ON_FORM
 
 
 _JEFFERSON_CELLS = _jefferson_cells()
@@ -1031,9 +1109,9 @@ def _to_jefferson(fields: list, grid: list, questions: list) -> tuple[list, list
 
       * "Are Major Services Paid on Prep or Seat date?" → Jefferson's two rows,
         "Are Major Services Paid on Prep?" and "-or- Seat?".
-      * D4341 Quads (a number) → "Restricts to only 2 quads per day?" on
-        D4341's row: 1–2 Yes, 3+ No.
-      * Anything Jefferson's form has no row for (Calendar/Fiscal, Plan Type,
+      * D4341 Quads (a number) stays a number in D4341's Quads column (12/11:
+        the live form has that column and no Yes/No cell on the SRP rows).
+      * Anything Jefferson's form has no row for (Calendar/Fiscal, Plan Day,
         Ortho Payment Timing, perio maintenance after SRP, D8080 Age Limit,
         codes not on Jefferson's grid, …) is left out and listed.
 
@@ -1073,12 +1151,9 @@ def _to_jefferson(fields: list, grid: list, questions: list) -> tuple[list, list
 
     out_g, seen = [], set()
     for g in grid:
-        if g.get("column") == "quads":
-            value = jefferson_value({"jefferson": "quads_le2"}, g.get("value"))
-            if not value:
-                drop(g, "no same-day quadrant cap")
-                continue
-            g = dict(g, column="covered", value=value, label="Restricts to only 2 quads per day?")
+        if g.get("column") == "quads" and not re.fullmatch(r"\d", str(g.get("value") or "").strip()):
+            drop(g, "not a quad count")
+            continue
         cell = (g["code"], g["column"])
         if cell not in _JEFFERSON_CELLS:
             drop(g, "no such cell on Jefferson's grid")
@@ -1127,4 +1202,12 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
             continue
         grid.append({"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
                      "source": f"{code.lower()} coverage", "label": f"{code} covered benefit?"})
+    for code, labels in COVERAGE_CELLS.items():
+        state = _pct_state(pct.get(code))
+        if state is None or (code, "covered") in have:
+            continue
+        item = {"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
+                "source": f"{code.lower()} coverage", "label": f"{code} Coverage"}
+        item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
+        grid.append(item)
     return questions, grid
