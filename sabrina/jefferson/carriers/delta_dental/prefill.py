@@ -106,7 +106,11 @@ _RELATIONS = (
 # Timing option. Wording that names no schedule ("the remaining orthodontic
 # benefit will be paid within 12 months") is left to the user.
 _ORTHO_TIMING = (
-    (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full", "One Time"),
+    # "orthodontic payments will be made on a payment-in-full basis until the
+    # plan maximum has been reached" is One Time (user 12/11, Smile; the
+    # same wording table is on Jefferson).
+    (r"lump\s*sum|one\s+(?:time\s+)?payment|single\s+payment|paid\s+in\s+full"
+     r"|payment[\s-]+in[\s-]+full", "One Time"),
     (r"semi[\s-]*annual|semi[\s-]*yearly|every\s+six\s+months", "Semi Yearly"),
     (r"quarterly|every\s+three\s+months", "Quarterly"),
     (r"monthly|each\s+month|every\s+month", "Monthly"),
