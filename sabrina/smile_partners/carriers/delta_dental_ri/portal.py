@@ -358,7 +358,26 @@ def _shared_radiograph_history(raw: dict, code: str):
         return own
     newest_first = sorted(dates, key=lambda d: (d[6:], d[:2], d[3:5]), reverse=True)
     return ", ".join(dates[d] for d in newest_first)
+def _srp_history(raw: dict):
+    """
+    D4341's history, with any dates D4342 (scaling and root planing, 1-3 teeth)
+    carries added, newest first. Neither code dated: D4341 keeps its own value (NH).
+    """
+    from .vocabulary import _num_date
 
+    own = _history_value(_procedure(raw, "D4341"))
+    other = _history_value(_procedure(raw, "D4342"))
+    dates = {}
+    for value in (own, other):
+        for text in str(value or "").split(","):
+            text = text.strip()
+            date = _num_date(text)
+            if date:
+                dates.setdefault(date, text)
+    if not dates:
+        return own
+    newest_first = sorted(dates, key=lambda d: (d[6:], d[:2], d[3:5]), reverse=True)
+    return ", ".join(dates[d] for d in newest_first)
 
 def _waiting_period(raw: dict) -> str | None:
     procedures = _procedures(raw)
@@ -472,6 +491,8 @@ def _procedure_field(raw: dict, field: str, codes: tuple[str, ...]):
     if ddri_field == "history":
         if code in _SHARED_RADIOGRAPH_HISTORY:
             return _shared_radiograph_history(raw, code)
+        if code == "D4341":
+            return _srp_history(raw)
         return _history_value(procedure)
     if not procedure:
         return None
