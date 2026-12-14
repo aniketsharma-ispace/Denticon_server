@@ -201,6 +201,278 @@ function scrapePatientInfo() {
     return info;
 }
 
+const NJ_PENDING_PATIENT_KEY = "dd_nj_pending_patient_crawl";
+const NJ_PENDING_PATIENT_MAX_AGE_MS = 10 * 60 * 1000;
+let njSelectedPatientCrawlActive = false;
+
+function parseNjPatientRosterRows(headers, rows) {
+    const normalizeHeader = value => clean(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const normalizedHeaders = headers.map(normalizeHeader);
+    const nameIndex = normalizedHeaders.findIndex(value => value === "patientname" || value === "name");
+    const subscriberIndex = normalizedHeaders.findIndex(value =>
+        value.includes("subscriberid") || value.includes("memberid")
+    );
+    const birthDateIndex = normalizedHeaders.findIndex(value =>
+        value === "dob" || value.includes("dateofbirth") || value.includes("birthdate")
+    );
+    const relationshipIndex = normalizedHeaders.findIndex(value => value.includes("relationship"));
+
+    if (nameIndex < 0 || birthDateIndex < 0 || relationshipIndex < 0) {
+        throw new Error(
+            "The patient results table is missing a required Patient Name, Date of Birth, or Relationship column."
+        );
+    }
+
+    return rows.map((row, rowIndex) => {
+        const values = row.values || [];
+        return {
+            patient_name: clean(values[nameIndex] || ""),
+            subscriber_number: subscriberIndex < 0 ? "" : clean(values[subscriberIndex] || ""),
+            date_of_birth: clean(values[birthDateIndex] || ""),
+            relationship: clean(values[relationshipIndex] || ""),
+            row_index: rowIndex,
+        };
+    }).filter(patient => patient.patient_name && patient.date_of_birth);
+}
+
+function getNjPatientRoster() {
+    for (const table of document.querySelectorAll("table")) {
+        const allRows = Array.from(table.querySelectorAll("tr"));
+        const headerRow = table.querySelector("thead tr") ||
+            allRows.find(row => row.querySelector("th")) || allRows[0];
+        if (!headerRow) continue;
+
+        const headerCells = Array.from(headerRow.cells || []);
+        const headers = headerCells.map(cell => clean(cell.innerText || cell.textContent || ""));
+        const nameIndex = headers.findIndex(value =>
+            ["patientname", "name"].includes(value.toLowerCase().replace(/[^a-z0-9]/g, ""))
+        );
+        try {
+            parseNjPatientRosterRows(headers, []);
+        } catch (_error) {
+            continue;
+        }
+
+        const dataRows = Array.from(table.querySelectorAll("tbody tr"))
+            .filter(row => row !== headerRow);
+        const rows = (dataRows.length ? dataRows : allRows.filter(row => row !== headerRow))
+            .map(row => {
+                const cells = Array.from(row.cells || []);
+                const nameCell = cells[nameIndex];
+                const patientLink = nameCell?.querySelector("a[href]");
+                return {
+                    values: cells.map(cell => clean(cell.innerText || cell.textContent || "")),
+                    link: patientLink || null,
+                };
+            });
+
+        const patients = parseNjPatientRosterRows(headers, rows);
+        if (patients.length) {
+            return patients.map(patient => {
+                patient.link = rows[patient.row_index]?.link || null;
+                delete patient.row_index;
+                return patient;
+            });
+        }
+    }
+
+    throw new Error("No patient results table with family member details was found.");
+}
+
+function normalizeNjPatientName(value) {
+    return clean(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function normalizeNjDate(value) {
+    const text = clean(value);
+    const months = {
+        jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+        jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+    };
+    const toKey = (year, month, day) => {
+        const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+        if (date.getUTCFullYear() !== Number(year) ||
+            date.getUTCMonth() !== Number(month) - 1 ||
+            date.getUTCDate() !== Number(day)) return "";
+        return [
+            String(year).padStart(4, "0"),
+            String(month).padStart(2, "0"),
+            String(day).padStart(2, "0"),
+        ].join("-");
+    };
+
+    const iso = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (iso) return toKey(iso[1], iso[2], iso[3]);
+
+    const numeric = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+    if (numeric) return toKey(numeric[3], numeric[1], numeric[2]);
+
+    const monthPattern = "(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|" +
+        "Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+    const monthFirst = text.match(new RegExp(
+        `\\b${monthPattern}\\s+(\\d{1,2})(?:st|nd|rd|th)?[,]?\\s+(\\d{4})\\b`, "i"
+    ));
+    if (monthFirst) {
+        return toKey(monthFirst[3], months[monthFirst[1].slice(0, 3).toLowerCase()], monthFirst[2]);
+    }
+
+    const dayFirst = text.match(new RegExp(
+        `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${monthPattern}[,]?\\s+(\\d{4})\\b`, "i"
+    ));
+    if (dayFirst) {
+        return toKey(dayFirst[3], months[dayFirst[2].slice(0, 3).toLowerCase()], dayFirst[1]);
+    }
+
+    return "";
+}
+
+function mergeSelectedNjPatientInfo(scrapedInfo, selectedPatient) {
+    const scrapedName = normalizeNjPatientName(scrapedInfo.patient_name);
+    const selectedName = normalizeNjPatientName(selectedPatient.patient_name);
+    const scrapedDob = normalizeNjDate(scrapedInfo.date_of_birth);
+    const selectedDob = normalizeNjDate(selectedPatient.date_of_birth);
+    if (scrapedDob && selectedDob && scrapedDob !== selectedDob) {
+        throw new Error(
+            `Selected patient DOB (${selectedPatient.date_of_birth}) does not match the benefits page DOB (${scrapedInfo.date_of_birth}).`
+        );
+    }
+    const dobMatches = Boolean(scrapedDob && selectedDob && scrapedDob === selectedDob);
+    if (scrapedName && selectedName && scrapedName !== selectedName && !dobMatches) {
+        throw new Error(
+            `Selected patient "${selectedPatient.patient_name}" does not match the benefits page patient "${scrapedInfo.patient_name}".`
+        );
+    }
+
+    return {
+        ...scrapedInfo,
+        patient_name: selectedPatient.patient_name || scrapedInfo.patient_name,
+        subscriber_number: selectedPatient.subscriber_number || scrapedInfo.subscriber_number,
+        date_of_birth: selectedPatient.date_of_birth || scrapedInfo.date_of_birth,
+        relationship: selectedPatient.relationship || scrapedInfo.relationship,
+    };
+}
+
+function isNjPatientSearchPage() {
+    return STATE_CODE === "NJ" &&
+        /\/private\/dentist\/check-patient-benefits-search/i.test(window.location.pathname);
+}
+
+function isNjBenefitsPage() {
+    const pageText = document.body?.innerText || "";
+    return Boolean(
+        document.querySelector('[data-js="providerPatientSubscriptionDetails"]') ||
+        Array.from(document.querySelectorAll("h1, h2, h3"))
+            .some(el => /^Benefits for\s+.+/i.test(clean(el.innerText))) ||
+        /(?:^|\n)\s*Benefits for\s+\S+/i.test(pageText) ||
+        (/check-patient-benefit-details/i.test(window.location.pathname) &&
+            /Member (?:name|ID)\s*:/i.test(pageText))
+    );
+}
+
+function readPendingNjPatient() {
+    try {
+        const raw = window.sessionStorage.getItem(NJ_PENDING_PATIENT_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+        console.error("Could not read the selected Delta Dental NJ patient:", error);
+        return null;
+    }
+}
+
+function clearPendingNjPatient() {
+    window.sessionStorage.removeItem(NJ_PENDING_PATIENT_KEY);
+}
+
+function prepareNjPatientSelection(crawlOptions = {}) {
+    const roster = getNjPatientRoster();
+    const selectable = roster.filter(patient => patient.link);
+    if (!selectable.length) {
+        throw new Error("No patient name links were found in the results table.");
+    }
+
+    selectable.forEach(patient => {
+        const link = patient.link;
+        if (link.dataset.ddNjPatientCrawlBound === "1") return;
+        link.dataset.ddNjPatientCrawlBound = "1";
+        link.addEventListener("click", event => {
+            if (!patient.relationship) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                window.alert("The selected patient's relationship was blank on the results page. Crawl cancelled.");
+                return;
+            }
+
+            const pending = {
+                patient_name: patient.patient_name,
+                subscriber_number: patient.subscriber_number,
+                date_of_birth: patient.date_of_birth,
+                relationship: patient.relationship,
+                client: crawlOptions.client || null,
+                clientCodes: Array.isArray(crawlOptions.clientCodes)
+                    ? crawlOptions.clientCodes
+                    : [],
+                created_at: Date.now(),
+            };
+            try {
+                window.sessionStorage.setItem(NJ_PENDING_PATIENT_KEY, JSON.stringify(pending));
+            } catch (error) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                console.error("Could not save the selected Delta Dental NJ patient:", error);
+                window.alert("Could not preserve the patient selection for navigation. Crawl cancelled.");
+                return;
+            }
+
+            link.target = "_self";
+            waitUntil(isNjBenefitsPage, 30000, 250).then(ready => {
+                if (!ready) {
+                    clearPendingNjPatient();
+                    window.alert("The selected patient's benefits page did not open. No crawl was started.");
+                    return;
+                }
+                return resumePendingNjPatientCrawl();
+            }).catch(error => {
+                clearPendingNjPatient();
+                console.error("Could not open the selected Delta Dental NJ patient's benefits:", error);
+                window.alert(error.message || String(error));
+            });
+        }, true);
+    });
+
+    window.alert("Select the patient you want to crawl.");
+}
+
+async function resumePendingNjPatientCrawl() {
+    if (STATE_CODE !== "NJ" || window.top !== window || njSelectedPatientCrawlActive) return;
+    const pending = readPendingNjPatient();
+    if (!pending) return;
+    if (!pending.created_at || Date.now() - pending.created_at > NJ_PENDING_PATIENT_MAX_AGE_MS) {
+        clearPendingNjPatient();
+        return;
+    }
+
+    const ready = await waitUntil(isNjBenefitsPage, 30000, 250);
+    if (!ready) {
+        clearPendingNjPatient();
+        throw new Error("The selected patient's benefits page did not load. No crawl was started.");
+    }
+
+    const currentPending = readPendingNjPatient();
+    if (!currentPending || currentPending.created_at !== pending.created_at) return;
+    clearPendingNjPatient();
+    njSelectedPatientCrawlActive = true;
+    try {
+        await runAudit({
+            selectedPatient: pending,
+            client: pending.client,
+            clientCodes: pending.clientCodes,
+        });
+    } finally {
+        njSelectedPatientCrawlActive = false;
+    }
+}
+
 function askDeltaDentalNetwork() {
     return new Promise(resolve => {
         document.getElementById("dd-nj-network-choice")?.remove();
@@ -783,6 +1055,16 @@ async function searchProcedureBatch(codes) {
     return results;
 }
 
+function getAllNjProcedureCodes() {
+    return [
+        ...BATCH_1, ...BATCH_2, ...BATCH_3, ...BATCH_4, ...BATCH_5,
+        ...BATCH_6, ...BATCH_7, ...BATCH_8, ...BATCH_9, ...BATCH_10,
+        ...BATCH_11, ...BATCH_12, ...BATCH_13, ...BATCH_14, ...BATCH_15,
+        ...BATCH_16, ...BATCH_17, ...BATCH_18, ...BATCH_19, ...BATCH_20,
+        ...BATCH_21, ...BATCH_22, ...BATCH_23,
+    ];
+}
+
 // The saved client's codes, sent by the popup with START_CRAWL (12/09): only
 // those are searched, 5 per search (a failed search is retried code by code,
 // so a code the portal does not know fails on its own). No codes sent
@@ -796,14 +1078,23 @@ function clientCrawlCodes(message) {
     return { client, codes: codes.length ? codes : null };
 }
 
-async function scrapeAllProcedureCodes(clientCodes = null) {
-    const allCodes = clientCodes || [
-        ...BATCH_1, ...BATCH_2, ...BATCH_3, ...BATCH_4, ...BATCH_5,
-        ...BATCH_6, ...BATCH_7, ...BATCH_8, ...BATCH_9, ...BATCH_10,
-        ...BATCH_11, ...BATCH_12, ...BATCH_13, ...BATCH_14, ...BATCH_15,
-        ...BATCH_16, ...BATCH_17, ...BATCH_18, ...BATCH_19, ...BATCH_20,
-        ...BATCH_21, ...BATCH_22, ...BATCH_23,
-    ];
+function selectNjProcedureCodes(client, clientCodes) {
+    const allCodes = getAllNjProcedureCodes();
+    if (!client || client.id === 0 || client.name === "Other client (all codes)") {
+        return allCodes;
+    }
+
+    const requested = Array.isArray(clientCodes)
+        ? Array.from(new Set(clientCodes.map(code => clean(code).toUpperCase()).filter(Boolean)))
+        : [];
+    if (!requested.length) {
+        throw new Error(`No procedure codes were provided for ${client.name || "the selected client"}.`);
+    }
+    return requested;
+}
+
+async function scrapeAllProcedureCodes(codes = null) {
+    const allCodes = codes || getAllNjProcedureCodes();
 
     // Split into sub-batches of MAX_PER_SEARCH
     const batches = [];
@@ -901,24 +1192,29 @@ function triggerDownload(auditData) {
 // MAIN
 // ══════════════════════════════════════════════════════════════════════════
 
-async function runAudit(message = null) {
+async function runAudit({ selectedPatient = null, client = null, clientCodes = null } = {}) {
     console.log(`=== Delta Dental ${STATE_CODE} Scraper Starting ===`);
-    const selectedNetwork = await askDeltaDentalNetwork();
-
+    const picked = clientCrawlCodes({ client, clientCodes });
+    const requestedCodes = selectNjProcedureCodes(picked.client, picked.codes);
     const auditData = {
         // "source" now reflects the detected state too, not a hardcoded "AR"
         // label regardless of which of the 4 sites this actually ran on.
         source: `Delta Dental ${STATE_CODE}`,
         state_code: STATE_CODE,
-        selected_network: selectedNetwork,
         scraped_at: new Date().toISOString(),
         data_warnings: [],
+        requested_procedure_codes: requestedCodes,
     };
-    const picked = clientCrawlCodes(message);
     auditData.scraped_for_client = picked.client;   // the client saved in the popup
 
     console.log("Scraping patient info...");
-    auditData.patient_info = scrapePatientInfo();
+    const scrapedPatientInfo = scrapePatientInfo();
+    auditData.patient_info = selectedPatient
+        ? mergeSelectedNjPatientInfo(scrapedPatientInfo, selectedPatient)
+        : scrapedPatientInfo;
+
+    const selectedNetwork = await askDeltaDentalNetwork();
+    auditData.selected_network = selectedNetwork;
 
     console.log("Scraping all-network coverage before procedure lookup...");
     try {
@@ -931,7 +1227,7 @@ async function runAudit(message = null) {
     }
 
     console.log("Scraping procedure code lookup...");
-    const procedureLookup = await scrapeAllProcedureCodes(picked.codes);
+    const procedureLookup = await scrapeAllProcedureCodes(requestedCodes);
     auditData.procedure_lookup = procedureLookup.results;
     auditData.procedure_lookup_errors = procedureLookup.errors;
     if (procedureLookup.errors.length) {
@@ -995,11 +1291,47 @@ async function runAudit(message = null) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.command === "START_CRAWL") {
-        sendResponse({ status: "started" });
-        runAudit(message).catch(err => {
+        if (window.top !== window) return false;
+        if (isNjPatientSearchPage()) {
+            try {
+                prepareNjPatientSelection({
+                    client: message.client || null,
+                    clientCodes: message.clientCodes,
+                });
+                sendResponse({ status: "Select a patient on the page.", selectionRequired: true });
+            } catch (error) {
+                sendResponse({ status: error.message || String(error), started: false });
+                window.alert(error.message || String(error));
+            }
+            return true;
+        }
+
+        sendResponse({ status: "started", started: true });
+        runAudit({
+            client: message.client || null,
+            clientCodes: message.clientCodes,
+        }).catch(err => {
             console.error(`Delta Dental ${STATE_CODE} scraper error:`, err);
             window.alert(err.message || String(err));
         });
     }
     return true;
 });
+
+if (STATE_CODE === "NJ" && window.top === window) {
+    resumePendingNjPatientCrawl().catch(error => {
+        console.error("Could not resume the selected Delta Dental NJ patient crawl:", error);
+        window.alert(error.message || String(error));
+    });
+}
+
+if (typeof globalThis.__DDNJ_TEST_HOOK__ === "function") {
+    globalThis.__DDNJ_TEST_HOOK__({
+        parseNjPatientRosterRows,
+        mergeSelectedNjPatientInfo,
+        prepareNjPatientSelection,
+        isNjBenefitsPage,
+        getAllNjProcedureCodes,
+        selectNjProcedureCodes,
+    });
+}
