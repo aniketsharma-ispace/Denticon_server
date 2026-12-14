@@ -759,6 +759,36 @@ check("a covered code keeps its frequency", cell(r_ml7, "D2740", "frequency"), "
 check("one frequency cell per 0% code",
       sum(1 for g in r_ml7["grid"] if g["code"] == "D6010" and g["column"] == "frequency"), 1)
 
+# BPO 12/14 (appointment 374225, New Plan): "major services are not covered;
+# however, AI captured 'Are Posterior Crowns Downgraded?' as Yes". MetLife's
+# Alternate Benefits provision still prints the porcelain-on-molars Yes on a plan
+# whose crown lookups are all *NOT COVERED (stored scrapes 1857, 2180, 2730,
+# 3396). No crown, no downgrade: the question is left unanswered, as Smile's
+# DD MO and DD INS already do. The composite answer is untouched.
+_ML_ALT = ("This plan provides the alternate benefit of an amalgam filling for composite fillings performed "
+           "on molar teeth: No This plan provides the alternate benefit of a full cast restoration for porcelain "
+           "or veneer materials on molar teeth: Yes This plan provides the alternate benefit of a full cast "
+           "restoration for porcelain or veneer crowns on bicuspid teeth: No")
+
+
+def _ml_q(result, name):
+    return [q["value"] for q in result["questions"] if q["question"] == name]
+
+
+ml_alt = _c25.deepcopy(ML)
+ml_alt["metlife_data"]["provisions"].append({"rule": "Alternate Benefits", "value": _ML_ALT})
+r_alt = build_prefill(ml_alt, "In")
+check("MetLife: crowns covered → Posterior Crowns Downgraded as the provision states (Yes)",
+      [_ml_q(r_alt, "ArePosteriorCrownsDowngraded?"), _ml_q(r_alt, "ArePosteriorCompositesDowngradedToAmalgam?")],
+      [["Yes"], ["No"]])
+ml_alt_nc = _c25.deepcopy(ml_alt)
+next(p for p in ml_alt_nc["benefit_coverage"]["procedures"] if p["procedure_code"] == "D2740").update(
+    frequency_limit="*NOT COVERED", benefit_level="N/A", age_limit="")
+r_alt_nc = build_prefill(ml_alt_nc, "In")
+check("MetLife: D2740 *NOT COVERED → Posterior Crowns Downgraded left unanswered (BPO 12/14, 374225)",
+      [_ml_q(r_alt_nc, "ArePosteriorCrownsDowngraded?"),
+       _ml_q(r_alt_nc, "ArePosteriorCompositesDowngradedToAmalgam?")], [[], ["No"]])
+
 # BPO 12/09 (MetLife): "1 per quadrant in any 60 month period" and "1 sealant per
 # permanent 1st & 2nd non-restored molars in 60 months" were left blank.
 ml8 = _c25.deepcopy(ML)

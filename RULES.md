@@ -840,6 +840,15 @@ User 12/11, appointments 368242 (Currently Eligible) and 368892 (NEW PLAN): "As 
 - **Open:** at a limit above 0 the audit's share (`portal.py`, `_portal_for_sheet`) still dates a D4910 MetLife states as not covered. The Fill Form's own share skips it. No stored scrape has that shape: both not-covered D4910s (2180, 2730) are limit-0 plans.
 - Tests: `tests/test_sabrina_prefill.py` (synthetic exports).
 
+# MetLife (Smile Partners): crowns not covered → "Are Posterior Crowns Downgraded?" left unanswered [12/14]
+
+BPO QA 12/14, appointment 374225 (New Plan): "As per the website, major services are not covered; however, AI captured 'Are Posterior Crowns Downgraded?' as Yes."
+- **Cause:** the answer came only from Plan Provisions › Alternate Benefits ("full cast restoration for porcelain or veneer materials on molar teeth: Yes"). MetLife prints that sentence even on a plan whose crown lookups are all *NOT COVERED (D2740, D2750, D2950; bridges and dentures Not Covered). The category summary still lists "Crown" under Restorative at the basic %, so the code lookup is what decides.
+- **Rule:** D2740 stated as not covered (`*NOT COVERED` or 0%) → the question is left unanswered. There's no crown to downgrade. This matches Smile's DD MO (team rule 11/10: "a code the plan does not cover leaves its question unanswered") and DD INS (11/04). A D2740 that never came back (provider box on "Select Provider") keeps the provision's answer. The composite question is unchanged; no stored scrape has D2391 not covered.
+- **Where:** `carriers/metlife/portal.py` `_breakdown_for_sheet`, so the audit and the Fill Form agree (the audit reads the question as not stated by the portal).
+- **Stored scrapes:** 4 change (1857, 2180, 2730, 3396; all PDP PLUS), Yes → unanswered, In and Out. Fingerprint of 18,928 fills (Smile, Riccobene, Jefferson, Star): nothing else changes. Riccobene, Jefferson and Star have their own MetLife copies and are unchanged.
+- Tests: `tests/test_sabrina_prefill.py` (synthetic exports).
+
 # DD Toolkit (Smile Partners): Observations - 10 December
 
 Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exports of the reported appointments. Smile only: `smile_partners/portals/delta_toolkit.py` (the audit reads the same frequencies) and `carriers/delta_toolkit/prefill.py`. Tests: `tests/test_toolkit_1210_review.py` (synthetic).
