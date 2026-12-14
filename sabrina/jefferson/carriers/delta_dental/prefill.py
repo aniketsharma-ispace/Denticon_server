@@ -215,6 +215,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _fill_report_1214(raw, values)
     return out
 
 
@@ -270,3 +271,188 @@ def waiting_periods(view: dict) -> list[dict]:
 # covered keeps Frequency NC and Percentage 0, as every other code (AI
 # Extension Findings 12/03, Apps 363880 / 353217 / 351299; user 12/03). This
 # replaces 11/26's blank Percentage, so the 11/26 `adjust_grid` hook is gone.
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  JEFFERSON DD INS FILL REPORT, 12/14 (appointment 427495, a Dependent)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Fields the live form left blank although the export states them. Fill Form
+# only: the audit reads none of these, and its readers are left as they are.
+
+# A code Delta answers "N/A" with a limitation saying it is never paid on its
+# own: "The post-operative visit is included in the fee for the completed
+# service" (D0171), "considered included in overall patient management"
+# (D9311), "not separately payable" (D9932–D9935), and "it is not a benefit of
+# the member's plan" with another code's benefit applied where the reader has
+# no substitute for it (D2520's amalgam benefit). The user (12/14): Not
+# Covered, D2520 0. The audit's reader leaves these blank (no level, and none
+# of its own "not a benefit of most Delta Dental plans" wordings).
+# Only these wordings: "included in the fee for the restoration" when done on
+# the same tooth and date (D1354), for another surgery on the same day
+# (D7410), or for D0145 under age three (D0601) is a condition, not a refusal.
+_NOT_PAYABLE_RE = re.compile(
+    r"included\s+in\s+the\s+fee\s+for\s+the\s+completed\s+service"
+    r"|included\s+in\s+overall\s+patient\s+management|not\s+separately\s+payable"
+    r"|not\s+a\s+benefit\s+of\s+the\s+member'?s\s+plan", re.IGNORECASE)
+# A row that states a limit is a benefit, whatever else it says (a
+# gingivectomy row: "limited to once within a 3 year period. Gingivectomy …
+# is included in the fee for the restoration").
+_STATED_LIMIT_RE = re.compile(r"\blimited\s+to\b", re.IGNORECASE)
+# Marks a recast entry, for form_only's Frequency NC below.
+_NOT_PAYABLE_MARK = "fill_form_not_payable"
+
+
+def _limitation(entry) -> str:
+    return " ".join(str(r.get("limitation") or "") for r in (entry or {}).get("rows") or []
+                    if isinstance(r, dict))
+
+
+def _not_payable(entry: dict) -> bool:
+    from ...portals.delta_dental import _DD_ALTERNATE_FOR
+    if str(entry.get("benefit_level") or "").strip().upper() not in ("N/A", "NA", ""):
+        return False
+    # D2391–D2394 are paid at their amalgam's level, which the reader fills in.
+    if str(entry.get("code") or "").upper().strip() in _DD_ALTERNATE_FOR:
+        return False
+    text = _limitation(entry)
+    return bool(_NOT_PAYABLE_RE.search(text)) and not _STATED_LIMIT_RE.search(text)
+
+
+def prefill_export(portal_raw: dict) -> dict:
+    """
+    The export with each never-paid-on-its-own "N/A" code (above) at 0%, so
+    the Fill Form reads it as Not Covered: Percentage 0, History NH and, where
+    the row has one, Covered No. Frequency NC is form_only's.
+    """
+    tabs = portal_raw.get("tabs") if isinstance(portal_raw, dict) else None
+    if not isinstance(tabs, dict) or not isinstance(tabs.get("benefits_search"), list):
+        return portal_raw
+    rows, changed = [], False
+    for entry in tabs["benefits_search"]:
+        if isinstance(entry, dict) and _not_payable(entry):
+            entry = {**entry, "benefit_level": "0%", _NOT_PAYABLE_MARK: True}
+            changed = True
+        rows.append(entry)
+    return {**portal_raw, "tabs": {**tabs, "benefits_search": rows}} if changed else portal_raw
+
+
+def _pct_stated(value) -> bool | None:
+    """True above 0%, False at 0 / Not Covered, None when the portal states nothing."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return _covered(text)
+
+
+def _amount(value) -> float:
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", str(value or ""))
+    return float(m.group().replace(",", "")) if m else 0.0
+
+
+# "two of any oral evaluation procedure", "any two oral evaluation procedures",
+# "one of any oral evaluation procedure": one limit for every exam.
+_ANY_EXAM_RE = re.compile(r"\bany\s+(?:\w+\s+)?oral\s+evaluation", re.IGNORECASE)
+_PROBLEM_FOCUSED_RE = re.compile(r"problem[\s-]+focused", re.IGNORECASE)
+_SAME_DAY_EXT_RE = re.compile(r"not\s+a\s+benefit\s+in\s+conjunction\s+with\s+extractions?", re.IGNORECASE)
+
+
+def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
+    """
+    The 12/14 DD INS fill report's blank fields:
+
+      * Frequency NC for the never-paid-on-its-own "N/A" codes (prefill_export).
+      * INS PLAN NAME: the member's plan as the website prints it.
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: Delta states whether the
+        deductible applies code by code, for the plan's one deductible, so
+        where a family deductible is listed the family answers are the
+        individual ones (Star's reading on every Delta portal; DD MO 12/14).
+      * $/%: "$" where the plan states an ortho maximum in dollars.
+      * Does D0140 share Freq with Routine Exams?: D0140's limit counts "any
+        oral evaluation" → Yes; its own "problem focused evaluations" → No.
+      * D4910 shared freq with Prophy?: the prophylaxis limit's code list
+        ("for codes D1110, D1120, D4346, and D4355") names D4910 → Yes, does
+        not → No; else D4910's own list naming D1110.
+      * Pre-Molars Covered?: a covered D1351 whose limitation names premolars
+        / bicuspids, or no tooth at all ("once per tooth … for teeth without
+        caries") → Yes; molars only → No.
+      * D4266 / D4267 on the same day as extractions: "not a benefit in
+        conjunction with extractions" → No.
+      * Medical EOB required? (Oral Surgery): the "Removal of Impacted Teeth"
+        provision: claims go first to the dental plan → No, to the medical
+        plan → Yes.
+      * Adult Ortho Coverage: D8090 (adult comprehensive ortho) covered → Yes,
+        Not Covered → No.
+    """
+    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD, _JEFFERSON_CELLS
+
+    out = []
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS.get(key, key), "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    tabs = raw.get("tabs") or {}
+    entries = {str(e.get("code") or "").upper().strip(): e
+               for e in tabs.get("benefits_search") or [] if isinstance(e, dict)}
+
+    for code, entry in entries.items():
+        if entry.get(_NOT_PAYABLE_MARK) and (code, "frequency") in _JEFFERSON_CELLS:
+            out.append({"code": code, "column": "frequency", "value": "NC", "level": "plan",
+                        "source": f"{code} N/A, not paid on its own", "label": f"{code} Frequency"})
+
+    field("insuranceDetails.planName", str((raw.get("primary_patient") or {}).get("plan") or "").strip(),
+          "plan", "primary_patient.plan", "INS Plan Name")
+
+    if _amount(values.get("family_ded")) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            field(f"insuranceDetails.{name}",
+                  {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                  "plan", key, label)
+
+    if _amount(values.get("ortho_max")) > 0:
+        field(ORTHO_MAX_UNIT_FIELD, "$", "plan", "ortho_max (a dollar amount)", "$/% (ortho)")
+
+    if _pct_stated(values.get("d0140")):
+        text = _limitation(entries.get("D0140"))
+        share = "Yes" if _ANY_EXAM_RE.search(text) else "No" if _PROBLEM_FOCUSED_RE.search(text) else None
+        question("d0120_d0140_share_freq", share, "D0140 limitation", "Does D0140 share Freq with Routine Exams?")
+
+    if _pct_stated(values.get("d4910")):
+        prophy, perio = _limitation(entries.get("D1110")), _limitation(entries.get("D4910"))
+        listed = re.search(r"for\s+codes?\s+((?:D\d{4}[\s,]*(?:and\s+)?)+)", prophy, re.IGNORECASE)
+        own = set(re.findall(r"D\d{4}", perio, re.IGNORECASE))
+        share = ("Yes" if "D4910" in listed.group(1).upper() else "No") if listed else \
+                (("Yes" if "D1110" in own else "No") if own else None)
+        question("prophy_perio_share_freq", share, "D1110 / D4910 limitation", "D4910 shared freq with Prophy?")
+
+    if _pct_stated(values.get("d1351")):
+        text = _limitation(entries.get("D1351"))
+        sealants = ("Yes" if re.search(r"pre-?\s*molar|bicuspid", text, re.IGNORECASE)
+                    else "No" if re.search(r"\bmolars?\b", text, re.IGNORECASE) else "Yes")
+        question("premolar_sealants", sealants, "D1351 limitation", "Pre-Molars Covered?")
+
+    for code, key in (("D4266", "d4266_same_day_ext"), ("D4267", "d4267_same_day_ext")):
+        if _pct_stated(values.get(code.lower())) and _SAME_DAY_EXT_RE.search(_limitation(entries.get(code))):
+            question(key, "No", f"{code} limitation", f"{code} same day as extractions?")
+
+    provisions = tabs.get("plan_provisions") or []
+    for row in (provisions.get("rows") if isinstance(provisions, dict) else provisions) or []:
+        if not isinstance(row, dict) or "impacted" not in str(row.get("provision_name") or "").lower():
+            continue
+        text = str(row.get("description") or "")
+        eob = ("Yes" if re.search(r"submitted\s+to\s+your\s+medical\s+plan", text, re.IGNORECASE)
+               else "No" if re.search(r"submitted\s+to\s+your\s+dental\s+plan", text, re.IGNORECASE) else None)
+        question("MedicalEOBrequired?", eob, "plan_provisions (Removal of Impacted Teeth)", "Medical EOB required?")
+        break
+
+    adult = _pct_stated(values.get("d8090"))
+    if adult is not None:
+        question("adult_ortho_coverage", "Yes" if adult else "No", "D8090 coverage", "Adult Ortho Coverage")
+    return out

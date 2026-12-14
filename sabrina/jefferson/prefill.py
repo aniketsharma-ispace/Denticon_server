@@ -146,7 +146,15 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planType":                    ["PLAN TYPE"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
+    # INS PLAN NAME (DD MO fill report, 12/14); the input's name is a guess.
+    "insuranceDetails.planName":                    ["INS PLAN NAME*"],
 }
+
+# The ortho maximum's "$/%" (DD INS / Toolkit fill reports, 12/14: "$/% (ortho)
+# … ortho lifetime maximum $2,000 -> $"). The input's name is not known; the
+# panel finds it by its "$/%" label, a label of symbols only.
+ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
+FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -177,7 +185,8 @@ FORM_ONLY_SPEC: list[dict] = [
     *[{"key": f"{code.lower()}__freq", "label": f"{code} · Frequency", "kind": "frequency",
        "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", code),
        "derived": True, "row_key": code.lower(), "aspect": "freq"}
-      for code in ("D6010", "D6056", "D6057", "D6190", "D4921")],
+      # D6100's Frequency: DD MO fill report, 12/14 (left blank beside its %).
+      for code in ("D6010", "D6056", "D6057", "D6190", "D4921", "D6100")],
     # Columns the live form has on rows whose Excel row is a % only (Cigna
     # fill report, 12/11): PAs - D0220 and D0230 Frequency / History, D4921
     # Frequency (above), and Scaling Root Planing's Quads (the quad count each
@@ -290,7 +299,21 @@ COVERAGE_CELLS: dict[str, list[str]] = {
     "D2991": ["D2991 Coverage*"],
     "D4921": ["D4921 Gingival Irrigation*"],
     "D9932": [], "D9933": [], "D9934": [], "D9935": [],
+    # DD MO fill report, 12/14: "D4910 covered? Yes", "D8040 covered? No",
+    # and D0140's row on the ORAL SURGERY tab ("D0140 Yes, 100%").
+    "D4910": [], "D8040": [], "D0140": [],
 }
+
+# Questions on the live form that no sheet row names, answered by a carrier's
+# form_only (DD MO fill report, 12/14): name → the labels to find them by.
+FORM_ONLY_QUESTIONS: dict[str, list[str]] = {
+    # PERIODONTICS tab, under "Is Periodontic Treatment a Covered Benefit?".
+    "IfYesCoveredasMajor?": ["If Yes Covered as Major?*"],
+    # ORAL SURGERY tab (DD INS fill report, 12/14: "Medical EOB required? …
+    # impacted-teeth claims go to the dental plan first -> No").
+    "MedicalEOBrequired?": ["Medical EOB required*", "*Medical EOB*"],
+}
+QUESTION_LABELS.update(FORM_ONLY_QUESTIONS)
 
 # Jefferson's grid rows that are not a CDT code's row: spec key → (row, column).
 GRID_ROWS: dict[str, tuple[str, str]] = {
@@ -1093,11 +1116,17 @@ def _jefferson_cells() -> set[tuple[str, str]]:
         if column:
             cells.add((row, column))
     cells |= {(c, "covered") for c in (*COVERED_ROWS, *COVERAGE_CELLS)} | set(GRID_ROWS.values())
+    # The Subscriber Age Limit? row's Yes/No (Adult Ortho Coverage; DD MO fill
+    # report, 12/14: "subscriber / adult not covered (No)").
+    cells.add(("SubscriberAgeLimit?", "covered"))
+    # D8040's Age Limit (Toolkit fill report, 12/14: "D8040 covered? / age
+    # limit  Yes / 98"); only a carrier's form_only fills it.
+    cells.add(("D8040", "ageLimit"))
     return cells - _NOT_ON_FORM
 
 
 _JEFFERSON_CELLS = _jefferson_cells()
-_JEFFERSON_QUESTIONS = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS)
+_JEFFERSON_QUESTIONS = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS) | set(FORM_ONLY_QUESTIONS)
 
 # Smile's names for questions Jefferson asks another way, or not at all.
 _SMILE_PREP_OR_SEAT = ("AreMajorServicesPaidonPreporSeatdate?",)

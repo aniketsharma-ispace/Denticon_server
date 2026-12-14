@@ -181,4 +181,124 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
+    out += _fill_report_1214(raw, values, member)
+    return out
+
+
+# ── Jefferson DD MO fill report, 12/14 (appointment 429053) ──────────────────
+# Fields the live form left blank although the export states them. Fill Form
+# only: the audit reads none of these.
+
+# Periodontal surgery (the user: "perio surgery D4240-D4267 Major 60%").
+_PERIO_SURGERY = ("D4240", "D4241", "D4245", "D4249", "D4260", "D4261", "D4263", "D4264",
+                  "D4265", "D4266", "D4267")
+_POSTERIOR_COMPOSITES = ("D2391", "D2392", "D2393", "D2394")
+
+
+def _listed_rows(raw: dict) -> dict:
+    """The coverage table's listed rows by code."""
+    return {str(r.get("code") or "").upper(): r for r in raw.get("coverage_levels") or []
+            if isinstance(r, dict) and r.get("listed")}
+
+
+def _row_pct(row: dict) -> float | None:
+    """A row's percentage (the picked network's, or an older export's PPO column)."""
+    for key in ("benefit_pct", "ppo_pct"):
+        m = re.search(r"\d+(?:\.\d+)?", str(row.get(key) if row.get(key) is not None else ""))
+        if m:
+            return float(m.group(0))
+    return None
+
+
+def _covered(row) -> bool:
+    pct = _row_pct(row) if isinstance(row, dict) else None
+    return pct is not None and pct > 0
+
+
+def _fill_report_1214(raw: dict, values: dict, member: dict) -> list[dict]:
+    """
+    The 12/14 fill report's blank fields (appointment 429053, Self, a plan
+    whose ortho is "Dependents through age 18."):
+
+      * INS PLAN NAME: member_details.plan_name as the website prints it.
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: whether the deductible
+        applies is stated code by code for the plan's one deductible, so the
+        family answers are the individual ones, where a family deductible is
+        listed (Star's reading on every Delta portal).
+      * ORTHO USED AMOUNT: the orthodontic lifetime maximum's used amount (0),
+        stated even where the maximum itself is blank.
+      * Is Orthodontics a Covered Benefit?: the plan's has_ortho (Yes here,
+        though this adult member's D8080 is not listed). Adult Ortho Coverage
+        and the Subscriber Age Limit? row: No when ortho is for dependents
+        only, Yes when there is no age limit.
+      * Pre-Molars Covered?: D1351's limitation. "First and second permanent
+        molars only" → No; premolars / bicuspids / any tooth named → Yes.
+      * Composite / White fillings downgraded to Amalgam on Bicuspids / Molars:
+        No when the posterior composites are covered and no limitation says
+        "covered as amalgam" (that wording is the audit's Yes, kept).
+      * If Yes Covered as Major? (Periodontics): Yes when periodontal surgery
+        sits in the Major group, No when every covered one is Basic.
+    """
+    from sabrina.jefferson.prefill import GRID_QUESTIONS, _money
+
+    out = []
+    rows = _listed_rows(raw)
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(name, value, source, label):
+        if value:
+            out.append({"question": name, "value": value, "level": "plan", "source": source, "label": label})
+
+    plan_name = str(member.get("plan_name") or "").strip()
+    field("insuranceDetails.planName", plan_name, "plan", "member_details.plan_name", "INS Plan Name")
+
+    md = raw.get("maximum_and_deductible") or {}
+    family = md.get("family_regular_deductible") if isinstance(md, dict) else None
+    if isinstance(family, dict) and family.get("amount") not in (None, ""):
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            field(f"insuranceDetails.{name}",
+                  {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                  "plan", key, label)
+
+    ortho_max = md.get("individual_orthodontic_lifetime_maximum") if isinstance(md, dict) else None
+    if "ortho_max_paid" not in values and isinstance(ortho_max, dict) and ortho_max.get("used") is not None:
+        field("benefitsInfo.orthoUsedAmount", _money(ortho_max.get("used")), "appointment",
+              "maximum_and_deductible.individual_orthodontic_lifetime_maximum.used", "Ortho Used Amount")
+
+    has_ortho = str(member.get("has_ortho") or "").strip().lower()
+    if has_ortho in ("yes", "no"):
+        question("IsOrthodonticsaCoveredBenefit?", "Yes" if has_ortho == "yes" else "No",
+                 "member_details.has_ortho", "Is Orthodontics a Covered Benefit?")
+    ortho_age = str(member.get("ortho_age") or "")
+    adult = ("No" if has_ortho == "no" or re.search(r"\bdependents?\b", ortho_age, re.I)
+             else "Yes" if re.search(r"\bno\s+age\s+limit", ortho_age, re.I) else None)
+    if has_ortho in ("yes", "no") and adult:
+        question(GRID_QUESTIONS["adult_ortho_coverage"], adult, "member_details.ortho_age", "Adult Ortho Coverage")
+        out.append({"code": "SubscriberAgeLimit?", "column": "covered", "value": adult, "level": "plan",
+                    "source": "member_details.ortho_age", "label": "Subscriber Age Limit?"})
+
+    sealant = rows.get("D1351")
+    if _covered(sealant):
+        text = f'{sealant.get("other_limitations") or ""} {sealant.get("frequency") or ""}'
+        if re.search(r"pre-?\s*molar|bicuspid|primary|all\s+teeth|any\s+tooth", text, re.I):
+            question(GRID_QUESTIONS["premolar_sealants"], "Yes", "D1351 limitation", "Pre-Molars Covered?")
+        elif re.search(r"\bmolars?\b", text, re.I):
+            question(GRID_QUESTIONS["premolar_sealants"], "No", "D1351 limitation", "Pre-Molars Covered?")
+
+    composites = [rows[c] for c in _POSTERIOR_COMPOSITES if c in rows]
+    if ("posterior_composite_downgrade" not in values and composites and all(_covered(r) for r in composites)
+            and not any(re.search(r"amalgam", str(r.get("other_limitations") or ""), re.I) for r in composites)):
+        for key, label in (("posterior_composite_downgrade", "Composite downgraded to Amalgam on Bicuspids"),
+                           ("composite_downgrade_molars", "Composite downgraded to Amalgam on Molars")):
+            question(GRID_QUESTIONS[key], "No", "D2391-D2394 covered", label)
+
+    surgery = [rows[c] for c in _PERIO_SURGERY if c in rows and _covered(rows[c])]
+    groups = {str(r.get("benefit_group") or "").strip().lower() for r in surgery} - {""}
+    if groups:
+        question("IfYesCoveredasMajor?", "Yes" if "major" in groups else "No",
+                 "benefit_group D4240-D4267", "If Yes Covered as Major?")
     return out

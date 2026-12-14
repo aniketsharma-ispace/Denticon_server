@@ -406,7 +406,12 @@
       if (v === undefined) return log.push({ status: "no matching option", label, value });
       setVal(el, v);
     } else {
-      setVal(el, value);
+      // A number box takes no "%": "90%" would leave it blank (12/14,
+      // Jefferson's PAs - D0220 and D0230 % row stayed blank at 90%).
+      const v = el.type === "number" ? String(value).replace(/\s*%\s*$/, "") : value;
+      setVal(el, v);
+      // The page refused the value: say so, rather than "filled" with nothing.
+      if (!el.value && String(v).trim()) return log.push({ status: "not accepted", label, value });
     }
     written[key] = el.value;
     log.push({ status: "filled", label, value: el.value });
@@ -447,9 +452,20 @@
   // prints it (labelOf); tried only after the name, and only for an item
   // that has them (Jefferson's server is the only one sending them).
   // <plain-field-labels>
+  // A label of symbols only ("$/%", the ortho maximum's $ or %: DD INS /
+  // Toolkit fill reports, 12/14) keeps nothing through labelKey: it is matched
+  // on the label's own text, spaces, "*" and ":" aside, and only when one
+  // field on the page has it (never a guess between two).
+  const symbolKey = s => String(s).replace(/[\s*:]/g, "");
   function matchFieldLabel(labels, candidates) {
     if (!labels || !labels.length) return null;
     for (const label of labels) {
+      if (!/[a-z0-9]/i.test(label)) {
+        const want = symbolKey(label);
+        const hits = want ? candidates.filter(c => c.text != null && symbolKey(c.text) === want) : [];
+        if (hits.length === 1) return hits[0].el;
+        continue;
+      }
       const want = new RegExp("^" + labelKey(label).split("*").join(".*") + "$");
       const hit = candidates.find(c => c.key && want.test(c.key));
       if (hit) return hit.el;
@@ -464,7 +480,7 @@
       fieldIndex = [...document.querySelectorAll("input[name], select[name], textarea[name]")]
         .filter(el => !el.closest("#iap-sabrina-panel") && !GRID_NAME.test(el.name) && visible(el)
                       && !/^(hidden|checkbox|radio|button|submit)$/i.test(el.type || ""))
-        .map(el => ({ el, key: labelKey(labelOf(el)).replace(/\*/g, "") }));
+        .map(el => { const text = labelOf(el); return { el, text, key: labelKey(text).replace(/\*/g, "") }; });
     }
     return matchFieldLabel(labels, fieldIndex);
   }
@@ -475,6 +491,17 @@
   // { byName, byLabel, value, key, label, overwrite, at }.
   let offPage = [];
   const findCell = m => m.byName() || m.byLabel();
+  // Code cells filled already, for a copy of the same row on another tab
+  // (Jefferson, 12/14: D0140 is on GENERAL BREAKDOWN and again on ORAL
+  // SURGERY, "D0140 Yes, 100%"). Found by the input's name only (<GUID>_<code>
+  // _<column>), never by a label: a question's wording repeats on several
+  // tabs with different answers. { copies, els, value, key, label }.
+  let filledCells = [];
+  const allByEnding = endings =>
+    endings.flatMap(end => [...document.querySelectorAll(`[name$="${CSS.escape(end)}" i]`)]);
+  const copiesOf = g => /^D\d{4}$/i.test(String(g.code))
+    ? () => allByEnding([g.code, ...(GRID_ALIASES[g.code] || []), ...(g.aliases || [])].map(c => `_${c}_${g.column}`))
+    : null;
 
   // <existing-plan-amounts>
   // Sabrina keeps a used / met amount only when the plan amount beside it is
@@ -508,11 +535,13 @@
     const wanted = x => existing ? x.level === "appointment" : !x.existing_only;
     const log = [];
     offPage = [];
+    filledCells = [];
     labelIndex = null;
     fieldIndex = null;
     const cell = (m) => {
       const el = findCell(m);
       if (!el) offPage.push(Object.assign(m, { at: log.length }));
+      else if (m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
       fillOne(el, m.value, m.key, m.label, m.overwrite, log);
     };
     const isSelect = f => fieldEl(f)?.tagName === "SELECT";
@@ -533,6 +562,7 @@
     (prefill.grid || []).filter(wanted)
       .forEach(g => cell({ byName: () => gridEl(g.code, g.column, g.aliases || []),
                            byLabel: () => byFormLabel(g.form_labels, g.column),
+                           copies: copiesOf(g),
                            value: g.value, key: `g:${g.code}:${g.column}`, label: `${g.code} ${g.column}`,
                            overwrite: existing && g.level === "appointment" }));
     // Boxes always ticked on a filled form (business team, 11/2026).
@@ -546,10 +576,32 @@
   // on the page (UAT, 11/30: the four other tabs stayed blank). Each tab is
   // opened in turn and the cells that were not on the page are filled there;
   // then the tab that was open is shown again.
-  const SPECIALITY_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS",
+  // <speciality-tabs>
+  // Star's five titles find the tab bar; the other names count only inside
+  // it. Jefferson's form (12/14, DD MO and 12/11 Cigna fill reports) has
+  // "Diagnostic" and "Dentures" elsewhere on the page: taken for tabs, they
+  // kept the bar from being found, only the exactly-titled tabs were opened,
+  // and ORAL SURGERY (titled otherwise) never was. Clicking them did nothing
+  // (15 cells before and after, 0 filled).
+  const CORE_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS"];
+  const SPECIALITY_TABS = [...CORE_TABS,
                            // Jefferson's breakdown sections (12/03), in case its form tabs them.
                            "DIAGNOSTIC", "PREVENTIVE", "RESTORATIVE", "CROWNS", "DENTURES", "ADJUNCTIVE SERVICES"];
   const tabText = el => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  // The title, or a longer one starting with it ("ORAL SURGERY & EXTRACTIONS").
+  const titled = (el, names) => {
+    const t = tabText(el).toUpperCase();
+    return names.some(n => t === n || (t.startsWith(n) && /^[\s&/,(-]/.test(t.slice(n.length))));
+  };
+  // The smallest box holding all these tabs: their tablist, else the first
+  // box around them all; null when only the page itself holds them all.
+  function boxAround(tabs) {
+    let bar = tabs[0].closest('[role="tablist"]');
+    if (bar && tabs.every(t => bar.contains(t))) return bar;
+    bar = tabs[0].parentElement;
+    while (bar && bar !== document.body && !tabs.every(t => bar.contains(t))) bar = bar.parentElement;
+    return bar && bar !== document.body ? bar : null;
+  }
 
   // The innermost element of a tab box that carries its whole title (a click
   // there reaches the tab's own handler as it bubbles up).
@@ -565,23 +617,23 @@
   }
 
   function specialityTabs() {
-    const named = [...document.querySelectorAll('[role="tab"]')]
-      .filter(t => !t.closest("#iap-sabrina-panel") && SPECIALITY_TABS.includes(tabText(t).toUpperCase()));
+    const roleTabs = [...document.querySelectorAll('[role="tab"]')].filter(t => !t.closest("#iap-sabrina-panel"));
+    // Star's titles when two or more are there (12/14); the longer list else.
+    const core = roleTabs.filter(t => titled(t, CORE_TABS));
+    const named = core.length >= 2 ? core : roleTabs.filter(t => titled(t, SPECIALITY_TABS));
     if (named.length) {
       // The whole tab bar, so a tab this list doesn't name ("PERIODONTICS &
       // …") is opened too: the tablist, else the box holding all named tabs.
-      let bar = named[0].closest('[role="tablist"]');
-      if (!bar) {
-        bar = named[0].parentElement;
-        while (bar && bar !== document.body && !named.every(t => bar.contains(t))) bar = bar.parentElement;
-      }
-      const all = bar && bar !== document.body ? [...bar.querySelectorAll('[role="tab"]')] : [];
+      const bar = boxAround(named);
+      const all = bar ? [...bar.querySelectorAll('[role="tab"]')] : [];
       return all.length >= named.length ? all : named;
     }
     // No role="tab" (11/30, Cigna: Periodontics and Oral Surgery were never
     // opened): the box holding two of the known titles is the tab bar, and
-    // each of its children is a tab, whatever it is called.
-    const found = SPECIALITY_TABS.map(sectionHeader).filter(Boolean);
+    // each of its children is a tab, whatever it is called. Star's titles
+    // first, so a stray "Diagnostic" elsewhere can't stand in for a tab (12/14).
+    const coreFound = CORE_TABS.map(sectionHeader).filter(Boolean);
+    const found = coreFound.length >= 2 ? coreFound : SPECIALITY_TABS.map(sectionHeader).filter(Boolean);
     if (found.length >= 2) {
       let bar = found[0].parentElement;
       while (bar && bar !== document.body && !bar.contains(found[1])) bar = bar.parentElement;
@@ -593,6 +645,7 @@
     }
     return found;
   }
+  // </speciality-tabs>
   // Open: aria-selected / an "active" or "selected" class on the tab or the
   // two boxes around it.
   const tabIsOpen = t => {
@@ -618,24 +671,42 @@
       const one = [];
       fillOne(el, m.value, m.key, m.label, m.overwrite, one);
       log[m.at] = one[0];
+      if (m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
     }
     const filled = offPage.length - still.length;
     offPage = still;
     return filled;
   }
 
-  async function fillOnTabs(log) {
+  // A copy of a filled code cell on the tab now open: visible, blank, not
+  // filled already (Jefferson only, 12/14).
+  function fillCopies(log, where) {
+    let again = 0;
+    for (const m of filledCells) {
+      const el = m.copies().find(x => !x.closest("#iap-sabrina-panel") && visible(x) && !m.els.has(x) && isEmpty(x));
+      if (!el) continue;
+      m.els.add(el);
+      const one = [];
+      fillOne(el, m.value, `${m.key}@${where}`, `${m.label} (${where})`, false, one);
+      log.push(one[0]);
+      if (one[0].status === "filled") again++;
+    }
+    return again;
+  }
+
+  async function fillOnTabs(log, copies = false) {
     const opened = [], seen = [];
-    const tabs = offPage.length ? specialityTabs() : [];
+    const tabs = offPage.length || (copies && filledCells.length) ? specialityTabs() : [];
     if (!tabs.length) return { opened, seen };
     // The open tab's cells were tried in the first pass: General Breakdown
     // when no tab says which is open.
-    const start = tabs.find(tabIsOpen) || tabs.find(t => tabText(t).toUpperCase() === "GENERAL BREAKDOWN");
+    const start = tabs.find(tabIsOpen) || tabs.find(t => titled(t, ["GENERAL BREAKDOWN"]));
     const homeCell = [...document.querySelectorAll('[name$="_percentage"]')]
       .find(el => !el.closest("#iap-sabrina-panel") && visible(el));
     let clicked = false;
     for (const tab of tabs) {
-      if (!offPage.length) break;
+      // Jefferson goes through every tab for copies of filled rows (12/14).
+      if (!offPage.length && !copies) break;
       if (tab === start) continue;
       const before = gridOnPage().map(el => el.name).join("|");
       tab.scrollIntoView({ block: "center" });
@@ -655,11 +726,14 @@
         const one = [];
         fillOne(el, m.value, m.key, m.label, m.overwrite, one);
         log[m.at] = one[0];
+        if (copies && m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
       }
       const filled = offPage.length - still.length;
-      seen.push(`${tabText(tab)} (${gridOnPage().length} cells, ${filled} filled)`);
-      if (filled) opened.push(tabText(tab));
       offPage = still;
+      const again = copies ? fillCopies(log, tabText(tab)) : 0;
+      seen.push(`${tabText(tab)} (${gridOnPage().length} cells, ${filled} filled` +
+                (again ? `, ${again} again from another tab` : "") + ")");
+      if (filled || again) opened.push(tabText(tab));
     }
     // Show the first tab again, unless its rows never left the page.
     const home = start || tabs[0];
@@ -1278,10 +1352,12 @@
     // Jefferson's form (12/03) is tried the same way; a form without tabs
     // just lists the cells it could not find.
     let tabsNote = "";
-    if (["19", "11"].includes(String(prefill.sabrina_client_id)) && offPage.length) {
+    // Jefferson: every tab, for a copy of a filled row too (12/14).
+    const copies = String(prefill.sabrina_client_id) === "11";
+    if (["19", "11"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
-      const { opened, seen } = await fillOnTabs(log);
+      const { opened, seen } = await fillOnTabs(log, copies);
       setButtons(true);
       if (opened.length) tabsNote = ` Also filled on the ${opened.join(", ")} tab${opened.length > 1 ? "s" : ""}.`;
       // Cells still not found: which tabs were opened and what was on them,
@@ -1308,6 +1384,7 @@
     const extra = [];
     if (n("kept existing")) extra.push(`${n("kept existing")} kept as entered`);
     if (n("no matching option")) extra.push(`${n("no matching option")} with no matching option`);
+    if (n("not accepted")) extra.push(`${n("not accepted")} not accepted by the form`);
     if (notOnForm) extra.push(`${notOnForm} not on this form`);
     if (extra.length) text += " " + extra.join(", ") + ".";
     text += tabsNote;

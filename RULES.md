@@ -649,9 +649,60 @@ Source: `Material/Sabrinaa Int/Jefferson_Cigna_U7775513401_0204PM_fill_report.tx
 - **Stored scrapes** (4,140 Jefferson fills, both networks, master against this change): only the changes above. Smile and Star are unchanged on all 12,420 fills.
 - **Not changed, for the user:**
   - **Payer details:** INS E-CLAIM PAYER ID (62308), the payer names and the claims address stay "Pick yourself" hints. Filling them is a team decision.
-  - **Panel or form issues that need a saved copy of the Fill Form page to diagnose:** the D7140–D7960 / D9110 % and "Is Oral Surgery a Covered Benefit?" (no ORAL SURGERY tab was opened); "Is Orthodontics a Covered Benefit?"; the PAs row's Percentage staying blank although D0220's % was placed.
+  - **Panel or form issues that need a saved copy of the Fill Form page to diagnose:** the D7140–D7960 / D9110 % and "Is Oral Surgery a Covered Benefit?" (no ORAL SURGERY tab was opened; cause found and fixed 12/14, extension 1.90); "Is Orthodontics a Covered Benefit?"; the PAs row's Percentage staying blank although D0220's % was placed.
   - **Codes not asked by the Cigna crawl:** Cigna searches only codes in its own list (`CIGNA_ALL_PROCEDURE_CODES`), so D0171, D0351, D5760, D5761 and D9933–D9935 can't fill. D2194 and D5510 came back "Benefit lookup failed".
   - **Questions Cigna doesn't state:** the shared-frequency questions, Pre-Molars, Arestin, D9310 / D4267 same day, bone grafts, Bruxism, partial dentures. Also left blank: INS PLAN NAME, FAMILY MAX, PRE-AUTH, $/%, FINANCIAL CLASS.
+
+### Jefferson: DD MO fill report, fields left blank [12/14]
+
+Source: `Material/Sabrinaa Int/jefferson_ddmo_prefill_unfilled_fields.txt` and the export beside it (appointment 429053, Self, age 26; ortho "Dependents through age 18."). Jefferson only: `sabrina/jefferson/carriers/delta_mo/prefill.py` (`_fill_report_1214`), `sabrina/jefferson/prefill.py`, and the panel (`content_sabrina.js`, extension 1.90). Fill Form only; the audit is unchanged. Tests: `tests/test_jefferson_ddmo_1214.py` (synthetic), `tests/js/jefferson_speciality_tabs_1214.test.js`.
+
+- **DD MO, read from the export:**
+  - **INS PLAN NAME:** `member_details.plan_name`, as the website prints it (an internal code such as "MC2UDF4NP90NS_23342000_1"). The input name `insuranceDetails.planName` is a guess; the panel finds the field by its label "INS PLAN NAME".
+  - **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?:** the individual answers, wherever a family deductible is listed. DD MO states per code whether the deductible applies, for the plan's one deductible (Star's reading on every Delta portal).
+  - **ORTHO USED AMOUNT:** the orthodontic lifetime maximum's used amount (0), even when the maximum itself is blank. Sabrina takes 0 against a blank maximum.
+  - **Is Orthodontics a Covered Benefit?:** `has_ortho` (user 12/14: Yes). This is the plan's answer, even for an adult whose D8080 / D8090 are not listed; those rows still read No / 0 for this member. It was No from D8080 / D8090 before (5 stored fills change).
+  - **Adult Ortho Coverage** and the **Subscriber Age Limit?** row's Yes/No: No when ortho is for dependents only, Yes when there is "No age limit", No when the plan has no ortho.
+  - **Pre-Molars Covered?:** D1351's limitation. "First and second permanent … molars only" → No; premolars, bicuspids, primary teeth or any tooth named → Yes.
+  - **Composite / White fillings downgraded to Amalgam on Bicuspids / Molars:** No when D2391–D2394 are covered and no limitation mentions amalgam (user 12/14: "covered 90% → No"). "Covered as amalgam" stays the audit's Yes. This is Smile's 11/10 reading, which Jefferson left out on 12/07. It now applies to Jefferson's Fill Form only; the audit is unchanged.
+  - **If Yes Covered as Major?** (PERIODONTICS tab): Yes when covered periodontal surgery (D4240–D4267) is in the Major group, No when it is all Basic.
+- **Every Jefferson carrier (the form's cells):**
+  - **D6100 Frequency:** each carrier's own wording. For DD MO, a blank frequency fills "No Frequency".
+  - **Yes/No beside D4910, D8040 and D0140:** from each code's %, as for D1354 on 12/11. The user reads D4910's cell as "covered?", although its row label says "must be at least 90 days after SRP". D0140 has a second row on the ORAL SURGERY tab ("D0140 Yes, 100%").
+- **Panel (1.90):**
+  - **ORAL SURGERY tab never opened.** The panel's "tabs opened" line (12/11: ENDODONTICS, PERIODONTICS, ORTHODONTICS, Diagnostic, Dentures) shows what happened. The "Diagnostic" and "Dentures" headings on the General Breakdown grid matched the names added on 12/03 in case Jefferson's form tabs them. With them counted, the bar holding the tabs failed its size check, so only the exactly-titled tabs were clicked, and ORAL SURGERY is titled otherwise on Jefferson's form. Star's five titles now find the bar on their own, and every tab in it is opened, whatever it is called. Master's code on a model of that page returns exactly the report's list; the new code returns the five tabs. Star's tabs are found as before (tested).
+  - **A code's row on a second tab** (D0140 on ORAL SURGERY): on Jefferson's form, every tab is opened, and a blank, visible copy of a filled code cell is filled with the same value. Copies are found by input name only (`<GUID>_<code>_<column>`), never by label, because questions repeat on tabs with different answers.
+  - **A number box takes no "%":** "90%" is sent as 90. A value the page refuses is reported as "not accepted" instead of "filled". This may be why the PAs - D0220 and D0230 % stayed blank while its Frequency and History filled; that is not confirmed.
+- **Stored scrapes** (14,232 fills, master against this change): only Jefferson changes, and only in the cells above. Smile and Star are unchanged.
+- **Not changed:** the report's "no data" list (pre-auth, family max, NPI, Arestin, D9310, bone grafts, …). "IS ORTHODONTICS A COVERED BENEFIT?" under BENEFIT INFO is now sent as Yes. If it still stays blank on 1.90, the field is probably a radio button pair, which the panel does not fill; the Details list will show it as "not on this form".
+
+### Jefferson: DD INS and Toolkit fill reports, fields left blank [12/14]
+
+Source: `Material/Sabrinaa Int/jefferson_ddins_prefill_unfilled_fields.txt` (appointment 427495, a Dependent) and `jefferson_toolkit_prefill_unfilled_fields.txt` (appointment 429001, a Spouse), with the exports beside them. Jefferson only: `sabrina/jefferson/carriers/delta_dental/prefill.py` and `delta_toolkit/prefill.py` (`_fill_report_1214`, DD INS `prefill_export`), `sabrina/jefferson/prefill.py`, and the panel (extension 1.91). Fill Form only; the audit is unchanged. Tests: `tests/test_jefferson_ddins_toolkit_1214.py` (synthetic), `tests/js/jefferson_symbol_label_1214.test.js`.
+
+- **Already fixed by the DD MO round (same day):** the ORAL SURGERY tab (1.90), D4910 / D8040 covered?, D6100 Frequency. DD INS already sends D7960 0 (it is on the portal's "not in portal" list).
+- **Both carriers:**
+  - **INS PLAN NAME:** DD INS `primary_patient.plan` ("Delta Dental PPO"); Toolkit Client Benefit Information's product ("Delta Dental PPO (Point-of-Service)").
+  - **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?:** the individual answers, where a family deductible is listed (as DD MO).
+  - **$/% (ortho):** "$" where the plan states an ortho maximum in dollars. The input's name is not known: the panel finds the field by its label "$/%", and only when one field on the page has that label (1.91).
+  - **Adult Ortho Coverage:** DD INS from D8090's % (covered → Yes, Not Covered → No). Toolkit from D8090 and the subscriber's ortho age (`orthoAgeLimitConfig.subscriberMaxAge`, less one: 99 → 98): D8090 covered and the subscriber covered to 19 or more → Yes; D8090 Not Covered, or the subscriber's ortho ends before 19 → No. The Toolkit also fills the Subscriber Age Limit? row (Yes/No, and the age when Yes) and the D8090 / D8040 Age Limit (the subscriber's age, when Yes). D8040's Age Limit is a new cell; only the Toolkit fills it.
+- **DD INS:**
+  - **"N/A" codes never paid on their own → Not Covered** (0, NC, NH, Covered No): "included in the fee for the completed service" (D0171), "included in overall patient management" (D9311), "not separately payable" (D9932–D9935), and "it is not a benefit of the member's plan" with another code's benefit applied, where the reader knows no substitute (D2520). Not D2391–D2394 (paid at their amalgam's %), not a row that states a limit ("limited to …"), and not a conditional "included in the fee" (D1354 on the same tooth and date as a restoration, D7410, D0601).
+  - **Does D0140 share Freq with Routine Exams?:** D0140's limit counts "any oral evaluation" → Yes; its own "problem focused evaluations" → No.
+  - **D4910 shared freq with Prophy?:** the prophylaxis limit's code list ("for codes D1110, D1120, D4346, and D4355") names D4910 → Yes, does not → No; with no list on D1110, D4910's own code list naming D1110.
+  - **Pre-Molars Covered?:** a covered D1351 whose limitation names premolars / bicuspids, or no tooth at all ("once per tooth … for teeth without caries") → Yes; molars only → No.
+  - **D4266 / D4267 same day as extractions?:** "not a benefit in conjunction with extractions" → No.
+  - **Medical EOB required?** (ORAL SURGERY): the "Removal of Impacted Teeth" provision. Claims go to the dental plan first → No, to the medical plan → Yes. The input name `MedicalEOBrequired?` is a guess; it is also found by its label.
+- **Toolkit:**
+  - **RELATION TO INSURED:** the selected member's relationship (Subscriber → Self, Spouse, Dependent).
+  - **D7960:** a retired CDT code, never in the Toolkit's list. It is read off D7961 / D7962 as on Jefferson's other carriers, and 0 when neither is stated (the report: both Not Covered → 0). On 30 stored Toolkit fills D7961 / D7962 are covered, so D7960 fills their % there.
+  - **Does D0140 share Freq with Routine Exams?:** D0140 under D0120's own limitation ("Oral examinations … payable twice per calendar year") → Yes; one granting problem-focused exams of their own ("Two additional problem-focused exams …") → No.
+  - **Pre-Molars Covered?:** the sealant limitation names bicuspids / premolars → Yes; molars only → No; no limitation → blank.
+  - **Do Partial Dentures share frequency with Dentures?:** one limit for both on the complete and partial denture codes ("Full and partial dentures are limited to once in a five year period") → Yes.
+  - **If Yes Covered as Major?:** covered periodontal surgery at the Major % (D2740) and not the Basic % (D2160) → Yes; at the Basic % and not the Major % → No; Basic and Major the same → blank (DD INS, 80 / 80, is left blank too).
+  - **Waiting Period:** (ORTHODONTICS): every covered ortho code's waiting period "N/A" → No; any other → blank.
+- **Stored scrapes** (master's morning run against this change): only Jefferson DD INS and Toolkit fills change, and only in the cells above.
+- **Not changed:** PAs - D0220 and D0230 % (the % is sent: 100%; 1.90's number-box fix may cover it, not confirmed), the reports' "no data" lists.
 
 # DD RI Fill Form (Smile Partners): the BPO's 11/30–12/03 DDRI rows [12/07]
 
