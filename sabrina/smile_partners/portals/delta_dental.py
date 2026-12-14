@@ -678,13 +678,15 @@ def _normalize_dd_portal(raw):
     # Included in Yearly Max?" the same way MetLife's Annual card does.
     annual_types = ', '.join(str(t) for t in (annual.get('treatment_types') or []))
 
-    # A procedure-code card may foot out an exception to that list — "Amount
-    # does not apply to maximum" against D0120 — which overrides the category
-    # line for preventive services. Absent that footnote the category line
-    # stands, which is the portal's own statement either way.
+    # D1110's card answers it outright (BPO guideline 12/12): marker 2,
+    # "Amount does not apply to maximum", is No, and no marker is Yes. An
+    # export without a D1110 card falls back to D0120's. Where a card says No,
+    # Preventive is also taken off the category line.
     _search = tabs.get('benefits_search') or []
     _by_code = {str(e.get('code') or '').upper(): e for e in _search if isinstance(e, dict)}
-    if _dd_footnote(_by_code.get('D0120'), 'maximum') == 'No':
+    prev_in_max_marker = (_dd_footnote(_by_code.get('D1110'), 'maximum')
+                          or _dd_footnote(_by_code.get('D0120'), 'maximum'))
+    if prev_in_max_marker == 'No':
         annual_types = ', '.join(
             t for t in (str(x) for x in (annual.get('treatment_types') or []))
             if 'preventive' not in t.lower() and 'preventative' not in t.lower())
@@ -1017,8 +1019,13 @@ def _normalize_dd_portal(raw):
             'annual_treatment_types': annual.get('treatment_types') or [],
             'lifetime_treatment_types': lifetime.get('treatment_types') or [],
             'deductible_applicability': overview.get('deductible_applicability') or {},
-            'ded_applies_preventative': _dd_deductible_applies(_by_code.get('D0120')),
-            'ded_applies_diagnostic': _dd_deductible_applies(_by_code.get('D0220')),
+            # Marker 1, "Amount does not apply to deductible": D1110's card
+            # for preventive, D0120's for diagnostic (BPO guideline 12/12).
+            # An export without a D1110 card falls back to D0120's.
+            'ded_applies_preventative': _dd_deductible_applies(
+                _by_code.get('D1110') or _by_code.get('D0120')),
+            'ded_applies_diagnostic': _dd_deductible_applies(_by_code.get('D0120')),
+            'prev_in_max_marker': prev_in_max_marker,
             'ortho_deductible': _ortho_deductible(),
             # The scraper found the Deductibles table (it may still be empty).
             'deductible_table_read': isinstance(overview.get('deductibles'), list),
@@ -1103,7 +1110,7 @@ def _apply_dd_output_rules(data, normalized):
         data['porcelain_posterior_downgrade'] = 'No'
 
     # Whether the deductible is taken out of preventive and diagnostic work is
-    # footed out under the D0120 and D0220 cards.
+    # footed out under the D1110 and D0120 cards.
     meta = normalized.get('_dd_meta') or {}
     for key, source in (('ded_prev', 'ded_applies_preventative'),
                         ('ded_diag', 'ded_applies_diagnostic')):
