@@ -823,12 +823,19 @@ function _parseServiceRows(rows) {
             col = _serviceColumns(raw.map(clean));
             continue;
         }
-        if (text.includes("PAYMENT IS BASED")) break;     // footer
-        if (cells.length < 2) continue;
+        if (cells.length < 2 && !text.includes("PAYMENT IS BASED")) continue;
 
         var cell = function(idx) { return (idx >= 0 && idx < raw.length) ? raw[idx] : ""; };
         var code = clean(cell(col.code));
-        if (!/^D\d{4}/i.test(code)) continue;
+        if (!/^D\d{4}/i.test(code)) {
+            // The "PAYMENT IS BASED ..." footer ends the table. Only a row with
+            // no procedure code is the footer: Out-of-Network rows carry the
+            // same words in their Message column ("PAYMENT IS BASED ON ..."),
+            // and stopping there left the whole Out table unread (12/14,
+            // Allison Roach: 52 rows on the page, 0 in the scrape).
+            if (text.includes("PAYMENT IS BASED")) break;
+            continue;
+        }
 
         var freqText = cell(col.freq);
         var msgText = cell(col.msg);
