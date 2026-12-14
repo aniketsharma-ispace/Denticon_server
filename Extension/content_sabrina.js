@@ -44,7 +44,8 @@
   // on the page.
   // The server fills the form by that client's rules. "" when the page
   // doesn't say: the client picked in Settings is used then.
-  const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners", "11": "Jefferson Dental & Orthodontics" };
+  const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners", "11": "Jefferson Dental & Orthodontics",
+                         "17": "Riccobene Brush and Floss" };
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -89,7 +90,9 @@
   // Its form shares rows with Plum, Beacon, KidsCare and Marquee (below), so
   // it is known by its ClientID or this header only, never by its rows.
   const HEADER_CLIENTS = [[/^star\s*dental$/i, "19"], [/^smile\s*partners$/i, "26"],
-                          [/^jefferson(\s+dental)?(\s*(&|and)\s*orthodontics)?$/i, "11"]];
+                          [/^jefferson(\s+dental)?(\s*(&|and)\s*orthodontics)?$/i, "11"],
+                          // Riccobene (12/14): "Riccobene Brush and Floss-test" on UAT.
+                          [/^riccobene(\s+brush\s*(&|and)\s*floss)?(\s*-?\s*test)?$/i, "17"]];
   function clientByHeader() {
     for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
       if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
@@ -583,7 +586,9 @@
   // kept the bar from being found, only the exactly-titled tabs were opened,
   // and ORAL SURGERY (titled otherwise) never was. Clicking them did nothing
   // (15 cells before and after, 0 filled).
-  const CORE_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS"];
+  // Riccobene's form (12/14) writes Oral Surgery as one word: "ORALSURGERY".
+  const CORE_TABS = ["GENERAL BREAKDOWN", "ENDODONTICS", "PERIODONTICS", "ORAL SURGERY", "ORTHODONTICS",
+                     "ORALSURGERY"];
   const SPECIALITY_TABS = [...CORE_TABS,
                            // Jefferson's breakdown sections (12/03), in case its form tabs them.
                            "DIAGNOSTIC", "PREVENTIVE", "RESTORATIVE", "CROWNS", "DENTURES", "ADJUNCTIVE SERVICES"];
@@ -899,6 +904,7 @@
                 <option value="smile_partners">Smile Partners</option>
                 <option value="star_dental">Star Dental</option>
                 <option value="jefferson">Jefferson Dental &amp; Orthodontics</option>
+                <option value="riccobene">Riccobene Brush and Floss</option>
               </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
@@ -978,8 +984,8 @@
   const OTHER_CLIENT_FORM = () =>
     `This Fill Form is not Star Dental's or Smile Partners' (it has ${otherRows.slice(0, 3).join(", ")}, ` +
     "which neither of their forms has), and the page doesn't say whose it is. Fill from portal is set up " +
-    "for Star Dental, Smile Partners and Jefferson; a Jefferson form is known by its ClientID or by " +
-    "Sabrina's header naming Jefferson. Nothing was filled.";
+    "for Star Dental, Smile Partners, Jefferson and Riccobene; a Jefferson or Riccobene form is known by " +
+    "its ClientID or by Sabrina's header naming the client. Nothing was filled.";
 
   // ── is the last scrape this patient? ──────────────────────────────────────
   // The panel fills only from the scrape this browser made last, and only when
@@ -1354,7 +1360,7 @@
     let tabsNote = "";
     // Jefferson: every tab, for a copy of a filled row too (12/14).
     const copies = String(prefill.sabrina_client_id) === "11";
-    if (["19", "11"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
+    if (["19", "11", "17"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
       const { opened, seen } = await fillOnTabs(log, copies);
