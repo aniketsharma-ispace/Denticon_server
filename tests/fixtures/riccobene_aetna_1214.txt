@@ -1,0 +1,263 @@
+Insurance Plan Breakdown - New Plan - Primary
+Demographics
+Office Information
+Office Name 
+Riccobene Test Office
+Provider Name 
+Pat Provider
+Provider Speciality 
+Appointment Date 
+12/14/2026 08:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+03/14/2014
+Member ID# 
+W000000001
+Relation to Subscriber 
+Child
+Subscriber Name 
+Alex Testpatient
+Date of Birth 
+07/02/1981
+SSN# 
+Patient ID 
+90000001
+Insurance Information
+Insurance Name 
+Aetna (KY) In-Network
+Insurance Plan Name 
+50/150/3000/100/80/50
+Group Name 
+SAMPLE EMPLOYER, INC.
+Group Number 
+000000000000001
+Fee Schedule 
+23
+Insurance Address 
+PO Box 981106, , El Paso, TX 
+- 79998
+Insurance Phone 
+8886323862
+Payor ID 
+60054
+In Network 
+In
+Patient Eff Date 
+01/01/2026
+Eligibility Term Date 
+Does Plan has OON Benefits? 
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+asa
+Coverage
+Yearly Max($) 
+3000
+Paid to Date($) 
+133
+Individual Deductible($) 
+50
+Paid to Date($) 
+0
+Family Deductible($) 
+150
+Paid to Date($) 
+0
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+Coordination Of Benefits 
+Standard
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+50%
+Lifetime Maximum$ 
+1500
+Orthodontics Used Amount $ 
+0
+Orthodontics Deductible Amount$ 
+0
+Orthodontics Deductible Met Amount $ 
+0
+Ortho Maximum Covered 
+Pre-Authorize over 
+123
+Payment Timing 
+Amount or Percent Paid on Initial Install 
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Diagnostic
+0
+Does_Missing_Tooth_Clause_Apply
+Yes
+Are Major Services Paid on Prep?
+Seat
+D4381
+NC
+0
+Full_Mouth_Debridement_D4355
+1XLifetime
+50%
+Full_Mouth_Scaling_After_Oral_Eval_D4346
+2X1Year
+100%
+D9230
+NC
+0
+Occlusal Guard D9944
+1X36Months
+50%
+Occlusal_Guard_D9945
+Periodic Exam D0120
+2X1Year
+05/28/202
+6
+Limited Exam D0140
+2X1Year
+NH
+Full_Mouth_Xray_D0210_D0330
+1X36Months
+100%
+NH
+Panoramic_Xray_D0330
+1X36Months
+NH
+Xray_Bitewings
+1X1Year
+100%
+NH
+D0367
+D1120
+2X1Year
+100%
+D1208
+1X1Year
+100%
+16
+Sealants D1351
+1X36Months
+16
+NH
+Pre_Molars_Covered
+D1516
+No 
+Frequency
+100%
+D2331
+No 
+Frequency
+80%
+D1206
+1X1Year
+100%
+16
+Scaling Root Planing
+80%
+NH
+Perio_Maintenance_D4910
+2X1Year
+80%
+Consultation D9310
+NC
+0
+Core_Buildup_D2950
+No 
+Frequency
+50%
+D9110
+No 
+Frequency
+80%
+D9239
+D9243
+D9944_Is_Bruxism_only
+Child_Bitewings
+D2930_D2931
+Is_there_separate_age_first
+Preventive_applies_max
+Is_there_separate_age_second
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D1110
+2X1Year
+100%
+05/28/202
+6
+Deductible_Lifetime_Yearly
+D2740
+1X60Months
+50%
+D4342
+D4910_D1110_share_frequency
+D0140_D0160_share_frequency
+D0210_D0330_share_frequency
+D0220
+No 
+Frequency
+100%
+D2391
+D3330
+50%
+D3310
+80%
+D7921
+If Yes Covered as Major
+D4260
+50%
+D6010
+1X60Months
+50%
+D5110
+1X60Months
+50%
+D5911
+D6056
+No 
+Frequency
+50%
+D6240
+1X60Months
+50%
+Is a Medical EOB Required to Process Oral Surgery 
+Claims
+D7140
+80%
+D7210
+80%
+D7220
+D7953
+0
+Coverage
+60%
+Subscriber Age Limit
+Dependent Age Limit
+26
+Is D8090
+Is Orthodontics a Covered Benefit
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 2026-12-14 01:11:30 EST
+
