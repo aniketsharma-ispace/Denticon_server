@@ -230,25 +230,14 @@ def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     (BPO QA 11/30, out-of-network appointments 324069 / 326698 / 325271: the
     scrape had no Maximums cards and the Fill Form wrote 0 met). A plan with
     no deductible already reads $0 for both (`_financials_for_sheet`).
-
-    A plan that does not cover crowns (D2740 "*NOT COVERED") has no crown to
-    downgrade, so "Are Posterior Crowns Downgraded?" is left unanswered, as
-    Smile's DD MO and DD INS already do. MetLife's Alternate Benefits
-    provision still prints "porcelain … on molar teeth: Yes" on such plans
-    (BPO QA 12/14, appointment 374225: major services not covered, the Fill
-    Form answered Yes).
     """
     unread = [paid for total, paid in (("indiv_ded", "indiv_ded_paid"), ("family_ded", "family_ded_paid"))
               if _blank(bd.get(total)) and bd.get(paid) is not None]
-    crowns_not_covered = (not _blank(bd.get("porcelain_posterior_downgrade"))
-                          and _num_pct(_pct_from_procs(bd.get("procs") or {}, ("D2740",))) == 0)
-    if not unread and not crowns_not_covered:
+    if not unread:
         return bd
     bd = dict(bd)
     for paid in unread:
         bd[paid] = None
-    if crowns_not_covered:
-        bd["porcelain_posterior_downgrade"] = None
     return bd
 
 
