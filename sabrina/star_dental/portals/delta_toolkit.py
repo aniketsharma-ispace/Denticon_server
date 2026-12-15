@@ -101,9 +101,12 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D5110": ("full and partial dentures", "dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
-    "D6750": ("bridgework",),
+    # "Fixed and removable prosthetic procedures are benefits once per
+    # eight-year period" is the bridges' limit too (12/15, appt 376168:
+    # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
+    "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6240": ("bridgework",),
-    "D6245": ("bridgework",),
+    "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # Toolkit uses this exact parent-category wording for implant abutments
     # and implant crowns as well as the implant body. The limitation applies
@@ -409,6 +412,12 @@ def _frequency_from_text(text: str) -> str | None:
             rf"per\s+(?:tooth|area|quadrant|quadrants)\s+per\s+{number}\s*(?:-| )?(?:consecutive\s+)?years?\b",
             tail,
         )
+    if not year:
+        # "once per eight-year period" (12/15, appt 376168) is an eight-year
+        # span. Only the "N-year period" wording: Star reads a limitation entry
+        # whole, so a broader "per two calendar years" would hand a later
+        # sentence's span to an earlier count (366401's anterior composites).
+        year = re.search(rf"per\s+{number}\s*(?:-| )years?\s+period\b", tail)
     if year:
         span_raw = year.group(1).lower()
         span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
