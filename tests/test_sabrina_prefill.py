@@ -601,8 +601,14 @@ ml3 = _c25.deepcopy(ML)
 ml3["metlife_data"]["covered_services"][1]["in_network"] = "80% Deductible Applies : Yes"
 ml3["metlife_data"]["provisions"][1]["value"] = "Orthodontics is not covered under this plan"
 r_ml3 = build_prefill(ml3, "In")
-check("deductible applies somewhere but no card read → left blank, not 0",
-      field(r_ml3, "insuranceDetails.individualDeductible"), None)
+# BPO 12/15 (appointment 376407, New Plan): "missed updating 0 in the Used
+# Amount field for Deductibles when the plan has no deductible". The Maximums
+# cards decide: a row saying "Deductible Applies : Yes" no longer blocks the $0
+# (scrapes 3833 / 3839 / 3856 / 4269). It used to leave all four blank.
+check("MetLife: no deductible card (Annual read) but a row says Deductible Applies : Yes → 0 / 0 met (BPO 12/15)",
+      [field(r_ml3, n) for n in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                                 "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
+      ["0", "0", "0", "0"])
 check("ortho not covered → max 0 as before; no Payment Timing",
       [field(r_ml3, "benefitsInfo.orthoMaximumAmount"),
        [q for q in r_ml3["questions"] if q["question"] == "OrthoPaymentTiming"]], ["0", []])
@@ -622,11 +628,17 @@ check("MetLife: no deductible in network (one out of network), In-Network cards 
                                      "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount")],
       ["0", "0", "0", "0"])
 ml_oon_ded["metlife_data"]["financials_network"] = "Out-of-Network"
-check("MetLife: the same rows on Out-of-Network cards → left blank (a deductible applies there)",
-      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
+check("MetLife: the same rows on Out-of-Network cards showing no deductible → 0 too (cards decide, 12/15)",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), "0")
 del ml_oon_ded["metlife_data"]["financials_network"]
-check("MetLife: cards' network not recorded → both columns count, as before",
-      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), None)
+check("MetLife: cards' network not recorded → 0 too (cards decide, 12/15)",
+      field(build_prefill(ml_oon_ded, "In"), "insuranceDetails.individualDeductible"), "0")
+ml_ded_card = _c25.deepcopy(ML)
+ml_ded_card["metlife_data"]["financials"]["deductible_ind"] = {
+    "total": "$ 50.00 total", "used": "$ 0.00 paid to date", "remaining": "$ 50.00 remaining"}
+check("MetLife: an Individual deductible card is read as stated, not as no deductible",
+      [field(build_prefill(ml_ded_card, "In"), n) for n in
+       ("insuranceDetails.individualDeductible", "benefitsInfo.individualMetAmount")], ["50", "0"])
 
 # Cleanings and Periodontal Maintenance "This plan combines … The combined limit
 # is N" shares D1110 / D4910 History (each code's History is every date either
@@ -832,8 +844,8 @@ check("MetLife: every card N/A → deductibles, Deductible Met? and Yearly Max U
                                  "benefitsInfo.yearlyMaxUsed")], [None, None, None])
 ml8b = _c25.deepcopy(ml8)
 ml8b["metlife_data"]["financials_network"] = "Out-of-Network"
-check("MetLife 324361 shape on Out-of-Network cards (a deductible applies there) → left blank",
-      field(build_prefill(ml8b, "In"), "insuranceDetails.individualDeductible"), None)
+check("MetLife 324361 shape on Out-of-Network cards showing no deductible → 0 too (cards decide, 12/15)",
+      field(build_prefill(ml8b, "In"), "insuranceDetails.individualDeductible"), "0")
 ml9 = _c25.deepcopy(ML)
 ml9["metlife_data"]["financials"]["annual_max"]["remaining"] = "$ 1200.00 remaining"
 check("MetLife: a stated annual maximum keeps the portal's used amount (max − remaining)",
