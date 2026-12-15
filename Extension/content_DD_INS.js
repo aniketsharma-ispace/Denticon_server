@@ -952,6 +952,9 @@
         }
     }
 
+    // <ddins-benefits>
+    const DENIED_CLAIM = /\bden(?:y|ied|ial)\b/i;
+
     function formatCoverage(detail) {
         if (!detail) return "N/A";
         if (String(detail.amountType || "PERCENT").toUpperCase() === "PERCENT") {
@@ -995,7 +998,10 @@
             if (!code) continue;
             const dates = approvedDates.get(code) || [];
             for (const service of procedure.services || []) {
-                if (/denied/i.test(service?.statusCodeDescription || "")) continue;
+                // Denied claims are not service dates: "System denied" and also
+                // "Manual deny" (12/15, appt 372993: a manually denied 07/15/2024
+                // visit filled D0210 / D1206 history; the card says None).
+                if (DENIED_CLAIM.test(service?.statusCodeDescription || "")) continue;
                 const date = clean(service?.serviceDate);
                 if (date && !dates.includes(date)) dates.push(date);
             }
@@ -1007,9 +1013,14 @@
         const unrecognized = [];
         const unanswered = [];
         for (const code of codes) {
-            const procedure = packaged.get(code);
+            // A plan procedure with no entry for the picked network is one the
+            // search answers "could not be recognized" under that network (12/15,
+            // appt 376906: ortho is PPO only; under Non-Delta Dental Dentist the
+            // card for D8080 / D8090 says so). It is answered as the page does.
+            const packagedProcedure = packaged.get(code);
+            const network = (packagedProcedure?.network || []).find(n => n.code === networkCode);
+            const procedure = network ? packagedProcedure : null;
             if (procedure) {
-                const network = (procedure.network || []).find(n => n.code === networkCode);
                 const detail = network?.coverageDetail?.[0];
                 // "##NP,##PMR,##PPO": the networks a limitation binds; blank binds all.
                 const appliesHere = (applicable) => {
@@ -1082,6 +1093,7 @@
         }
         return { answers, network: networkName, unrecognized, unanswered };
     }
+    // </ddins-benefits>
 
     // Every sheet code, answered from the captured data, in sheet order. What
     // the data cannot answer is reported in `error`, never guessed.
