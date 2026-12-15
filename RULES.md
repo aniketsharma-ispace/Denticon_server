@@ -899,6 +899,10 @@ Exports of the reported appointments, run through the Fill Form on master.
   - DD INS 367707: Deductible applies to Diagnostic Yes from D0220 (80%, deductible applies) is right; the D0220 rule stands (reviewer's mistake).
   - ~~DD INS 369153: COB is read only from Plan Provisions' "COB Rule" row, and this plan has none ("Group Internal Dual Coverage" is a different row), so COB stays blank (reviewer's mistake).~~ **Superseded 12/11 (user):** no COB row → Standard (next section).
 
+# DD MO (Smile Partners): no family deductible on the website [12/15]
+
+- **Three times the individual deductible (user 12/15, appt 369533, New Plan)** (`smile_partners/portals/delta_mo.py`; audit and Fill Form): a plan whose accumulator table lists no family deductible, or a family deductible of $0, under an individual one is the individual × 3 (individual $35 → family $105; it filled $0). This is the Toolkit's 12/10 rule. The family amount met is kept as read ($0 when none is listed), so Family Deductible Met? reads No. A plan with no deductible keeps $0. An export that never read the family accumulator still leaves it not stated. This replaces "a family deductible not stated stays not stated" in the 10/30 section for Smile; Star's and Jefferson's DD MO are unchanged. Tests: `tests/test_ddmo_1215_review.py` (synthetic). None of the 18 stored DD MO exports lacks a family deductible, so none of them changes.
+
 # DD INS (Smile Partners): COB default, payment-in-full ortho, no annual maximum [12/11]
 
 User 12/11. Smile only (user decision), except the One Time wording, which is also on Jefferson's copy of the same table. Tests: `tests/test_ddins_1211_review.py` (synthetic exports).
