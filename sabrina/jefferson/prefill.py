@@ -156,6 +156,15 @@ FIELD_LABELS: dict[str, list[str]] = {
 ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
 FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 
+# Sabrina's Ortho Maximum Covered input is labelled "IS ORTHODONTICS A COVERED
+# BENEFIT?" on Jefferson's form, under BENEFIT INFO (UCCI fill report, 12/15:
+# "Lifetime" was filled there, and the portal's Yes was then refused as "kept
+# as entered"). It gets the Yes / No of "Is Orthodontics a Covered Benefit?";
+# a carrier's Lifetime / Yearly is not sent (`_ortho_covered_field`).
+ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
+ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
+FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Orthodontics a Covered Benefit*"]
+
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
 FORM_ONLY_SPEC: list[dict] = [
@@ -208,6 +217,12 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": "pct_basic"},
     {"key": "pct_major_class", "label": "Major class %",      "kind": "pct", "section": "Plan Provisions",
      "portal": "pct_major"},
+    # Service dates of the codes behind the question rows' History cells
+    # (QUESTION_ROW_CELLS), read as each carrier reads a code's history. Not a
+    # grid cell of their own: D4381's row has no History column.
+    *[{"key": f"qrow__{code.lower()}_hist", "label": f"{code} · History (question row)", "kind": "history",
+       "section": "Question rows", "portal": ("codefield", "late_date_of_service", code)}
+      for code in ("D4381", "D4910", "D1110")],
 ]
 
 
@@ -348,6 +363,28 @@ ROW_LABELS["D8080"] = ["Is D8080*", "D8080*", "*D8080"]
 # ("Implant Crown 6104", "Implant 6190"; BPO, 30-Nov-2026).
 for _code, _names in (("D6104", ["6104", "ImplantCrown6104"]), ("D6190", ["6190", "Implant6190"])):
     GRID_ALIASES[_code] = GRID_ALIASES.get(_code, []) + _names
+
+# Question rows with a code's cell beside their Yes/No (DD RI and UCCI fill
+# reports, 12/15: "Is Arestin Covered Same Day as SRPs? · History",
+# "D4910_Shared_Freq_Prophy · History", "Do Partial Dentures share frequency
+# with Dentures? · Percentage" left blank). Each is the cell of the codes the
+# question is about: (question, column, codes). A History cell holds every
+# code's dates, newest first, or NH when the portal answered the first code
+# with no date; a Percentage cell is the first code's.
+QUESTION_ROW_CELLS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (GRID_QUESTIONS["arestin_same_day_srp"],    "history",    ("D4381",)),
+    (GRID_QUESTIONS["prophy_perio_share_freq"], "history",    ("D4910", "D1110")),
+    (GRID_QUESTIONS["partials_share_freq"],     "percentage", ("D5211",)),
+)
+
+# The "PAs - D0220 and D0230 % ?" row's Percentage, found by its label only.
+# D0220's own % cell went somewhere else on the live form: three fill reports
+# (Cigna 12/11, DD RI and UCCI 12/15) had the row's Frequency and History
+# filled from D0220 and its Percentage blank, with D0220's % never "not on
+# this form". This second copy of D0220's % has a name no input has, so the
+# panel looks for it by the row's label (the visible row only).
+PAS_ROW = "PAs-D0220andD0230%?"
+PAS_ROW_LABELS = ["PAs - D0220 and D0230 %*", "PAs*D0220*D0230*"]
 
 
 def _form_labels(item: dict) -> list[str]:
@@ -936,6 +973,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
     fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
+    grid += _question_row_cells(values, grid)
+    fields, not_sent = _ortho_covered_field(fields, questions)
+    dropped += not_sent
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1122,6 +1162,10 @@ def _jefferson_cells() -> set[tuple[str, str]]:
     # D8040's Age Limit (Toolkit fill report, 12/14: "D8040 covered? / age
     # limit  Yes / 98"); only a carrier's form_only fills it.
     cells.add(("D8040", "ageLimit"))
+    # The question rows' code cells and the PAs row's Percentage (fill
+    # reports, 12/15; `_question_row_cells`).
+    cells |= {(question, column) for question, column, _codes in QUESTION_ROW_CELLS}
+    cells.add((PAS_ROW, "percentage"))
     return cells - _NOT_ON_FORM
 
 
@@ -1240,3 +1284,73 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
         grid.append(item)
     return questions, grid
+
+
+def _date_key(date: str) -> tuple[str, str, str]:
+    """'07/09/2026' → ('2026', '07', '09'), for newest-first order."""
+    return date[6:10], date[0:2], date[3:5]
+
+
+def _question_row_cells(values: dict, grid: list) -> list[dict]:
+    """
+    The code cells on the question rows (QUESTION_ROW_CELLS), and the PAs
+    row's Percentage (PAS_ROW), from the cells the grid already has for those
+    codes. A code with no History cell of its own (D4381) is read from the
+    `qrow__<code>_hist` form-only reading. Nothing is sent for a code the
+    portal did not answer.
+    """
+    have = {(g["code"], g["column"]): g["value"] for g in grid}
+    answered = {g["code"] for g in grid if g["column"] != "history"}
+    out = []
+
+    def dates_of(code):
+        value = have.get((code, "history"))
+        if value is None:
+            value = _history(values[f"qrow__{code.lower()}_hist"]) if f"qrow__{code.lower()}_hist" in values else None
+        return [d.strip() for d in str(value or "").split(",") if re.fullmatch(r"\s*\d{2}/\d{2}/\d{4}\s*", d)]
+
+    for question, column, codes in QUESTION_ROW_CELLS:
+        if (question, column) in have or codes[0] not in answered:
+            continue
+        if column == "history":
+            dates = sorted({d for code in codes for d in dates_of(code)}, key=_date_key, reverse=True)
+            value = ", ".join(dates) if dates else "NH"
+        else:
+            value = have.get((codes[0], column))
+            if value in (None, ""):
+                continue
+        out.append({"code": question, "column": column, "value": value,
+                    "level": "appointment" if column == "history" else "plan",
+                    "source": "/".join(codes) + f" {column}", "label": f"{question} · {column}",
+                    "form_labels": QUESTION_LABELS.get(question, [])})
+
+    pas = have.get(("D0220", "percentage"))
+    if pas not in (None, "") and (PAS_ROW, "percentage") not in have:
+        out.append({"code": PAS_ROW, "column": "percentage", "value": pas, "level": "plan",
+                    "source": "d0220", "label": "PAs - D0220 and D0230 % ? · Percentage",
+                    "form_labels": PAS_ROW_LABELS})
+    return out
+
+
+def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
+    """
+    ORTHO_COVERED_FIELD gets the answer to "Is Orthodontics a Covered
+    Benefit?" (its label on Jefferson's form). A carrier's Lifetime / Yearly
+    for it is not sent and is listed instead; with no answer, the field is
+    left blank.
+    """
+    answer = next((q["value"] for q in questions
+                   if q["question"] == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
+    out, dropped, level = [], [], "appointment"
+    for f in fields:
+        if f["name"] != ORTHO_COVERED_FIELD:
+            out.append(f)
+            continue
+        level = f.get("level") or level
+        if f.get("value") not in ("Yes", "No"):
+            dropped.append({"item": f["name"], "value": f.get("value"),
+                            "why": "this field asks 'Is Orthodontics a Covered Benefit?' on Jefferson's form"})
+    if answer:
+        out.append({"name": ORTHO_COVERED_FIELD, "value": answer, "level": level,
+                    "source": ORTHO_COVERED_QUESTION, "label": "Is Orthodontics a Covered Benefit?"})
+    return out, dropped
