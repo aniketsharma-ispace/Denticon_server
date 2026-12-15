@@ -158,6 +158,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 23,
     },
+    "pearl_street": {
+        "label":    "Pearl Street Dental Partners",
+        "system":   "Sabrina",
+        "package":  "sabrina.pearl_street",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/pearl_street/prefill.py (12/15), from the
+        # "Pearl Street Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 16,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",

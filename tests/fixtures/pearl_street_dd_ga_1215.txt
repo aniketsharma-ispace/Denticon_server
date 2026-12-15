@@ -1,0 +1,359 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Broadway Dental
+Provider Name 
+Pat Provider
+Provider Speciality 
+General
+Appointment Date 
+12/08/2026 03:00 AM
+Patient/Subscriber Information
+Patient Name 
+JAMIE TESTPATIENT
+Date of Birth 
+03/14/1990
+Member ID# 
+000000000001
+Relation to Subscriber 
+Self
+Subscriber Name 
+JAMIE TESTPATIENT
+Date of Birth 
+03/14/1990
+SSN# 
+Insurance Information
+Insurance Name 
+DELTA DENTAL OF GA
+Employer Name 
+THE UNIVERSITY OF TEXAS - 
+MEDICAL 
+BRANCH/GALVESTONSW-P 
+0/0/3000/100/100/80
+Group Name 
+THE UNIVERSITY OF TEXAS - 
+MEDICAL 
+BRANCH/GALVESTONSW-P
+Group Number 
+05968 - 02101
+Fee Schedule 
+Insurance Address 
+1209 38TH ST, , GALVESTON, 
+TX - 77550-4124
+Insurance Phone 
+Payor ID 
+In Network 
+In
+Timely Filing Limit 
+12 Months / 1 Year
+Plan Pays to Patient 
+No
+Patient Eff Date 
+Eligibility Term Date 
+Plan Type 
+PPO
+Starting Month of Plan Year 
+September
+Eligibility Notes 
+Coverage
+Yearly Maximum 
+3000
+Paid to Date 
+Individual Deductible 
+0
+Paid to Date 
+Family Deductible 
+0
+Paid to Date 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+Pre-Authorize over 
+Suggested-$300
+Coordination of Benefits 
+Standard
+D0120 Preventative 
+100%
+D2160 Basic 
+100%
+D2740 Major 
+80%
+Does Plan has OON benefits? 
+Yes
+
+Ortho Payment Timing 
+Monthly
+Mode of Payment 
+Auto
+Lifetime Maximum$ 
+Orthodontics Used Amount $ 
+Orthodontics Deductible Amount$ 
+Orthodontics Deductible Met Amount $ 
+Ortho Maximum Covered 
+Does Missing Tooth Clause Apply? 
+--Select--
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+Does the Birthday rule apply?
+Yes
+Diagnostic (D0272)
+100%
+Full mouth debridement D4355
+1XLifetime
+100%
+D9910/D9911
+NC
+0
+Implant Crown/Bridge (D6058) %
+1X5Years
+80%
+D1208
+2X12Months
+100%
+18
+Are Composite Fillings Covered on Posterior Teeth?
+Yes
+Are Major Services Paid on Prep? Or Seat?
+Seat
+Periodic Exam D0120
+2X12Months
+100%
+Comprehensive Exam D0150
+1XProvider
+100%
+Limited Exam D0140
+2X12Months
+100%
+Any other treatment can be done the same day with D0140
+No
+DOl5O and D0120 share the same Freq?
+Yes
+Does D0150 / D0120 share frequency with D0140 ?
+No
+Xray Bitewings D0274
+2X12Months
+100%
+PAs - D0220 and D0230 % ?
+Pre-D
+100%
+No
+Space Maint D1510
+1XLifetime
+100%
+13
+Full-Mouth Xray D0210
+1X5Years
+100%
+Deductible applies to D0210?
+No
+Panoramic Xray D0330:
+1X5Years
+100%
+D0277
+2X12Months
+100%
+D0431
+Prophylaxis D1110
+2X12Months
+100%
+Perio Maintenance D4910 %
+100%
+D4910 Shared Freq Prophy
+4X12Months
+No
+D4346
+2X12Months
+100%
+D4381
+Fluoride D1206
+2X12Months
+100%
+18
+Sealants D1351
+1X24Months
+100%
+15
+Pre-Molars Covered?
+No
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+D2991 Application of hydroxyapatite regeneration 
+medicament
+NC
+0
+NC
+D1354
+Scaling Root Planing D4341/D4342
+1X24Months
+100%
+2
+D4341 Perio Scaling LL
+D4341 Perio Scaling LR
+D4341 Perio Scaling UL
+D4341 Perio Scaling UR
+Fillings D2160
+1X12Months
+100%
+Crowns
+1X5Years
+80%
+Are crowns ( D2740 ) downgraded ?
+Yes
+Are D2620 Downgraded?
+NA
+NA
+NA
+Are D2630 Downgraded?
+NA
+NA
+NA
+Are D2642 Downgraded?
+NA
+NA
+NA
+Are D2643 Downgraded?
+NA
+NA
+NA
+Core Buildup (D2950) %
+1X5Years
+80%
+D2751
+1X5Years
+80%
+99
+D2930/D2931
+1X24Months
+100%
+16 years and 
+older
+Bridges D6250
+1X5Years
+80%
+Implant Abutment (D6057) %
+80%
+D6010
+1X5Years
+80%
+D6104
+0
+D6106
+NC
+0
+Dentures D5110
+1X5Years
+80%
+D5110/D5120
+1X5Years
+80%
+D5130/D5140
+1X5Years
+80%
+D5211/D5212
+1X5Years
+80%
+D5750/D5751
+1X6Months
+100%
+D5225/D5226
+1X5Years
+80%
+D5730/D5731
+1X6Months
+100%
+Partials D5120
+1X5Years
+80%
+Occlusal Guard D9944
+1X5Years
+80%
+Is this for Bruxism Only?
+Yes
+Occlusal Guard D9945
+1X5Years
+80%
+Analgesia/Nitrous D9230 %
+0
+NC
+D9239
+4X1Day
+100%
+D9243
+4X1Day
+100%
+Is Endodontic Treatment a Covered Benefit?
+Yes
+Endodontics
+1XLifetime
+100%
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+D3310
+100%
+Periodontics
+100%
+If Yes Covered as Major?
+No
+D4266
+100%
+D4260
+1X3Years
+100%
+Is Oral Surgery a Covered Benefit?
+Yes
+Is a Medical EOB Required to Process Oral Surgery Claims
+No
+D7140
+100%
+D7210
+100%
+D7220
+100%
+D7230
+100%
+D7240
+100%
+D7953
+0
+D7111
+100%
+D6061
+80%
+D0350
+100%
+Coverage
+80%
+Full Time Student Agelimit
+26
+Subscriber Age Limit?
+99
+Dependent Age Limit?
+99
+Is D8670 Comprehensive orthodontic treatment of the adult 
+dentition a covered benefit?
+Yes
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 11/30/2026 05:04 AM CST
+

@@ -95,7 +95,7 @@ _SPEC: list[dict] = [
     {"key": "d9239", "label": "D9239", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9239"), "form_label": "D9239", "line_start": True},
     {"key": "d9243", "label": "D9243", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9243"), "form_label": "D9243", "line_start": True},
     {"key": "d0272", "label": "Child_Bitewings", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0272"), "form_label": "Child_Bitewings", "line_start": True},
-    {"key": "d2930", "label": "D2930_D2931", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2930"), "form_label": "D2930_D2931", "line_start": True},
+    {"key": "d2930", "label": "D2930_D2931", "kind": "pct", "section": "Coverage by CDT Code", "portal": None, "form_label": "D2930_D2931", "line_start": True},
     {"key": "d1110", "label": "D1110", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1110"), "form_label": "D1110", "line_start": True},
     {"key": "d2740", "label": "D2740", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2740"), "form_label": "D2740", "line_start": True},
     {"key": "d4342", "label": "D4342", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4342"), "form_label": "D4342", "line_start": True},
@@ -127,9 +127,9 @@ _ASPECT_SECTION = "Coverage by CDT Code"
 
 # Which codes carry each column: the Frequency / Age Restriction / History
 # flags of the "Riccobene Dental" tab (12/2026). Coverage % is on every row.
-_FREQUENCY_CODES = {"D0120", "D0140", "D0210", "D0220", "D0272", "D0274", "D0330", "D0367", "D1110", "D1120", "D1206", "D1208", "D1351", "D1516", "D2331", "D2740", "D2930", "D2950", "D3310", "D3330", "D4260", "D4341", "D4342", "D4346", "D4355", "D4381", "D4910", "D5110", "D6010", "D6056", "D6240", "D7140", "D7210", "D7220", "D8090", "D9110", "D9230", "D9239", "D9243", "D9310", "D9944", "D9945"}
+_FREQUENCY_CODES = {"D0120", "D0140", "D0210", "D0220", "D0272", "D0274", "D0330", "D0367", "D1110", "D1120", "D1206", "D1208", "D1351", "D1516", "D2331", "D2740", "D2950", "D3310", "D3330", "D4260", "D4341", "D4342", "D4346", "D4355", "D4381", "D4910", "D5110", "D6010", "D6056", "D6240", "D7140", "D7210", "D7220", "D8090", "D9110", "D9230", "D9239", "D9243", "D9310", "D9944", "D9945"}
 
-_AGE_LIMIT_CODES = {"D1206", "D1208", "D1351", "D2930"}
+_AGE_LIMIT_CODES = {"D1206", "D1208", "D1351"}
 
 _HISTORY_CODES = {"D0120", "D0140", "D0210", "D0274", "D0330", "D1110", "D1120", "D1351", "D2950", "D4341", "D4342", "D9110", "D9310"}
 
