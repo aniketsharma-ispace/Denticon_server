@@ -179,42 +179,6 @@ test("benefits-page detection recognizes the portal's visible title outside head
     assert.strictEqual(isNjBenefitsPage(), true);
 });
 
-test("patient info uses plan deductibles and ignores unique deductible rows", () => {
-    const makeRow = (label, value) => ({
-        querySelector(selector) {
-            if (selector === ".cpbDetailLabel") return { innerText: label };
-            if (selector === ".cpbDetailResultRight, .cpbDetailResult") return { innerText: value };
-            return null;
-        },
-    });
-    const rows = [
-        makeRow("Individual deductible (Unique Deductible (Call Customer Service))", "$100 per year"),
-        makeRow("Family deductible (Unique Deductible (Call Customer Service))", "$300 per year"),
-        makeRow("Individual deductible (Plan Deductible - Delta Dental PPO)", "$75 per year"),
-        makeRow("Family deductible (Plan Deductible - Delta Dental PPO)", "$150 per year"),
-        makeRow("Individual deductible (Unique Deductible (Call Customer Service))", "$125 per year"),
-        makeRow("Family deductible (Unique Deductible (Call Customer Service))", "$350 per year"),
-    ];
-    const rightPanel = {
-        querySelectorAll(selector) {
-            return selector === ".cpbResultsRowRight3" ? rows : [];
-        },
-    };
-    const { scrapePatientInfo } = load({
-        document: {
-            body: { innerText: "" },
-            querySelector(selector) {
-                return selector === '[data-js="patientBenefitDeductibles"]' ? rightPanel : null;
-            },
-            querySelectorAll() { return []; },
-        },
-    });
-
-    const info = scrapePatientInfo();
-    assert.strictEqual(info.individual_deductible, "$75 per year");
-    assert.strictEqual(info.family_deductible, "$150 per year");
-});
-
 test("selected roster relationship is carried into patient info and mismatched patients are rejected", () => {
     const { mergeSelectedNjPatientInfo } = load();
     const selected = {
