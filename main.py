@@ -168,6 +168,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 16,
     },
+    "marquee": {
+        "label":    "Marquee Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.marquee",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/marquee/prefill.py (12/15), from the
+        # "Marquee Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 12,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",

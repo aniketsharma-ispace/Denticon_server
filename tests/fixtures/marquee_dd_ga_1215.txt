@@ -1,0 +1,316 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Wesley Chapel
+Provider Name 
+Pat Provider
+Provider Speciality 
+PERIODONTIST
+Appointment Date 
+12/08/2026 12:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+03/14/1980
+Member ID# 
+000000000002
+Relation to Subscriber 
+Self
+Subscriber Name 
+JAMIE TESTPATIENT
+Date of Birth 
+03/14/1980
+SSN# 
+Insurance Information
+Insurance Name 
+Delta Dental of GA
+Insurance Plan Name 
+50/150/2000/100/80/50
+Group Name 
+Delta Dental PPO Individual - 
+Delta Dental PPO Individual
+Group Number 
+18820-00005
+Fee Schedule 
+DELTA DENTAL PPO
+Insurance Address 
+PO box 1809, , Alpharetta, GA 
+- 30023
+Insurance Phone 
+800 521 2651
+Payor ID 
+In Network 
+In
+Does Plan has OON Benefits? 
+Yes
+Patient Eff Date 
+Eligibility Term Date 
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+Coverage
+Yearly Max$ 
+2000
+Paid to Date($) 
+Individual Deductible($) 
+50
+Paid to Date($) 
+Family Deductible($) 
+150
+Paid to Date($) 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+Yes
+Applies To 
+12-Months-Major,12-Months-Endo,12-Months-Ortho,12-Months-Perio,6-Months-Basic
+Payment Timing 
+Y
+Is Coordination of Benefits Nonduplication 
+Standard
+Pre-Authorize over$ 
+$300
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+50%
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+General Breakdown
+Diagnostic (D0220)%
+100%
+Does Missing Tooth Clause Apply?
+No
+If D2391 is downgraded D2392 will be downgraded as well?
+No
+Are composites downgraded on premolars?
+No
+Are composites downgraded on molars?
+No
+Are major paid at prep or seat date?
+Seat
+Is D2740 (All Ceramic/Porcelain Crown) Downgraded To 
+D2791 (Base Metal Crown) or similar?
+No
+Arestin D4381 %
+0
+Is Arestin Covered Same Day as SRPs?
+No
+Full mouth debridement D4355
+1XLifetime
+80%
+Scaling in presence of Gingival Inflammation D4346 %
+2X1Year
+100%
+Analgesia/Nitrous D9230 %
+0
+D9222
+50%
+D9223 Deep sedation/general anesthesia
+50%
+D9610
+0
+Occlusal Guard D9944
+1X5Years
+80%
+Occlusal Guard D9945
+1X5Years
+80%
+Comprehensive Exam D0150
+2X1Year
+Periodic Exam D0120
+2X1Year
+Limited Exam D0140
+2X1Year
+Does it share Freq with Routine Exams?
+Yes
+Prophylaxis
+2X1Year
+Full-Mouth Xray D0210
+1X5Years
+100%
+No
+Panoramic Xray D0330:
+1X5Years
+Xray_Bitewings
+1X1Year
+Sealants D1351
+1X24Months
+16
+Pre-Molars Covered?
+No
+Fluoride D1208
+2X1Year
+19
+Scaling Root Planing
+1X24Months
+50%
+4
+If 2 quads only how long we wait for next 2 quads
+SAMEDAY
+Perio Maintenance D4910 %
+80%
+Yes
+D4910_Shared_Freq_Prophy
+2X1Year
+Yes
+Consultation D9310
+2X1Year
+80%
+Is D9310 Covered the Same Day As Other Service
+No
+Replacement Frequency:Crown
+1X5Years
+50%
+Core Buildup (D2950) %
+1X5Years
+50%
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Bridges
+1X5Years
+50%
+Implant Crown/Bridge (D6058) %
+1X5Years
+50%
+Fillings
+1X24Months
+80%
+Dentures
+1X5Years
+50%
+D5511 %
+1X6Months
+50%
+Partials
+1X5Years
+50%
+Recement Crown D2920
+1XLifetime
+80%
+Yes
+PAs - D0220 and D0230 % ?
+100%
+No
+D1510 space maintainer fixed unilateral
+1XLifetime
+100%
+14
+D5140 Immediate denture - mandibular
+50%
+D5225 Maxillary partial denture - flexible base
+50%
+D5750 Reline complete maxillary denture
+50%
+D5810 Interim complete denture (maxillary)
+0
+D6110 implant supported removable denture
+50%
+D6190 Radiographic/surgical implant index
+50%
+Speciality Benefit Details
+Endodontics
+Periodontics
+Is Endodontic Treatment a Covered Benefit?
+Yes
+Is Periodontic Treatment a Covered Benefit?
+Yes
+D3320 Endodontic therapy, bicuspid tooth
+50%
+D0180 Comprehensive periodontal evaluation
+100%
+D3330 Endodontic therapy, molar
+50%
+D4260 Guided tissue regeneration  resorbable barrier, per site %
+50%
+D3110
+50%
+D6010
+50%
+D3120
+0
+D4266
+50%
+D3220
+50%
+D4277
+50%
+ 
+Oral Surgery
+Orthodontics
+Is Oral Surgery a Covered Benefit?
+Yes
+Is Orthodontics a Covered Benefit?
+Is a Medical EOB Required to Process Oral Surgery Claims:
+No
+Lifetime Maximum $
+D0140 Limited Oral Evaluation-Problem Focused %
+100%
+Paid to Date:
+D7140 Extraction, erupted tooth or exposed root %:
+80%
+Coverage %:
+50%
+D7210 Extraction, erupted tooth requiring removal of bone 
+and/or sectioning of tooth %:
+50%
+Orthodontics Deductible Amount $ %:
+D7220 Removal of impacted tooth - soft tissue %:
+50%
+Paid to date:
+D7230 Removal of impacted tooth partially bony:
+50%
+Is Work in Progress Covered:
+Yes
+D7240 Removal of impacted tooth completely bony
+50%
+Waiting Period
+No
+
+D7250 Removal of residual tooth roots %:
+50%
+Full Time Student Age Limit
+26
+D7510 Incision and drainage of abscess  intraoral soft tissue %:
+50%
+Subscriber Age Limit:
+NAL
+D7953 Bone replacement graft for ridge preservation  per site %:
+50%
+Dependent Age Limit?
+NAL
+D7241
+50%
+Amount or Percent Paid on Initial Install:
+50
+D7285
+50%
+Is D8090 Comprehensive orthodontic treatment 
+of the adult dentition a covered benefit?:
+Yes
+D7310
+50%
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 2026-11-23 12:58:49 EST
+
