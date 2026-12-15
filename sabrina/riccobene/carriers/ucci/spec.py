@@ -68,7 +68,7 @@ _SPEC: list[dict] = [
     {"key": "posterior_composite_downgrade", "label": "D2391", "kind": "yesno", "section": "Clauses", "portal": "posterior_composite_downgrade", "form_label": "D2391", "line_start": True},
     {"key": "covered_as_major", "label": "If Yes Covered as Major", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "If Yes Covered as Major"},
     {"key": "medical_eob_oral_surgery", "label": "Is a Medical EOB Required to Process Oral Surgery Claims", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Is a Medical EOB Required to Process Oral Surgery Claims"},
-    {"key": "diagnostic", "label": "Diagnostic", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0220", "D0230"), "form_label": "Diagnostic", "form_row": "Diagnostic", "line_start": True},
+    {"key": "diagnostic", "label": "Diagnostic", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0220"), "form_label": "Diagnostic", "form_row": "Diagnostic", "line_start": True},
     {"key": "d4381", "label": "D4381", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4381"), "form_label": "D4381", "line_start": True},
     {"key": "d4355", "label": "Full_Mouth_Debridement_D4355", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4355"), "form_label": "Full_Mouth_Debridement_D4355"},
     {"key": "d4346", "label": "Full_Mouth_Scaling_After_Oral_Eval_D4346", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4346"), "form_label": "Full_Mouth_Scaling_After_Oral_Eval_D4346"},
@@ -79,40 +79,40 @@ _SPEC: list[dict] = [
     {"key": "d0140", "label": "Limited Exam D0140", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0140"), "form_label": "Limited Exam D0140"},
     {"key": "d0210", "label": "Full_Mouth_Xray_D0210_D0330", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0210"), "form_label": "Full_Mouth_Xray_D0210_D0330"},
     {"key": "d0330", "label": "Panoramic_Xray_D0330", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0330"), "form_label": "Panoramic_Xray_D0330"},
-    {"key": "d0274", "label": "Xray_Bitewings", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0274", "D0272"), "form_label": "Xray_Bitewings", "line_start": True},
+    {"key": "d0274", "label": "Xray_Bitewings", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0274"), "form_label": "Xray_Bitewings", "line_start": True},
     {"key": "d0367", "label": "D0367", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0367"), "form_label": "D0367", "line_start": True},
     {"key": "d1120", "label": "D1120", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1120"), "form_label": "D1120", "line_start": True},
-    {"key": "d1208", "label": "D1208", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1208", "D1206"), "form_label": "D1208", "line_start": True},
+    {"key": "d1208", "label": "D1208", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1208"), "form_label": "D1208", "line_start": True},
     {"key": "d1351", "label": "Sealants D1351", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1351"), "form_label": "Sealants D1351"},
-    {"key": "d1516", "label": "D1516", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1516", "D1510"), "form_label": "D1516", "line_start": True},
-    {"key": "d2331", "label": "D2331", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2331", "D2391"), "form_label": "D2331", "line_start": True},
-    {"key": "d1206", "label": "D1206", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1206", "D1208"), "form_label": "D1206", "line_start": True},
+    {"key": "d1516", "label": "D1516", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1516"), "form_label": "D1516", "line_start": True},
+    {"key": "d2331", "label": "D2331", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2331"), "form_label": "D2331", "line_start": True},
+    {"key": "d1206", "label": "D1206", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1206"), "form_label": "D1206", "line_start": True},
     {"key": "d4341", "label": "Scaling Root Planing", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4341"), "form_label": "Scaling Root Planing", "line_start": True},
     {"key": "d4910", "label": "Perio_Maintenance_D4910", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4910"), "form_label": "Perio_Maintenance_D4910"},
     {"key": "d9310", "label": "Consultation D9310", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9310"), "form_label": "Consultation D9310"},
     {"key": "d2950", "label": "Core_Buildup_D2950", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2950"), "form_label": "Core_Buildup_D2950"},
     {"key": "d9110", "label": "D9110", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9110"), "form_label": "D9110", "line_start": True},
     {"key": "d9239", "label": "D9239", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9239"), "form_label": "D9239", "line_start": True},
-    {"key": "d9243", "label": "D9243", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9243", "D9223", "D9222"), "form_label": "D9243", "line_start": True},
+    {"key": "d9243", "label": "D9243", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D9243"), "form_label": "D9243", "line_start": True},
     {"key": "d0272", "label": "Child_Bitewings", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0272"), "form_label": "Child_Bitewings", "line_start": True},
-    {"key": "d2930", "label": "D2930_D2931", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2930", "D2931"), "form_label": "D2930_D2931", "line_start": True},
+    {"key": "d2930", "label": "D2930_D2931", "kind": "pct", "section": "Coverage by CDT Code", "portal": None, "form_label": "D2930_D2931", "line_start": True},
     {"key": "d1110", "label": "D1110", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D1110"), "form_label": "D1110", "line_start": True},
     {"key": "d2740", "label": "D2740", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D2740"), "form_label": "D2740", "line_start": True},
     {"key": "d4342", "label": "D4342", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4342"), "form_label": "D4342", "line_start": True},
-    {"key": "d0220", "label": "D0220", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0220", "D0230"), "form_label": "D0220", "line_start": True},
+    {"key": "d0220", "label": "D0220", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0220"), "form_label": "D0220", "line_start": True},
     {"key": "d3330", "label": "D3330", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D3330"), "form_label": "D3330", "line_start": True},
     {"key": "d3310", "label": "D3310", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D3310"), "form_label": "D3310", "line_start": True},
     {"key": "d7921", "label": "D7921", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D7921"), "form_label": "D7921", "line_start": True},
     {"key": "d4260", "label": "D4260", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4260"), "form_label": "D4260", "line_start": True},
-    {"key": "d6010", "label": "D6010", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6010", "D6194"), "form_label": "D6010", "line_start": True},
-    {"key": "d5110", "label": "D5110", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D5110", "D5120"), "form_label": "D5110", "line_start": True},
-    {"key": "d6056", "label": "D6056", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6056", "D6058"), "form_label": "D6056", "line_start": True},
-    {"key": "d6240", "label": "D6240", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6240", "D6245", "D6750"), "form_label": "D6240", "line_start": True},
+    {"key": "d6010", "label": "D6010", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6010"), "form_label": "D6010", "line_start": True},
+    {"key": "d5110", "label": "D5110", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D5110"), "form_label": "D5110", "line_start": True},
+    {"key": "d6056", "label": "D6056", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6056"), "form_label": "D6056", "line_start": True},
+    {"key": "d6240", "label": "D6240", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D6240"), "form_label": "D6240", "line_start": True},
     {"key": "d7140", "label": "D7140", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D7140"), "form_label": "D7140", "line_start": True},
     {"key": "d7210", "label": "D7210", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D7210"), "form_label": "D7210", "line_start": True},
     {"key": "d7220", "label": "D7220", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D7220"), "form_label": "D7220", "line_start": True},
     {"key": "d7953", "label": "D7953", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D7953"), "form_label": "D7953", "line_start": True},
-    {"key": "ortho_coverage", "label": "Coverage", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D8080", "D8090", "D8010"), "form_label": "Coverage", "form_row": "Coverage", "line_start": True, "after": "D7953"},
+    {"key": "ortho_coverage", "label": "Coverage", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D8080"), "form_label": "Coverage", "form_row": "Coverage", "line_start": True, "after": "D7953"},
     {"key": "d8090", "label": "Is D8090", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D8090"), "form_label": "Is D8090", "line_start": True},
 ]
 
@@ -127,9 +127,9 @@ _ASPECT_SECTION = "Coverage by CDT Code"
 
 # Which codes carry each column: the Frequency / Age Restriction / History
 # flags of the "Riccobene Dental" tab (12/2026). Coverage % is on every row.
-_FREQUENCY_CODES = {"D0120", "D0140", "D0210", "D0220", "D0272", "D0274", "D0330", "D0367", "D1110", "D1120", "D1206", "D1208", "D1351", "D1516", "D2331", "D2740", "D2930", "D2950", "D3310", "D3330", "D4260", "D4341", "D4342", "D4346", "D4355", "D4381", "D4910", "D5110", "D6010", "D6056", "D6240", "D7140", "D7210", "D7220", "D8090", "D9110", "D9230", "D9239", "D9243", "D9310", "D9944", "D9945"}
+_FREQUENCY_CODES = {"D0120", "D0140", "D0210", "D0220", "D0272", "D0274", "D0330", "D0367", "D1110", "D1120", "D1206", "D1208", "D1351", "D1516", "D2331", "D2740", "D2950", "D3310", "D3330", "D4260", "D4341", "D4342", "D4346", "D4355", "D4381", "D4910", "D5110", "D6010", "D6056", "D6240", "D7140", "D7210", "D7220", "D8090", "D9110", "D9230", "D9239", "D9243", "D9310", "D9944", "D9945"}
 
-_AGE_LIMIT_CODES = {"D1206", "D1208", "D1351", "D2930"}
+_AGE_LIMIT_CODES = {"D1206", "D1208", "D1351"}
 
 _HISTORY_CODES = {"D0120", "D0140", "D0210", "D0274", "D0330", "D1110", "D1120", "D1351", "D2950", "D4341", "D4342", "D9110", "D9310"}
 
