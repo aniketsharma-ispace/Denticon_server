@@ -840,6 +840,17 @@ User 12/11, appointments 368242 (Currently Eligible) and 368892 (NEW PLAN): "As 
 - **Open:** at a limit above 0 the audit's share (`portal.py`, `_portal_for_sheet`) still dates a D4910 MetLife states as not covered. The Fill Form's own share skips it. No stored scrape has that shape: both not-covered D4910s (2180, 2730) are limit-0 plans.
 - Tests: `tests/test_sabrina_prefill.py` (synthetic exports).
 
+# MetLife (Smile Partners): no deductible card → $0 deductibles and 0 used, whatever Covered Services says [12/15]
+
+BPO QA 12/15, appointment 376407 (New Plan): "The AI Extension missed updating 0 in the Used Amount field for Deductibles when the plan has no deductible."
+- **Cause:** a plan read as having no deductible (`portal.py` `_no_deductible_plan`) needed three things: no Individual or Family card, another card with an amount (Annual, or Ortho Lifetime), and every Covered Services row for that network saying "Deductible Applies : No". MetLife prints "Deductible Applies : Yes" on restorative and major rows of plans whose Maximums tab shows no deductible, so the Fill Form left both deductibles and both used amounts blank. Scrape 4269 (12/14, $1,500 annual maximum read) is the likely match; 3833 / 3839 / 3856 (12/12, $958.60 used of $5,000) have the same shape.
+- **Rule:** the Maximums cards decide. No Individual or Family card while another card states an amount → $0 deductibles, 0 used, Deductible Met? Yes. The Covered Services flags no longer block it. Every card N/A is still a tab that didn't load: left blank.
+- **Why it's safe:** among the 34 stored members with a scrape showing no deductible card beside a read one, none has a deductible card on another scrape for the same network. The 3 with a card elsewhere had it only on Out-of-Network cards. So a missing card is not a page that hadn't loaded. Covered Services flags were already known to be wrong once (Richard Tinnell, `_deductible_waived_for`).
+- **Replaces:** the 11/26 "a deductible applies somewhere but no card read → blank" and 12/07's per-network reading of the flags (scrapes 942 / 1404 still read $0, as before).
+- **Where:** `carriers/metlife/portal.py` `_financials_for_sheet`, so the audit and the Fill Form agree.
+- **Stored scrapes:** 4 change (3833, 3839, 3856, 4269), In and Out: Individual / Family Deductible, Met Amounts and Deductible Met? go from blank to 0 / 0 / Yes. Fingerprint of 19,256 fills (Smile, Riccobene, Jefferson, Star): nothing else changes. Riccobene, Jefferson and Star have their own MetLife copies and are unchanged. Audit suite output identical to master.
+- Tests: `tests/test_sabrina_prefill.py` (synthetic exports).
+
 # DD Toolkit (Smile Partners): Observations - 10 December
 
 Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exports of the reported appointments. Smile only: `smile_partners/portals/delta_toolkit.py` (the audit reads the same frequencies) and `carriers/delta_toolkit/prefill.py`. Tests: `tests/test_toolkit_1210_review.py` (synthetic).
