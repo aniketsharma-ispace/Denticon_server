@@ -889,6 +889,10 @@ Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exp
 - **Calendar/Fiscal for "Benefit Period" (App 366225):** an accumulation period named without a year is read off the general maximum's dates: 01/01–12/31 → Calendar, any other start → Fiscal (04/01/2026–03/31/2027 was left blank).
 - **Already right on master, no change:** ortho not covered → Ortho Coverage and D8090 0 (360310, 365788, 180168, 378475); Ortho Payment Timing Semi Yearly (366317, 366401); D0150 2X1Year (366401).
 
+# DD Toolkit: "Fixed and removable prosthetic procedures" [12/15]
+
+- **D6750 / D6245 (user 12/15, appt 376168, New Plan; Smile, Star and Jefferson)** (`portals/delta_toolkit.py` `_FREQUENCY_PHRASES`): "Fixed and removable prosthetic procedures are benefits once per eight-year period" is the bridges' limit, 1X8Years (D6750 read No Frequency). The bridge codes take "fixed and removable prosthetic" / "fixed prosthetic" beside "bridgework"; the dentures (D5110 / D5212 / D5213) keep their own phrases. Star's frequency reader also reads "per N-year period" (Smile and Jefferson already did); only that wording, because Star reads a limitation entry whole and a broader "per two calendar years" would move 366401's anterior composites to 1X2Years. Smile's form fills D6750, Star's D6245; Jefferson's Toolkit form has neither row. None of the 19 stored Toolkit exports changes. Tests: `tests/test_toolkit_1215_review.py`.
+
 # DD MO and DD INS (Smile Partners): Observations - 10 December
 
 Exports of the reported appointments, run through the Fill Form on master.

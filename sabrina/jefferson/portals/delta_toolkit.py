@@ -75,8 +75,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D5110": ("full and partial dentures", "dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
-    "D6750": ("bridgework",),
-    "D6245": ("bridgework",),
+    # "Fixed and removable prosthetic procedures are benefits once per
+    # eight-year period" is the bridges' limit too (12/15, appt 376168:
+    # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
+    "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own
