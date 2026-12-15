@@ -586,6 +586,13 @@ def _dd_maximum(maximums, *, lifetime, network=''):
                  if any('orthodont' in str(t).lower() for t in (r.get('treatment_types') or []))]
         if not ortho:
             return candidates[0]
+        # An orthodontic maximum listed for other networks only is not this
+        # network's (12/15, appt 376906: "Lifetime Individual Maximum $2,000,
+        # Orthodontics" for Delta Dental PPO Dentist only; an out-of-network
+        # export filled Ortho Maximum 2000).
+        if (_dd_network_kind(network) and any(r.get('networks') for r in ortho)
+                and not _dd_names_network(ortho, network)):
+            return {}
         return max(_dd_for_network(ortho, network), key=lambda r: _dd_amount(r.get('amount')))
     return max(_dd_for_network(candidates, network),
                key=lambda r: len(r.get('treatment_types') or []))
