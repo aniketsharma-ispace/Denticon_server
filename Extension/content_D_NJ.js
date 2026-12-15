@@ -173,6 +173,10 @@ function scrapePatientInfo() {
     // Rows: .cpbResultsRowRight3 → .cpbDetailLabel + .cpbDetailResult / .cpbDetailResultRight
     const rightPanel = document.querySelector('[data-js="patientBenefitDeductibles"]');
     if (rightPanel) {
+        const planDeductibleFound = {
+            individual: false,
+            family: false,
+        };
         rightPanel.querySelectorAll('.cpbResultsRowRight3').forEach(row => {
             const labelEl = row.querySelector('.cpbDetailLabel');
             const valueEl = row.querySelector('.cpbDetailResultRight, .cpbDetailResult');
@@ -182,9 +186,16 @@ function scrapePatientInfo() {
 
             if (label.includes('benefit period'))             info.benefit_period = value;
             else if (label.includes('annual maximum'))        info.individual_annual_maximum = value;
-            else if (label.includes('family') && label.includes('deductible'))
-                info.family_deductible = value;
-            else if (label.includes('deductible'))            info.individual_deductible = value;
+            else if (label.includes('deductible') && !label.includes('unique deductible')) {
+                const isFamily = label.includes('family');
+                const field = isFamily ? 'family_deductible' : 'individual_deductible';
+                const key = isFamily ? 'family' : 'individual';
+                const isPlanDeductible = label.includes('plan deductible');
+                if (!info[field] || (isPlanDeductible && !planDeductibleFound[key])) {
+                    info[field] = value;
+                    planDeductibleFound[key] = isPlanDeductible;
+                }
+            }
             else if (label.includes('dependent eligibility')) info.dependent_eligibility = value;
             else if (label.includes('student eligibility'))   info.student_eligibility = value;
         });
@@ -1327,6 +1338,7 @@ if (STATE_CODE === "NJ" && window.top === window) {
 
 if (typeof globalThis.__DDNJ_TEST_HOOK__ === "function") {
     globalThis.__DDNJ_TEST_HOOK__({
+        scrapePatientInfo,
         parseNjPatientRosterRows,
         mergeSelectedNjPatientInfo,
         prepareNjPatientSelection,
