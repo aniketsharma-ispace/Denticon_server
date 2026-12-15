@@ -316,6 +316,18 @@ def _portal_ortho_ded_met(bd: dict, portal_raw: dict, sab_raw=None) -> str | Non
     return None if _blank(value) else str(value)
 
 
+def _ortho_codes_not_covered(bd: dict) -> bool:
+    """
+    D8080 / D8090, as far as the export states them, are all Not Covered: the
+    network searched pays no orthodontics (12/15, appt 376906: ortho for PPO
+    dentists only, an out-of-network export).
+    """
+    procs = bd.get("procs") or {}
+    stated = [procs[c] for c in ("D8080", "D8090") if isinstance(procs.get(c), dict)]
+    return bool(stated) and all(re.search(r"not\s*covered", str(p.get("benefit_level") or ""), re.IGNORECASE)
+                                for p in stated)
+
+
 def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Orthodontic lifetime maximum, guarded against another class's figure.
@@ -331,6 +343,10 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
+    # No orthodontic maximum for the network searched, whose ortho codes are
+    # Not Covered: 0, as Smile's and Jefferson's fills (12/15, appt 376906).
+    if _blank(value) and _ortho_codes_not_covered(bd):
+        return "0.00"
     return None if _blank(value) else str(value)
 
 
@@ -339,6 +355,8 @@ def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _lifetime_belongs_elsewhere(portal_raw) or _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
+    if _blank(value) and _blank(bd.get("ortho_max")) and _ortho_codes_not_covered(bd):
+        return "0.00"
     return None if _blank(value) else str(value)
 
 

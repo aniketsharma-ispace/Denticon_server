@@ -161,6 +161,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # whose amount fills Ortho Maximum$) → Lifetime; orthodontics only under a
     # calendar / contract maximum → Yearly.
     ortho = [r for r in maximums if any("orthodont" in str(t).lower() for t in r.get("treatment_types") or [])]
+    # Only a maximum the network searched has (12/15, appt 376906: a lifetime
+    # ortho maximum for PPO dentists only is not an out-of-network plan's).
+    from sabrina.star_dental.portals.delta_dental import _dd_names_network, _dd_network_kind
+    network = str(tabs.get("benefits_search_network") or "")
+    if (_dd_network_kind(network) and any(r.get("networks") for r in ortho)
+            and not _dd_names_network(ortho, network)):
+        ortho = []
     kinds = [str(r.get("type") or "").lower() for r in ortho]
     add("benefitsInfo.orthoMaximumCovered",
         "Lifetime" if any("lifetime" in k for k in kinds)
