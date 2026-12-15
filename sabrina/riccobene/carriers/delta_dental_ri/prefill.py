@@ -62,6 +62,114 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "appointment", "financials.maximums", "Ortho Maximum Covered")
 
     out += _frequency_not_available(view, values)
+    out += _fill_report_1215(view, values)
+    return out
+
+
+# The patient's relationship as the portal states it (Smile's DD RI reading,
+# PR #93): a child / student / dependent is the form's Dependent.
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter|dependent|student", "Dependent"),
+)
+
+# Share-frequency questions answered from the benefit line each code's limit is
+# read from (Star's DD RI reading): (question key, code, code).
+_SHARED_LINE_QUESTIONS = (
+    ("d0210_d0330_share_freq", "D0210", "D0330"),
+    ("d4910_d1110_share_freq", "D4910", "D1110"),
+    ("d0140_d0160_share_freq", "D0140", "D0160"),
+)
+
+
+def _ddri_raw(view: dict) -> dict:
+    raw = view.get("_raw_export") or {}
+    if raw.get("_ddri") is True and isinstance(raw.get("_raw_export"), dict):
+        raw = raw["_raw_export"]
+    return raw
+
+
+def _pays(procedure: dict | None) -> bool | None:
+    """Covered above 0% → True; Not Covered / 0% → False; not looked up → None."""
+    if not procedure:
+        return None
+    if "not" in str(procedure.get("coverage_status") or "").lower():
+        return False
+    m = re.search(r"\d+(?:\.\d+)?", str(procedure.get("coverage_percentage") or ""))
+    if not m:
+        return None
+    return float(m.group()) > 0
+
+
+def _shares_line(procedures: dict, code_a: str, code_b: str) -> str | None:
+    """
+    The portal prints each limit once, on a benefit line ("Oral exam: Twice per
+    calendar year"), and the export records which line each code's limit is
+    read from (`frequency_source`). Two paid codes on one line share it (D0210
+    and D0330 on "Complete x-ray series or panoramic film") → Yes; on two lines
+    (D1110 "Cleaning", D4910 "Periodontal maintenance following active
+    therapy") → No. A code not paid, or with no line, settles nothing.
+    """
+    a, b = procedures.get(code_a), procedures.get(code_b)
+    if not (_pays(a) and _pays(b)):
+        return None
+    line_a, line_b = (str(p.get("frequency_source") or "").strip().lower() for p in (a, b))
+    if not line_a or not line_b:
+        return None
+    return "Yes" if line_a == line_b else "No"
+
+
+def _fill_report_1215(view: dict, values: dict) -> list[dict]:
+    """
+    Riccobene's DD RI fill report (12/15, Brayden Gray), fields left blank
+    though the portal states them:
+
+      * RELATION TO INSURED: the patient's relationship ("Dependent").
+      * Day: the benefit year's first day ("01/01/2026 - 12/31/2026" → 1), as
+        Star reads it.
+      * Pre-Molars Covered?: D1351's limitation ("…unrestored permanent
+        bicuspids and molars" → Yes).
+      * D0210/D0330, D4910/D1110 and D0140/D0160 share frequency?: see
+        _shares_line.
+    """
+    from ...prefill import GRID_QUESTIONS, premolar_answer
+
+    out = []
+    raw = _ddri_raw(view)
+    procedures = {
+        str(row.get("procedure_code") or "").upper(): row
+        for row in (raw.get("benefit_coverage") or {}).get("procedures") or []
+        if isinstance(row, dict)
+    }
+
+    relationship = str((view.get("patient") or raw.get("patient") or {}).get("relationship") or "").strip()
+    relation = next((o for p, o in _RELATIONS if re.search(p, relationship, re.IGNORECASE)), None) \
+        if relationship else None
+    if relation:
+        out.append({"name": "demographic.relationToInsured", "value": relation, "level": "appointment",
+                    "source": "patient.relationship", "label": "Relation to Insured"})
+
+    plan = view.get("plan_details") or raw.get("plan_details") or {}
+    start = re.match(r"\s*\d{1,2}/(\d{1,2})/\d{4}", str(plan.get("calendar_year") or ""))
+    if start and 1 <= int(start.group(1)) <= 31:
+        out.append({"name": "insuranceDetails.planDay", "value": str(int(start.group(1))), "level": "plan",
+                    "source": "plan_details.calendar_year", "label": "Day"})
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS[key], "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    sealant = procedures.get("D1351")
+    covered = _pays(sealant)
+    if covered is not None:
+        question("pre_molars_covered", premolar_answer((sealant or {}).get("frequency_details"), covered),
+                 "D1351 frequency_details", "Pre-Molars Covered?")
+
+    for key, code_a, code_b in _SHARED_LINE_QUESTIONS:
+        question(key, _shares_line(procedures, code_a, code_b), f"{code_a} / {code_b} frequency_source",
+                 f"{code_a}/{code_b} share frequency?")
     return out
 
 

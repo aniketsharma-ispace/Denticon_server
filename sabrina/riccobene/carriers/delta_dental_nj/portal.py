@@ -278,16 +278,40 @@ def _portal_ortho_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return _procfield_from_procs(procs, "age_limit", ("D8080", "D8090", "D8010"))
 
 
+def _general_ortho_deductible(portal_raw: dict) -> tuple[str, str] | None:
+    """
+    The NJ portal lists no orthodontic deductible amount. Where the Eligible
+    Benefits Orthodontics row states "Deductible: No" and pays above 0%, no
+    deductible applies to orthodontics: $0, $0 met (Star's reading, 12/09;
+    Riccobene DD NJ fill report, 12/15). A row saying Yes, or none, states no
+    amount: nothing stands in.
+    """
+    for row in _nj_meta(portal_raw).get("eligible_benefit_rows") or []:
+        if not isinstance(row, dict) or not re.search(r"orthodont", str(row.get("benefit_class") or ""), re.I):
+            continue
+        pays = re.search(r"(\d+(?:\.\d+)?)\s*%", str(row.get("plan_pays") or ""))
+        if pays and float(pays.group(1)) > 0 and str(row.get("deductible") or "").strip().lower() == "no":
+            return "0.00", "0.00"
+        return None
+    return None
+
+
 def _portal_ortho_ded(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """Orthodontic deductible, as the breakdown states it."""
+    """Orthodontic deductible, as the breakdown states it (else see _general_ortho_deductible)."""
     value = bd.get("ortho_ded")
-    return None if _blank(value) else str(value)
+    if not _blank(value):
+        return str(value)
+    general = _general_ortho_deductible(portal_raw)
+    return general[0] if general else None
 
 
 def _portal_ortho_ded_met(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Amount met against the orthodontic deductible, as the breakdown states it."""
     value = bd.get("ortho_ded_paid")
-    return None if _blank(value) else str(value)
+    if not _blank(value):
+        return str(value)
+    general = _general_ortho_deductible(portal_raw)
+    return general[1] if general else None
 
 
 def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -313,12 +337,40 @@ def _portal_ortho_maximum_covered(bd: dict, portal_raw: dict, sab_raw=None) -> s
     return "Lifetime" if amount is not None and amount > 0 else None
 
 
+_PAID_ON_RE = re.compile(
+    r"paid\s+upon\s+(?:the\s+)?(completion|seat|preparation|prep)\s+date|"
+    r"benefit\s+determination\s+based\s+on\s+the\s+(completion|seat|preparation|prep)\s+date",
+    re.IGNORECASE)
+
+
+def _stated_paid_on(portal_raw: dict) -> str | None:
+    """
+    Prep or Seat where the portal states it (Star's reading, 12/09; Riccobene
+    DD NJ fill report, 12/15): a lookup's "This Service paid upon Completion
+    Date" (D2740's first) or the plan note "the plan will make a benefit
+    determination based on the completion date of service". Completion (seat)
+    date → Seat Date, preparation date → Prep Date.
+    """
+    raw = (portal_raw or {}).get("_raw_export") if isinstance(portal_raw, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    lookups = [r for r in raw.get("procedure_lookup") or [] if isinstance(r, dict)]
+    lookups.sort(key=lambda r: str(r.get("code") or "").upper() != "D2740")
+    texts = [" ".join(str(v) for v in r.get("variations") or []) for r in lookups]
+    texts += [str(note) for note in raw.get("procedure_notes") or []]
+    for text in texts:
+        m = _PAID_ON_RE.search(text)
+        if m:
+            word = (m.group(1) or m.group(2)).lower()
+            return "Seat Date" if word in ("completion", "seat") else "Prep Date"
+    return None
+
+
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _num_yesno(bd.get("or_seat")) == "YES":
         return "Seat Date"
     if _num_yesno(bd.get("major_on_prep")) == "YES":
         return "Prep Date"
-    return None     # not stated: left blank (Smile defaulted Seat Date)
+    return _stated_paid_on(portal_raw)     # not stated: blank (Smile defaulted Seat Date)
 
 
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -555,6 +607,9 @@ _DERIVED = {
     "_arestin_same_day": _portal_arestin_same_day,
     "_shares_d0120_d0140": _shares("D0120", "D0140"),
     "_shares_d1110_d4910": _shares("D1110", "D4910"),
+    # Riccobene DD NJ fill report (12/15): both in one "Similar Procedures" list.
+    "_shares_d0140_d0160": _shares("D0140", "D0160"),
+    "_shares_d0210_d0330": _shares("D0210", "D0330"),
     "_cob": _portal_cob,
     "_ortho_max": _portal_ortho_max,
     "_ortho_ded": _portal_ortho_ded,

@@ -75,7 +75,20 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planType":                    ["PLAN TYPE"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
+    # INS PLAN NAME (DD MO / Toolkit fill reports, 12/15); the name is Jefferson's guess.
+    "insuranceDetails.planName":                    ["INS PLAN NAME*"],
 }
+
+# The ortho "$/%" (DD MO / Toolkit fill reports, 12/15). As on Jefferson's
+# form (12/14), the input's name is not known; the panel finds it by its "$/%"
+# label, a label of symbols only.
+ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
+FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
+
+# POLICY NUMBER (DD NJ fill report, 12/15). The input's name is not known; the
+# panel finds it by its label.
+POLICY_NUMBER_FIELD = "insuranceDetails.policyNumber"
+FIELD_LABELS[POLICY_NUMBER_FIELD] = ["POLICY NUMBER*"]
 
 # Read for the form only (the sheet doesn't print them).
 FORM_ONLY_SPEC: list[dict] = [
@@ -140,7 +153,9 @@ FORM_GRID: dict[str, tuple[str, set[str]]] = {
     "D1516":       ("D1516", {"frequency", "percentage"}),
     "D2331":       ("D2331", {"frequency", "percentage"}),
     "D1206":       ("D1206 - Topical Application Of Fluoride Varnish", {"frequency", "percentage", "ageLimit"}),
-    "D4341":       ("Scaling Root Planing", {"percentage", "quads", "history"}),
+    # Frequency too: the Excel row "Scaling Root Planing D4341/D4342" has it,
+    # and the DD RI fill report (12/15) found the form's Frequency cell blank.
+    "D4341":       ("Scaling Root Planing", {"frequency", "percentage", "quads", "history"}),
     "D4910":       ("Perio Maintenance D4910 %", {"covered", "frequency", "percentage"}),
     "D9310":       ("Consultation D9310", {"frequency", "percentage", "history"}),
     "D2950":       ("Core Buildup (D2950) %", {"frequency", "percentage", "history"}),
@@ -588,14 +603,20 @@ def _age_limit(value) -> str | None:
     return m.group(1) if m else None
 
 
+# Riccobene's Subscriber / Dependent Age Limit? option for no age ceiling. The
+# form refused "NAL" (Cigna and DD RI fill reports, 12/15: "DependentAgeLimit
+# = NAL was not accepted. Pick the form's 'No Age Limit' option by hand").
+NO_AGE_LIMIT = "No Age Limit"
+
+
 def _row_age(value) -> str | None:
     """
-    Subscriber / Dependent Age Limit?: no age ceiling is NAL, as Jefferson's
-    breakdown prints it (99 / 999 → NAL); a stated age as it is.
+    Subscriber / Dependent Age Limit?: no age ceiling is the form's "No Age
+    Limit" option (99 / 999 too); a stated age as it is.
     """
     text = str(value).strip()
-    if re.fullmatch(r"9{2,3}", text) or re.search(r"no\s+age\s+limit|^none$", text, re.IGNORECASE):
-        return "NAL"
+    if re.fullmatch(r"9{2,3}", text) or re.search(r"no\s+age\s+limit|^none$|^NAL$", text, re.IGNORECASE):
+        return NO_AGE_LIMIT
     return _age_limit(text)
 
 
@@ -771,9 +792,6 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
-    # Riccobene fills only what the portal export states (Mad, 12/14): no "NH"
-    # History where the portal gives no date, no Age Limit "0" for a Not
-    # Covered code (both Smile's BPO feedback, 11/2026; functions kept below).
     fields += _met_flags(values)
     grid_hook = _hook(hooks, "adjust_grid")
     if grid_hook:
@@ -797,6 +815,16 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+
+    # Riccobene's own conventions (12/15). Madhu's 12/14 build filled only what
+    # the export states, with no NH and no Age 0. Riccobene's breakdown sheet
+    # (Aetna, verified 12/14) writes NH on covered codes with no visit, and the
+    # 12/15 fill reports (DD MO, Toolkit, DD RI, DD NJ, Cigna) ask for these.
+    grid += _no_history(spec, by_key, grid)
+    grid = _not_covered_ages(spec, by_key, grid)
+    fields = _family_mirrors(fields)
+    questions += _plan_questions(values, fields, grid, questions)
+    grid = _adult_ortho(grid)
 
     fields, grid, questions, dropped = _to_riccobene(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
@@ -859,12 +887,16 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
     """
-    History "NH" for a code the portal answered but gave no service date for,
-    including a Not Covered code (BPO feedback, 11/2026: never leave history
-    blank then). A code the scrape has nothing for at all stays blank, so the
-    panel lists it to check.
+    History "NH" for a covered code the portal answered but gave no service
+    date for (Riccobene's sheet: "Limited Exam D0140 2X1Year NH"; DD MO and
+    Toolkit fill reports, 12/15). A Not Covered code takes none (the sheet's
+    "Consultation D9310 NC 0" has no History), and a code the scrape has
+    nothing for at all stays blank, so the panel lists it to check.
     """
     answered = {g["code"] for g in grid if g["column"] != "history"}
+    not_covered = {g["code"] for g in grid
+                   if (g["column"] == "frequency" and g["value"] == "NC")
+                   or (g["column"] == "percentage" and str(g["value"]).strip() == "0")}
     has_history = {g["code"] for g in grid if g["column"] == "history"}
     out = []
     for field in spec:
@@ -872,18 +904,24 @@ def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
         if not target or target[1] != "history":
             continue
         code = target[0]
-        if code in answered and code not in has_history:
+        if code in answered and code not in not_covered and code not in has_history:
             has_history.add(code)
             out.append({"code": code, "column": "history", "value": "NH", "level": "appointment",
                         "source": field["key"], "label": field["label"]})
     return out
 
 
+# Riccobene's Age Limit for a Not Covered code (DD NJ fill report, 12/15:
+# "D1208 Age Limit: Not Covered", D1206 and D1351 too, left blank when sent
+# "0", Smile's BPO answer).
+NOT_COVERED_AGE = "Not Covered"
+
+
 def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
     """
-    Age Limit "0" on every age cell whose code is Not Covered (frequency NC),
-    replacing any age the portal printed for it (BPO feedback, 11/25: "update
-    age 0 whenever a code is not covered"). Only the age cells the client's
+    Age Limit "Not Covered" on every age cell whose code is Not Covered
+    (frequency NC), replacing any age the portal printed for it (as Smile's BPO
+    feedback, 11/25, which writes 0 there). Only the age cells the client's
     spec has (D1206, D1208, D1351, D1510, Ortho); D4341's age is Quads.
 
     A row with no Frequency cell (Ortho Coverage, D8080) says Not Covered by
@@ -904,7 +942,7 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         if not target or target[1] != "ageLimit" or target[0] not in not_covered or target[0] in done:
             continue
         done.add(target[0])
-        out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
+        out.append({"code": target[0], "column": "ageLimit", "value": NOT_COVERED_AGE, "level": "plan",
                     "source": field["key"], "label": field["label"]})
     return out
 
@@ -923,6 +961,110 @@ def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
                 continue
         fields.append(item)
     return fields
+
+
+_FAMILY_MIRRORS = (
+    ("insuranceDetails.individualDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesPrev",
+     "Family Preventative?"),
+    ("insuranceDetails.individualDeductibleAppliesDiag", "insuranceDetails.familyDeductibleAppliesDiag",
+     "Family Diagnostic?"),
+)
+
+
+def _family_mirrors(fields: list[dict]) -> list[dict]:
+    """
+    FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the portals state once whether
+    the deductible applies to preventive / diagnostic work, for the plan's
+    deductible, so the family answers are the individual ones (DD MO, Toolkit,
+    DD RI and DD NJ fill reports, 12/15: "same as IND"). A carrier's own
+    family answer (Cigna's, from the family deductible's classes) is kept.
+    """
+    by_name = {f["name"]: f for f in fields}
+    out = list(fields)
+    for ind, fam, label in _FAMILY_MIRRORS:
+        src = by_name.get(ind)
+        if src and fam not in by_name and src.get("value") in ("Yes", "No"):
+            out.append({"name": fam, "value": src["value"], "level": src.get("level", "plan"),
+                        "source": f'{src.get("source")} (same as individual)', "label": label})
+    return out
+
+
+def premolar_answer(text: str, covered: bool | None) -> str | None:
+    """
+    Pre-Molars Covered? from what a portal says about sealants: Not Covered →
+    No; a limitation naming bicuspids / premolars → Yes; one naming molars
+    only ("first and second permanent molars") → No; nothing said → None.
+    """
+    if covered is False:
+        return "No"
+    text = str(text or "")
+    if re.search(r"pre-?\s*molar|bicuspid", text, re.IGNORECASE):
+        return "Yes"
+    if re.search(r"\bmolars?\b", text, re.IGNORECASE):
+        return "No"
+    return None
+
+
+def _plan_questions(values: dict, fields: list[dict], grid: list[dict], questions: list[dict]) -> list[dict]:
+    """
+    Two questions every carrier's figures answer (12/15 fill reports):
+
+      * Deductible Lifetime or Yearly?: a deductible above $0 on a plan with a
+        plan year (Calendar / Fiscal or the start month read) → Yearly. A
+        carrier stating a lifetime deductible answers it itself.
+      * If Yes Covered as Major?: periodontal surgery (D4260) at the Basic %
+        and not the Major % → No; at the Major % and not the Basic % → Yes;
+        Basic and Major the same, or D4260 not covered → left blank.
+    """
+    asked = {q["question"] for q in questions}
+    names = {f["name"] for f in fields}
+    out = []
+
+    def ask(key, value, source, label):
+        name = GRID_QUESTIONS[key]
+        if value and name not in asked:
+            out.append({"question": name, "value": value, "level": "plan", "source": source,
+                        "label": label})
+
+    deductibles = [_money(values.get(k) or "") for k in ("indiv_ded", "family_ded")]
+    if (any(d is not None and float(d) > 0 for d in deductibles)
+            and names & {"insuranceDetails.calendarorfiscal", "insuranceDetails.planMonth"}):
+        ask("ded_lifetime_yearly", "Yearly", "deductible above $0 on a plan year",
+            FORM_QUESTIONS["ded_lifetime_yearly"][1])
+
+    pct = {g["code"]: g["value"] for g in grid if g["column"] == "percentage"}
+    surgery = _pct_number(pct.get("D4260") or "")
+    basic, major = _pct_number(values.get("pct_basic") or ""), _pct_number(values.get("pct_major") or "")
+    if surgery and float(surgery) > 0 and basic is not None and major is not None and basic != major:
+        answer = "Yes" if surgery == major else "No" if surgery == basic else None
+        ask("covered_as_major", answer, "D4260 % vs Basic (D2160) / Major (D2740) %",
+            FORM_QUESTIONS["covered_as_major"][1])
+    return out
+
+
+def _adult_ortho(grid: list[dict]) -> list[dict]:
+    """
+    "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
+    covered benefit?" (the D8090 row's covered column), from D8090's % before
+    Riccobene's grid drops it (its row has no % column): Not Covered / 0 → No;
+    covered → Yes, unless the ortho age stops before adulthood (Subscriber Age
+    Limit? if read, else Dependent Age Limit?, under 19 or "Not Covered": DD MO
+    "Dependents through age 18." → No). A carrier's own answer is kept.
+    """
+    if any((g["code"], g["column"]) == ("D8090", "covered") for g in grid):
+        return grid
+    state = _pct_state(next((g["value"] for g in grid
+                             if g["code"] == "D8090" and g["column"] == "percentage"), None))
+    if state is None:
+        return grid
+    if state:
+        ages = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "ageLimit"
+                and g["code"] in ("SubscriberAgeLimit?", "DependentAgeLimit?")}
+        age = ages.get("SubscriberAgeLimit?") or ages.get("DependentAgeLimit?")
+        if age == NOT_COVERED_AGE or (age and re.fullmatch(r"\d{1,3}", age) and int(age) < 19):
+            state = False
+    return grid + [{"code": "D8090", "column": "covered", "value": "Yes" if state else "No", "level": "plan",
+                    "source": "D8090 % and the ortho age limit", "label": "D8090 covered benefit?"}]
 
 
 def _met_flags(values: dict) -> list[dict]:
@@ -981,10 +1123,11 @@ def _to_riccobene(fields: list, grid: list, questions: list) -> tuple[list, list
 
     out_fields, seen = [], set()
     for f in fields:
+        # ORTHO MAXIMUM COVERED is sent as the carrier reads it (Lifetime /
+        # Yearly): the DD MO, Toolkit and DD RI fill reports (12/15) all expect
+        # "Lifetime". It was dropped as a Yes / No field until then.
         if f["name"] in _NOT_ON_FORM_FIELDS:
             drop(f, "not on Riccobene's form")
-        elif f["name"] == "benefitsInfo.orthoMaximumCovered" and f.get("value") not in ("Yes", "No"):
-            drop(f, "ORTHO MAXIMUM COVERED is Yes / No on Riccobene's form")
         elif f["name"] not in seen:
             seen.add(f["name"])
             out_fields.append(f)
