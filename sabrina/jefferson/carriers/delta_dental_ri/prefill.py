@@ -62,7 +62,92 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "appointment", "financials.maximums", "Ortho Maximum Covered")
 
     out += _frequency_not_available(view, values)
+    out += _fill_report_1215(view, values)
     return out
+
+
+def _fill_report_1215(view: dict, values: dict) -> list[dict]:
+    """
+    Fields the 12/15 fill report (Bonnie Featherston) found blank although the
+    export states them:
+
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the individual answers,
+        where a family deductible is listed. DD RI states per service whether
+        the deductible applies, for the plan's one deductible (the reading DD
+        MO's form uses, 12/14). An individual answer of "Varies" (some
+        services Yes, some No) sends nothing to either.
+      * Frequency NC on a NOT COVERED code whose frequency is N/A (D0351,
+        D2194), as on every Not Covered code (0 / NC / NH).
+      * Percentage 0 on a LOOKUP UNAVAILABLE code whose frequency reads NC
+        (D9311), as for D4381 / D5899 / D9230.
+
+    Fill Form only: the audit's readers are unchanged.
+    """
+    from .spec import _SPEC
+    from ...prefill import FORM_ONLY_SPEC
+
+    out = []
+    # The export's own Family Deductible row: the shared breakdown fills a
+    # missing family deductible as three times the individual one.
+    if _family_deductible_listed(_raw(view)):
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            answer = {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower())
+            if answer:
+                out.append({"name": f"insuranceDetails.{name}", "value": answer, "level": "plan",
+                            "source": key, "label": label})
+
+    procedures = _procedures(view)
+    done = set()
+    for field in list(_SPEC) + FORM_ONLY_SPEC:
+        source = field.get("portal")
+        if field.get("section") != "Coverage by CDT Code" or not (isinstance(source, tuple) and len(source) > 1):
+            continue
+        if field.get("aspect") == "freq" and source[0] == "codefield" and source[1] == "frequency_limit":
+            code, column = str(source[2]).upper(), "frequency"
+        elif field.get("kind") == "pct" and not field.get("aspect") and source[0] == "code":
+            code, column = str(source[1]).upper(), "percentage"
+        else:
+            continue
+        procedure = procedures.get(code)
+        if not procedure or field["key"] in values or (code, column) in done:
+            continue
+        status = str(procedure.get("coverage_status") or "").strip().lower()
+        stated_nc = str(procedure.get("frequency") or "").strip().upper() in {"NC", "N/C"}
+        if column == "frequency" and status in {"not covered", "not-covered"}:
+            value = "NC"
+        elif column == "percentage" and status == "lookup unavailable" and stated_nc:
+            value = "0"
+        else:
+            continue
+        done.add((code, column))
+        out.append({"code": code, "column": column, "value": value, "level": "plan", "replace": True,
+                    "source": field["key"], "label": field["label"]})
+    return out
+
+
+def _raw(view: dict) -> dict:
+    """The DD RI export as the extension sent it."""
+    raw = view.get("_raw_export") or {}
+    if raw.get("_ddri") is True and isinstance(raw.get("_raw_export"), dict):
+        raw = raw["_raw_export"]
+    return raw
+
+
+def _procedures(view: dict) -> dict:
+    """The export's procedure rows by code."""
+    return {
+        str(row.get("procedure_code") or "").upper(): row
+        for row in (_raw(view).get("benefit_coverage") or {}).get("procedures") or []
+        if isinstance(row, dict)
+    }
+
+
+def _family_deductible_listed(raw: dict) -> bool:
+    """A Family Deductible row with an amount above $0 under financials.deductibles."""
+    return any(isinstance(row, dict) and "family" in str(row.get("category") or "").lower()
+               and _amount_above_zero(row.get("total"))
+               for row in (raw.get("financials") or {}).get("deductibles") or [])
 
 
 def _amount_above_zero(value) -> bool:
