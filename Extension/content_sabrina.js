@@ -47,7 +47,8 @@
   const CLIENT_NAMES = { "19": "Star Dental", "26": "Smile Partners", "11": "Jefferson Dental & Orthodontics",
                          "17": "Riccobene Brush and Floss",
                          "23": "Eastern Dental",
-                         "16": "Pearl Street Dental Partners" };
+                         "16": "Pearl Street Dental Partners",
+                         "12": "Marquee Dental" };
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -98,7 +99,9 @@
                           // Eastern Dental (12/14), "Eastern Dental-test" on UAT.
                           [/^eastern(\s+dental)?(\s*-?\s*test)?$/i, "23"],
                           // Pearl Street Dental Partners (12/15).
-                          [/^pearl\s*street(\s+dental)?(\s+partners)?(\s*-?\s*test)?$/i, "16"]];
+                          [/^pearl\s*street(\s+dental)?(\s+partners)?(\s*-?\s*test)?$/i, "16"],
+                          // Marquee Dental (12/15).
+                          [/^marquee(\s+dental)?(\s*-?\s*test)?$/i, "12"]];
   function clientByHeader() {
     for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
       if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
@@ -937,6 +940,7 @@
                 <option value="riccobene">Riccobene Brush and Floss</option>
                 <option value="eastern">Eastern Dental</option>
                 <option value="pearl_street">Pearl Street Dental Partners</option>
+                <option value="marquee">Marquee Dental</option>
               </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
@@ -1016,7 +1020,7 @@
   const OTHER_CLIENT_FORM = () =>
     `This Fill Form is not Star Dental's or Smile Partners' (it has ${otherRows.slice(0, 3).join(", ")}, ` +
     "which neither of their forms has), and the page doesn't say whose it is. Fill from portal is set up " +
-    "for Star Dental, Smile Partners, Jefferson, Riccobene, Eastern Dental and Pearl Street; their forms are known by " +
+    "for Star Dental, Smile Partners, Jefferson, Riccobene, Eastern Dental, Pearl Street and Marquee; their forms are known by " +
     "their ClientID or by Sabrina's header naming the client. Nothing was filled.";
 
   // ── is the last scrape this patient? ──────────────────────────────────────
@@ -1419,7 +1423,7 @@
     let tabsNote = "";
     // Jefferson: every tab, for a copy of a filled row too (12/14).
     const copies = String(prefill.sabrina_client_id) === "11";
-    if (["19", "11", "17", "23", "16"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
+    if (["19", "11", "17", "23", "16", "12"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
       const { opened, seen } = await fillOnTabs(log, copies);

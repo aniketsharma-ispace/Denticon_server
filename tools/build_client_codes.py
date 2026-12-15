@@ -51,7 +51,7 @@ CLIENTS = {
     2:  ("Absolute Dental", ["Absolute Dental"], None),
     7:  ("Affinity", ["Affinity Dental"], None),
     10: ("Plum Dental", ["Plum Dental"], None),
-    12: ("Marquee Dental", ["Marquee Dental"], None),
+    12: ("Marquee Dental", ["Marquee Dental"], "marquee"),
     15: ("Beacon Dental", ["Beacon Dental"], None),
     16: ("Pearl Street Dental Partners", ["Pearl Street Dental"], "pearl_street"),
     17: ("Riccobene Brush and Floss", ["Riccobene Dental"], "riccobene"),
