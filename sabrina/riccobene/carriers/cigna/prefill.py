@@ -112,6 +112,49 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "plan", "financials.deductible_records[FAM].classCode", label)
 
     out += _d1510_not_covered(raw)
+    out += _fill_report_1215(raw, values)
+    return out
+
+
+# Riccobene's share-frequency questions → the two codes Cigna would group.
+_SHARED = (
+    ("d0140_d0160_share_freq", "D0140", "D0160", "D0140/D0160 share frequency?"),
+    ("d0210_d0330_share_freq", "D0210", "D0330", "D0210/D0330 shared frequency?"),
+    ("d4910_d1110_share_freq", "D4910", "D1110", "D4910/D1110 share frequency?"),
+)
+
+
+def _fill_report_1215(raw: dict, values: dict) -> list[dict]:
+    """
+    Riccobene's Cigna fill report (12/15, U6017867601), left blank though the
+    export states them (Star's readings of the same cards):
+
+      * Day: "Every Calendar Year" → 1 (another plan year's start day Cigna
+        doesn't state).
+      * The share-frequency questions: Cigna's procedure lookup names the
+        frequency group a code belongs to ("D0330, D0210"). Two codes in one
+        group → Yes; both looked up, neither in the other's group, while the
+        export states groups → No.
+    """
+    from ...prefill import GRID_QUESTIONS
+
+    out = []
+    if "calendar" in str((raw.get("plan_details") or {}).get("plan_renews") or "").lower():
+        out.append({"name": "insuranceDetails.planDay", "value": "1", "level": "plan",
+                    "source": "plan_details.plan_renews", "label": "Day"})
+
+    groups = {}
+    for result in (raw.get("procedures") or {}).get("results") or []:
+        if isinstance(result, dict) and isinstance(result.get("api_details"), dict):
+            code = str(result.get("procedure_code") or "").upper()
+            groups[code] = {str(c).upper() for c in result["api_details"].get("procedure_group") or []}
+    if any(groups.values()):
+        for key, a, b, label in _SHARED:
+            if a in groups and b in groups and key not in values:
+                out.append({"question": GRID_QUESTIONS[key],
+                            "value": "Yes" if b in groups[a] or a in groups[b] else "No",
+                            "level": "plan", "source": f"procedures.api_details.procedure_group[{a},{b}]",
+                            "label": label})
     return out
 
 

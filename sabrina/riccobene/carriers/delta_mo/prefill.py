@@ -181,4 +181,91 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
+    out += _fill_report_1215(raw, values)
+    return out
+
+
+# Codes with an ortho row of their own on Riccobene's form: the report leaves
+# their blank Frequency blank ("D8090 frequency" among the fields with no data).
+_ORTHO_PREFIX = "D8"
+
+
+def _pct(value) -> float | None:
+    m = re.search(r"\d+(?:\.\d+)?", str(value if value is not None else ""))
+    return float(m.group()) if m else None
+
+
+def _fill_report_1215(raw: dict, values: dict) -> list[dict]:
+    """
+    Riccobene's DD MO fill report (12/15, appointment 689419), fields left
+    blank though the export states them:
+
+      * Day: the benefit cycle's start ("Calendar Year 01/01" → 1), as Star reads it.
+      * INS PLAN NAME: member_details.plan_name.
+      * $/%: "$" where an orthodontic lifetime maximum is stated in dollars.
+      * Frequency "No Frequency" on a covered code the coverage table lists
+        with a blank Frequency cell (D0274, D0272, D0220, D9110, D9239, D9243,
+        D3330, D3310, D7140, D7220), as Riccobene's sheet writes it. Fill Form
+        only: the audit's reader still reads a blank cell as nothing stated.
+        Ortho codes are left alone (the report expects D8090's blank).
+      * D0140 History: the exam dates D0120 takes (its pair D0150's), when
+        D0140 has none of its own ("the D0120 cell already took this date").
+      * Pre-Molars Covered?: D1351's limitation ("On first and second
+        permanent caries free molars only." → No).
+      * Subscriber Age Limit?: "Not Covered" where the ortho age covers
+        dependents only ("Dependents through age 18."), the form's Not Covered
+        age (DD NJ fill report, 12/15).
+    """
+    from ...prefill import (GRID_QUESTIONS, NOT_COVERED_AGE, ORTHO_MAX_UNIT_FIELD, _history,
+                            premolar_answer)
+    from .spec import _FREQUENCY_CODES
+
+    out = []
+    member = raw.get("member_details") or {}
+    rows = {str(r.get("code") or "").upper(): r for r in raw.get("coverage_levels") or []
+            if isinstance(r, dict)}
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    turn = re.search(r"\b\d{1,2}/(\d{1,2})\b", str(member.get("benefit_cycle") or ""))
+    if turn and 1 <= int(turn.group(1)) <= 31:
+        field("insuranceDetails.planDay", str(int(turn.group(1))), "plan", "member_details.benefit_cycle",
+              "Day")
+    field("insuranceDetails.planName", str(member.get("plan_name") or "").strip(), "plan",
+          "member_details.plan_name", "INS Plan Name")
+
+    md = raw.get("maximum_and_deductible") or {}
+    ortho_max = (md.get("individual_orthodontic_lifetime_maximum") or {}).get("amount")
+    if (_pct(ortho_max) or 0) > 0:
+        field(ORTHO_MAX_UNIT_FIELD, "$", "appointment",
+              "maximum_and_deductible.individual_orthodontic_lifetime_maximum", "$/% (ortho)")
+
+    for code in sorted(_FREQUENCY_CODES):
+        row = rows.get(code)
+        if not row or not row.get("listed") or code.startswith(_ORTHO_PREFIX):
+            continue
+        pct = _pct(row.get("benefit_pct") if "benefit_pct" in row else row.get("ppo_pct"))
+        if pct and str(row.get("frequency") or "").strip() == "":
+            out.append({"code": code, "column": "frequency", "value": "No Frequency", "level": "plan",
+                        "source": "coverage_levels (blank Frequency)", "label": f"{code} · Frequency"})
+
+    exam = _history(values.get("d0120__hist") or "")
+    own = _history(values.get("d0140__hist") or "")          # "—" is no date
+    if exam and exam != "NH" and own in (None, "NH") and (_pct(values.get("d0140")) or 0) > 0:
+        out.append({"code": "D0140", "column": "history", "value": exam, "level": "appointment",
+                    "source": "D0120 / D0150 exam dates", "label": "Limited Exam D0140 · History"})
+
+    sealant = rows.get("D1351") or {}
+    if sealant.get("listed"):
+        covered = (_pct(sealant.get("benefit_pct") if "benefit_pct" in sealant else sealant.get("ppo_pct")) or 0) > 0
+        answer = premolar_answer(sealant.get("other_limitations"), covered)
+        if answer:
+            out.append({"question": GRID_QUESTIONS["pre_molars_covered"], "value": answer, "level": "plan",
+                        "source": "D1351 limitation", "label": "Pre-Molars Covered?"})
+
+    if re.search(r"^\s*dependents?\b|\bchildren\b", str(member.get("ortho_age") or ""), re.IGNORECASE):
+        out.append({"code": "SubscriberAgeLimit?", "column": "ageLimit", "value": NOT_COVERED_AGE, "level": "plan",
+                    "source": "member_details.ortho_age (dependents only)", "label": "Subscriber Age Limit?"})
     return out

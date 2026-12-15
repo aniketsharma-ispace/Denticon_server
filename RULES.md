@@ -881,3 +881,57 @@ User 12/11. Smile only (user decision), except the One Time wording, which is al
 - **Plan start month with no annual maximum (appt 369082: September instead of January)** (`portals/delta_dental.py`; audit and Fill Form): the plan year comes from the annual maximum's accumulation period, as before. With none there, it comes from the first deductible or other maximum stating one ("Calendar Individual Deductible Accumulation period … (1/1/2026 - 12/31/2026)" → January). With no period anywhere, benefit limitations that count only "within a calendar year" make it a calendar-year plan → January (the Fill Form's Calendar/Fiscal Year already read them that way). Contract / plan-year limitations keep the old fallback, the member's effective month. A plan-year record is preferred to a "Carryover … Deductible", whose period starts in the carryover quarter. A period longer than a year (10/1/2025 - 12/31/2026) ends with the plan year, so the year began 12 months before the day after its end (January). The same period sets the calendar-year frequency window: without it, a no-annual-maximum plan counted the last 12 months and History took last year's visits.
 - **Checked on real exports (12/11):** none of the 42 DD INS exports on this machine (Downloads, Recycle Bin, OneDrive Teams files) lacks an annual maximum, and run as they are, only 369153's COB changes. With the annual maximum taken out of each, all 42 fill Yearly Max 99999, Used 0, Preventative in Max No and January, and every History cell matches the export with its maximum. Master gave the effective month on 22 of them (April, August, May …) and differed on 42 History cells.
 - **Star** is unchanged (user 12/11). Its DD INS Fill Form has no Ortho Payment Timing row.
+
+# Riccobene (ClientID 17): Cigna, DD MO, Toolkit, DD RI and DD NJ fill reports, fields left blank [12/15]
+
+Source: `Material/Sabrinaa Int/` (12/15): `Riccobene_Cigna_U6017867601_fill_report.txt`, `riccobene_ddmo_prefill_unfilled_fields.txt` (appt 689419), `riccobene_toolkit_prefill_unfilled_fields.txt` (appt 688507), `riccobene_ddri_portal_prefill_unfilled_fields_Brayden_Gray_2026-12-15.txt`, `delta_nj_casey_daino_2026-12-15_blank_fields.txt`, with their exports. Riccobene only: `sabrina/riccobene/prefill.py` and `carriers/{cigna,delta_mo,delta_toolkit,delta_dental_ri,delta_dental_nj}/`. Fill Form only, except the DD NJ readers and the DD RI ortho age, which the audit shares. Tests: `tests/test_riccobene_1215.py` (synthetic); `tests/test_riccobene_1214.py` updated where the reports reverse Madhu's 12/14 choices.
+
+- **Reverses Madhu's 12/14 build ("only what the export states"):**
+  - **History NH** on a covered code the portal answered with no date in the window. This is how Riccobene's own sheet writes it ("Limited Exam D0140 2X1Year NH"), and the DD MO and Toolkit reports ask for it. A Not Covered code gets none (the sheet's "Consultation D9310 NC 0" has no History).
+  - **A Not Covered code's Age Limit is "Not Covered"** (the DD NJ report: D1206 / D1208 / D1351). It is not 0, Smile's BPO answer, which the form left blank.
+  - **ORTHO MAXIMUM COVERED is sent as read** (Lifetime / Yearly). The DD MO, Toolkit and DD RI reports all expect Lifetime. It used to be dropped as a Yes / No field.
+- **All carriers (engine):**
+  - **Subscriber / Dependent Age Limit?:** no ceiling (99 / 999 / NAL) is the form's "No Age Limit" option. The form refused "NAL" (Cigna and DD RI reports).
+  - **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?:** the individual answers, unless a carrier gives its own (Cigna).
+  - **Deductible Lifetime or Yearly?:** a deductible above $0 on a plan with a plan year → Yearly.
+  - **If Yes Covered as Major?:** D4260 at the Basic % and not the Major % → No; at the Major % and not the Basic % → Yes; Basic = Major → blank.
+  - **D8090 adult ortho covered?:** from D8090's %. Covered → Yes, unless the Subscriber (else Dependent) Age Limit is under 19 or "Not Covered" → No.
+  - **SRP Frequency:** the live form has the cell (DD RI report). D4341's frequency is now sent.
+  - **New fields, found by label:** INS PLAN NAME (`INS PLAN NAME*`), ortho `$/%`, POLICY NUMBER (`POLICY NUMBER*`). The input names are not known.
+- **Toolkit:**
+  - **Fix:** "50%" / "100%" now count as covered (`_covered`; the module's `_num` refuses "%"). Because of this, $/%, Subscriber Age Limit?, Pre-Molars and the D0140/D0160 and D4910/D1110 answers had all been skipped.
+  - **Fields:** RELATION TO INSURED from the selected member; Day from the general maximum's period start; INS PLAN NAME from the product; $/% from `initialPayType` (Percentage → %), only when ortho is covered.
+  - **Pre-Molars Covered?:** D1351's limitation, as on Jefferson.
+  - **Share questions:** D0140/D0160 Yes when both carry the same limitation. D0210/D0330 Yes when one limitation names full-mouth x-rays and the panorex. D4910/D1110 No when periodontal prophylaxes have a sentence of their own.
+  - **Subscriber Age Limit?:** the network's `subscriberMaxAge` less one (26 → 25). 99 (no ceiling; Jefferson writes 98) → No Age Limit, 0 (no subscriber ortho) → Not Covered.
+- **DD MO:**
+  - **Fields:** Day from `benefit_cycle` ("Calendar Year 01/01" → 1); INS PLAN NAME from `plan_name`; $/% "$" for a dollar ortho lifetime maximum.
+  - **"No Frequency"** on a covered code listed with a blank Frequency cell. Not on ortho codes.
+  - **D0140 History:** D0120's exam dates when D0140 has none of its own.
+  - **Pre-Molars:** from D1351's text.
+  - **Subscriber Age Limit? "Not Covered"** when the ortho age covers dependents only ("Dependents through age 18.").
+- **DD RI:**
+  - **RELATION TO INSURED:** as Smile's PR #93.
+  - **Day:** from `calendar_year`, as Star.
+  - **Pre-Molars:** from D1351's `frequency_details` ("bicuspids and molars" → Yes).
+  - **Share questions** (Star's reading): two paid codes whose limit is read from the same benefit line (`frequency_source`) → Yes; different lines → No; a code with no line or not paid → blank. Results: D0210/D0330 Yes, D4910/D1110 No (Cleaning vs Periodontal maintenance), D0140/D0160 blank.
+  - **Dependent ortho age:** the scraper's 99 is kept (→ "No Age Limit") only where the export lists ORTHODONTICS benefits ("For all covered members"). Without them it is unknown, as Smile reads it.
+- **DD NJ:**
+  - **RELATION TO INSURED:** only from the stated `patient_info.relationship` (Smile's PR #97). The old name match gave this Spouse "Self".
+  - **POLICY NUMBER:** `subscriber_number`.
+  - **Ortho deductible / met $0:** the Eligible Benefits Orthodontics row says "Deductible: No" and pays above 0% (Star's reading).
+  - **Prep or Seat:** "This Service paid upon Completion Date" / "benefit determination based on the completion date" → Seat (Star's reading).
+  - **D0140/D0160 and D0210/D0330:** the existing "Similar procedures" reader, now wired to both pairs.
+  - **Pre-Molars:** sealants Not Covered → No.
+  - **D2391:** an alternate benefit on D2391 → Yes; D2160 and D2391 each paid as themselves → No. The audit's breakdown already answered this, but the Fill Form's reader (`_extract` on the normalized payload) never received it.
+  - Audit side: the share, ortho-deductible and Seat readers are spec readers, so the audit sees them too.
+- **Cigna:**
+  - **Day:** "Every Calendar Year" → 1.
+  - **Share questions** (Star's reading of `procedure_group`): D0210/D0330 Yes. D0140/D0160 and D4910/D1110 are No: both codes looked up, neither in the other's group.
+- **Stored scrapes** (HEAD 8d1928e vs this branch, 19,264 fills): only Riccobene fills change (3,178), in the cells above. Jefferson, Smile and Star are unchanged. NJ fills with no stated relationship lose the old name-match Self (19).
+- **Left blank on purpose:**
+  - **DD RI Preventive applies to max:** the scraper always writes "Yes"; Smile's always-Yes is Smile's rule.
+  - **D5911:** the All Clients Excel says "Leave It As Blank, update by the Client".
+  - **No numeric limit stated:** Subscriber age (DD RI), D2930/D2931 age (N/A), separate sealant ages.
+  - **Not stated in the export:** D9944 bruxism, Medical EOB, D0140/D0160 on DD RI (D0160 states no line).
+  - **Cigna Endodontics / Oral Surgery 0 filled:** needs an extension of 1.92 or later (Madhu's affee14 tab tour); there is no server change.

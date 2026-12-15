@@ -208,6 +208,177 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _fill_report_1215(raw, values)
+    return out
+
+
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter", "Child"),
+    (r"dependent|student", "Dependent"),
+)
+
+# initialPayType → the ortho "$/%" (Toolkit fill report, 12/15: "Percentage" → %).
+_INITIAL_PAY = {"p": "%", "percentage": "%", "a": "$", "amount": "$", "d": "$", "dollar": "$"}
+
+
+def _results(raw: dict) -> dict:
+    search = ((raw.get("coverages") or {}).get("procedure_code_search") or {})
+    return {str(r.get("procedureCode") or "").upper(): r for r in search.get("results") or []
+            if isinstance(r, dict)}
+
+
+def _limits(result) -> str:
+    return " ".join(str(x) for x in (result or {}).get("applicable_limitations") or [] if x).strip()
+
+
+def _covered(values: dict, code: str) -> bool | None:
+    pct = str(values.get(code.lower()) or "").strip()
+    if not pct:
+        return None
+    if re.search(r"not\s*covered", pct, re.IGNORECASE):
+        return False
+    # "50%" / "100%": _num refuses the percent sign.
+    m = re.search(r"\d+(?:\.\d+)?", pct)
+    return float(m.group()) > 0 if m else None
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=\.)\s+", str(text or "")) if s.strip()]
+
+
+def _prophy_perio_share(results: dict) -> str | None:
+    """
+    D4910/D1110 share frequency?: one sentence limiting cleanings and
+    periodontal maintenance together → Yes; a sentence of its own for
+    periodontal prophylaxes ("Prophylaxes (cleanings) are payable twice per
+    calendar year." / "Periodontal prophylaxes are payable twice per calendar
+    year.") or one granting them on top of the cleanings → No.
+    """
+    sentences = _sentences(_limits(results.get("D1110")) + " " + _limits(results.get("D4910")))
+    perio = [s for s in sentences if re.search(r"periodontal\s+(?:prophylax|maintenance)", s, re.IGNORECASE)]
+    cleaning = [s for s in sentences if re.search(r"prophylax|cleaning", s, re.IGNORECASE) and s not in perio]
+    if not perio:
+        return None
+    if cleaning or any(re.search(r"\badditional\b|in\s+addition", s, re.IGNORECASE) for s in perio):
+        return "No"
+    if any(re.search(r"\bcleanings?\b|(?<!periodontal )prophylax", s, re.IGNORECASE) for s in perio):
+        return "Yes"
+    return None
+
+
+def _subscriber_ortho_age(raw: dict) -> str | None:
+    """
+    The subscriber's ortho age limit: orthoAgeLimitConfig's subscriberMaxAge
+    for the export's network, less one ("subscriberMaxAge 26, Birth Day" is the
+    page's "covered for age 25 and under"), as Jefferson reads it. On
+    Riccobene's form, 99 (no ceiling; Jefferson writes 98) is "No Age Limit"
+    and 0 (the subscriber has no ortho) is "Not Covered", as for its other
+    carriers.
+    """
+    from ...prefill import NO_AGE_LIMIT, NOT_COVERED_AGE
+
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    try:
+        top = int(str((config or {}).get("subscriberMaxAge")).strip())
+    except (TypeError, ValueError):
+        return None
+    if top >= 99:
+        return NO_AGE_LIMIT
+    return str(top - 1) if top > 1 else NOT_COVERED_AGE
+
+
+def _fill_report_1215(raw: dict, values: dict) -> list[dict]:
+    """
+    Riccobene's Toolkit fill report (12/15, appointment 688507), fields left
+    blank though the export states them:
+
+      * RELATION TO INSURED: the selected member's relationship ("Spouse").
+      * Day: the general maximum's benefit period start ("01/01/2026" → 1), as Star reads it.
+      * INS PLAN NAME: Client Benefit Information's product.
+      * $/%: the ortho payment schedule's initialPayType ("Percentage" → %).
+      * Pre-Molars Covered?: D1351's limitation ("first and second permanent
+        molars" → No; bicuspids / premolars → Yes).
+      * D0140/D0160 share frequency?: both under one exam limitation (the same
+        text on both) → Yes.
+      * D0210/D0330 shared frequency?: one limitation naming full mouth x-rays
+        and the panorex on both codes → Yes.
+      * D4910/D1110 share frequency?: see _prophy_perio_share.
+      * Subscriber Age Limit?: orthoAgeLimitConfig's subscriber age (25; 99 →
+        No Age Limit, 0 → Not Covered). The engine answers D8090's covered
+        column from it.
+    """
+    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD, premolar_answer
+
+    out = []
+    results = _results(raw)
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS[key], "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    details = raw.get("member_details") or {}
+    member = details.get("selectedMember")
+    if not isinstance(member, dict):
+        member = next((m for m in details.get("members") or [] if isinstance(m, dict) and m.get("selected")), {})
+    relationship = str(member.get("relationship") or "")
+    field("demographic.relationToInsured",
+          next((o for p, o in _RELATIONS if re.search(p, relationship, re.IGNORECASE)), None) if relationship else None,
+          "appointment", "member_details.selectedMember.relationship", "Relation to Insured")
+
+    rows = [r for r in ((raw.get("maximums_and_deductibles") or {}).get("rows") or []) if isinstance(r, dict)]
+    general = [r for r in rows if str(r.get("type") or "").lower() == "maximum"
+               and "ortho" not in str(r.get("category") or "").lower()]
+    for r in general or rows:
+        m = re.match(r"\s*\d{1,2}/(\d{1,2})/\d{2,4}", str(r.get("from") or ""))
+        if m and 1 <= int(m.group(1)) <= 31:
+            field("insuranceDetails.planDay", str(int(m.group(1))), "plan", "maximums_and_deductibles.rows.from",
+                  "Day")
+            break
+
+    benefit = (raw.get("more_information") or {}).get("client_benefit_information") or {}
+    field("insuranceDetails.planName", str((benefit.get("display_fields") or {}).get("product") or "").strip(),
+          "plan", "client_benefit_information.product", "INS Plan Name")
+
+    sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
+    pay = (sched.get("initialPayType") or {}) if isinstance(sched, dict) else {}
+    unit = _INITIAL_PAY.get(str(pay.get("value") or "").strip().lower()) or \
+        _INITIAL_PAY.get(str(pay.get("code") or "").strip().lower())
+    if _covered(values, "ortho_coverage") and unit:
+        field(ORTHO_MAX_UNIT_FIELD, unit, "appointment", "orthoPaymentSchedule.initialPayType", "$/% (ortho)")
+
+    sealed = _covered(values, "d1351")
+    if sealed is not None:
+        question("pre_molars_covered", premolar_answer(_limits(results.get("D1351")), sealed),
+                 "D1351 limitation", "Pre-Molars Covered?")
+
+    exam, other = _limits(results.get("D0140")), _limits(results.get("D0160"))
+    if _covered(values, "d0140") and exam and exam == other:
+        question("d0140_d0160_share_freq", "Yes", "D0140 / D0160 limitation", "D0140/D0160 share frequency?")
+
+    fmx, pano = _limits(results.get("D0210")), _limits(results.get("D0330"))
+    if (fmx and fmx == pano and re.search(r"full\s+mouth|complete\s+series", fmx, re.IGNORECASE)
+            and re.search(r"panorex|panoramic", fmx, re.IGNORECASE)):
+        question("d0210_d0330_share_freq", "Yes", "D0210 / D0330 limitation", "D0210/D0330 shared frequency?")
+
+    if _covered(values, "d1110") and _covered(values, "d4910"):
+        question("d4910_d1110_share_freq", _prophy_perio_share(results), "D1110 / D4910 limitation",
+                 "D4910/D1110 share frequency?")
+
+    age = _subscriber_ortho_age(raw)
+    if age is not None and _covered(values, "ortho_coverage"):
+        out.append({"code": "SubscriberAgeLimit?", "column": "ageLimit", "value": age, "level": "plan",
+                    "source": "orthoAgeLimitConfig.subscriberMaxAge", "label": "Subscriber Age Limit?"})
     return out
 
 

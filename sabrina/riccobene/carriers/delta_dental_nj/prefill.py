@@ -138,6 +138,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     Covered, and the Prep or Seat question, which the audit reads under NJ's
     own spec keys the shared form map doesn't know.
     """
+    from ...prefill import POLICY_NUMBER_FIELD
+
     out = []
 
     def add(name, value, level, source, label):
@@ -148,12 +150,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
     ml = (view or {}).get("metlife_data") or {}
     meta = (view or {}).get("_nj_meta") or {}
 
-    # RELATION TO INSURED — the patient is the subscriber when the portal's
-    # "Benefits for <name>" is the subscriber. A dependent may be a spouse or
-    # a child, which the portal doesn't say: left to the user.
-    if str((ml.get("patient") or {}).get("relationship") or "").strip().lower() == "subscriber":
-        add("demographic.relationToInsured", "Self", "appointment",
-            "patient_info.patient_name", "Relation to Insured")
+    # RELATION TO INSURED — only the relationship the portal states (Smile's
+    # PR #97: the old "Benefits for <name>" match made a spouse Self; Riccobene
+    # DD NJ fill report 12/15, Casey Daino: Spouse). Not stated: blank.
+    patient_info = (values.get("_raw") or {}).get("patient_info") or {}
+    add("demographic.relationToInsured", _relation_to_insured(patient_info.get("relationship")),
+        "appointment", "patient_info.relationship", "Relation to Insured")
+
+    # POLICY NUMBER — the portal's subscriber number (DD NJ fill report, 12/15).
+    add(POLICY_NUMBER_FIELD, str(patient_info.get("subscriber_number") or "").strip(),
+        "appointment", "patient_info.subscriber_number", "Policy Number")
 
     # PLAN TYPE — "PPO Plus Premier" / "Delta Dental PPO" → PPO; DeltaCare
     # (a DHMO) → HMO. Any other plan type is left to the user.
@@ -183,4 +189,70 @@ def form_only(view: dict, values: dict) -> list[dict]:
         out.append({"question": "AreMajorServicesPaidonPreporSeatdate?", "value": seat,
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
+
+    out += _fill_report_1215(view, values)
+    return out
+
+
+_RELATIONS = (
+    (r"\b(?:spouse|husband|wife|domestic\s+partner)\b", "Spouse"),
+    (r"\b(?:child|children|son|daughter|dependent|student)\b", "Dependent"),
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+)
+
+
+def _relation_to_insured(value) -> str | None:
+    text = str(value or "").strip()
+    return next((option for pattern, option in _RELATIONS if re.search(pattern, text, re.IGNORECASE)), None)
+
+
+def _procedure_pays(proc: dict | None) -> bool | None:
+    """Above 0% → True; Not Covered / 0% → False; not looked up → None."""
+    if not proc:
+        return None
+    level = str(proc.get("benefit_level") or "")
+    if re.search(r"not\s*covered", level, re.IGNORECASE):
+        return False
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%?", level)
+    return float(m.group(1)) > 0 if m else None
+
+
+def _fill_report_1215(view: dict, values: dict) -> list[dict]:
+    """
+    Riccobene's DD NJ fill report (12/15, Casey Daino), questions left blank
+    though the portal states them:
+
+      * Pre-Molars Covered?: D1351 not covered ("Sealants: Not A Covered
+        Benefit") → No; a covered D1351 naming bicuspids / premolars → Yes,
+        molars only → No.
+      * Posterior composite downgrade? (D2391): an alternate benefit stated
+        against D2391 → Yes; the amalgam (D2160) and the posterior composite
+        each paid as themselves → No (D2391 80%, no "covered as Amalgam"
+        note); anything else says nothing (Star's reading). The audit's
+        breakdown answers it, but the Fill Form's reading never got it.
+    """
+    from ...prefill import GRID_QUESTIONS, premolar_answer
+
+    procs = {str(p.get("procedure_code") or "").upper(): p
+             for p in ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+             if isinstance(p, dict)}
+    out = []
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS[key], "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    sealant = procs.get("D1351")
+    covered = _procedure_pays(sealant)
+    if covered is not None:
+        question("pre_molars_covered", premolar_answer((sealant or {}).get("limitation"), covered),
+                 "D1351 lookup", "Pre-Molars Covered?")
+
+    composite, amalgam = procs.get("D2391"), procs.get("D2160")
+    if composite and composite.get("alternate_benefit"):
+        question("posterior_composite_downgrade", "Yes", "D2391 alternate benefit", "D2391")
+    elif (composite and amalgam and not amalgam.get("alternate_benefit")
+          and _procedure_pays(composite) and _procedure_pays(amalgam)):
+        question("posterior_composite_downgrade", "No", "D2391 / D2160 each paid as itself", "D2391")
     return out

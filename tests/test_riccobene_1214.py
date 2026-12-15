@@ -94,9 +94,10 @@ ae = {(g["code"], g["column"]): g for g in results["aetna"]["grid"]}
 check("Aetna: D0120 Frequency / History, no % (the form has none)",
       (ae[("D0120", "frequency")]["value"], ae[("D0120", "history")]["value"], ("D0120", "percentage") in ae),
       ("2X1Year", "03/04/2026", False))
-check("Aetna: SRP % / History as the page states them; no Quads (Smile's standard 4), no Frequency",
+# 12/15: the live form has an SRP Frequency cell (DD RI fill report): sent as read.
+check("Aetna: SRP % / History / Frequency as the page states them; no Quads (Smile's standard 4)",
       [ae.get(("D4341", c), {}).get("value") for c in ("percentage", "quads", "history", "frequency")],
-      ["80%", None, "NH", None])
+      ["80%", None, "NH", "No Frequency"])
 check("Aetna: Missing Tooth → BOT-CDQ-007 (stated); Prep or Seat not stated → not sent (Smile: always Seat)",
       {q["question"]: q["value"] for q in results["aetna"]["questions"]},
       {"BOT-CDQ-007": "Yes"})
@@ -130,19 +131,28 @@ check("no COB Standard where the portal names no COB rule (Smile: Cigna, DD RI)"
        for f in [sent[c][0]]}, {"cigna": None, "delta_dental_ri": None})
 # NH stays where the portal itself shows no history: Cigna "No history on file",
 # UCCI's empty history list, DD NJ's empty Treatment History cell, Aetna NH.
-check("no Age Limit 0 the portal didn't give (Smile's BPO rule: 0 for any Not Covered code)",
+# 12/15 (DD NJ fill report): a Not Covered code's Age Limit is the form's
+# "Not Covered" (Smile's BPO rule writes 0, which the form left blank).
+check("no Age Limit 0 (Smile's BPO answer for a Not Covered code)",
       [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items() if k[1] == "ageLimit" and v == "0"], [])
-check("NH only from the portal's own no-history (not Smile's rule for every answered code)",
+check("Aetna: Not Covered D1206 / D1208 → Age Limit 'Not Covered'",
+      (sent["aetna"][2].get(("D1206", "frequency")), sent["aetna"][2].get(("D1206", "ageLimit")),
+       sent["aetna"][2].get(("D1208", "ageLimit"))), ("NC", "Not Covered", "Not Covered"))
+# 12/15: Riccobene's sheet writes NH on a covered code with no visit (DD MO /
+# Toolkit fill reports), not on a Not Covered one ("Consultation D9310 NC 0").
+check("NH on covered codes with no visit, every carrier",
       sorted(c for c, (f, q, g) in sent.items() if any(k[1] == "history" and v == "NH" for k, v in g.items())),
-      ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "delta_toolkit", "ucci"])
+      ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "delta_mo", "delta_toolkit", "guardian",
+       "metlife", "ucci"])
 check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
-check("Ortho Maximum Covered only as Yes / No (the form's options), never 'Lifetime'",
+# 12/15: the DD MO, Toolkit and DD RI fill reports all expect "Lifetime".
+check("Ortho Maximum Covered as the carrier reads it (Lifetime / Yearly)",
       {c: f.get("benefitsInfo.orthoMaximumCovered") for c, (f, q, g) in sent.items()
-       if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Yes", "No")}, {})
+       if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Lifetime", "Yearly")}, {})
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── AUDIT: Riccobene's schema against an Aetna export ──")

@@ -138,6 +138,18 @@ def _procedure(raw: dict, code: str) -> dict | None:
     )
 
 
+def _orthodontic_services(raw: dict) -> list[dict]:
+    """The services listed under the export's ORTHODONTICS benefit category."""
+    return [
+        service
+        for category in (ddri_export(raw).get("benefit_categories") or [])
+        if isinstance(category, dict)
+        and "orthodont" in str(category.get("category") or "").casefold()
+        for service in category.get("services") or []
+        if isinstance(service, dict)
+    ]
+
+
 def _financial_entry(raw: dict, collection: str, *terms: str) -> dict | None:
     financials = _normalized(raw).get("financials") or {}
     for entry in financials.get(collection) or []:
@@ -525,7 +537,13 @@ def _field_value(field: dict, raw: dict):
     if source == "_d4341_quads":
         return _value(plan, "d4341_quadrants")     # Riccobene: no default 4
     if source == "_ortho_age":
-        return _value(plan, "orthodontic_age_limit")     # Riccobene: no default 99
+        value = _value(plan, "orthodontic_age_limit")     # Riccobene: no default 99
+        if str(value or "").strip() != "99":
+            return value
+        # The scraper writes 99 both when the ORTHODONTICS benefits name no age
+        # ("For all covered members": no age limit, the form's "No Age Limit")
+        # and when it read no orthodontic benefits at all (unknown), as Smile.
+        return "99" if _orthodontic_services(raw) else None
     # Jefferson (12/08): Subscriber Age Limit? is no limit (99) when the ortho
     # age has none and adult orthodontics (D8090) is paid; otherwise unstated.
     if source == "_subscriber_age":
