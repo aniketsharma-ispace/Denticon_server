@@ -1,0 +1,254 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Eastern Dental Of Brick
+Provider Name 
+Pat Provider
+Provider Speciality 
+Appointment Date 
+11/23/2026 08:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+03/14/1980
+Member ID# 
+W000000002
+Relation to Subscriber 
+Spouse
+Subscriber Name 
+Alex Testpatient
+Date of Birth 
+07/02/1981
+SSN# 
+000000000
+Insurance Information
+Insurance Name 
+AETNA (KY) DHMO
+Insurance Plan Name 
+0/0/99999/100/100/100
+Group Name 
+Aetna DMO Plan 34
+Group Number 
+Aetna DMO Plan 34
+Fee Schedule 
+Aetna DMO PLAN 34
+Insurance Address 
+PO Box 14094, , Lexington, K
+Y - 40512
+Insurance Phone 
+8004517715
+Payor ID 
+68246
+In Network 
+In
+Does Plan has OON Benefits? 
+Yes
+Coordination of Benefits 
+Standard
+Patient Eff Date 
+Eligibility Term Date 
+Calender Year/Fiscal Year 
+Calendar
+Starting Month of Plan Year 
+January
+Plan Type 
+Managed Care
+Eligibility Notes 
+Coverage
+Yearly Maximum 
+99999
+Paid to Date 
+Individual Deductible 
+0
+Paid to Date 
+Family Deductible 
+0
+Paid to Date 
+Deductible Applies to Preventative 
+Yes
+Deductible Applies to Diagnostic 
+Yes
+Is there a Waiting Period 
+No
+Applies To 
+Pre-Authorize over 
+350
+D0120 Preventative 
+100%
+D2160 Basic 
+100%
+D2740 Major 
+100%
+Ortho Lifetime Maximum $ 
+Paid to Date 
+Ortho Deductible Amount 
+Paid to Date 
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+General Breakdown
+Are composites downgraded on premolars?
+No
+Posterior composites Downgraded to Amalgams
+No
+Does_Missing_Tooth_Clause_Apply
+No
+Are Major Services Paid on Prep?
+Seat
+Periodic Exam D0120
+2X1Year
+100%
+Full_Mouth_Xray_D0210_D0330
+1X36Months
+100%
+PAs D0220
+No Frequency
+100%
+Xray_Bitewings D0274
+2X1Year
+100%
+Panoramic_Xray_D0330
+1X36Months
+100%
+Cone Beam D0364
+NC
+0
+D0365
+NC
+0
+D0366
+NC
+0
+Cone Beam D0367
+NC
+0
+D0368
+NC
+0
+3D Surface Scan D0801
+NC
+0
+Prophylaxis D1110
+2X1Year
+100%
+D1206
+NC
+0
+0
+Sealants D1351
+NC
+0
+0
+Pre_Molars_Covered
+No
+Resin Restoration D1352
+NC
+0
+0
+Space Maintainer D1516
+No Frequency
+100%
+Anterior composite fillings D2331
+No Frequency
+100%
+D2393- Posterior Composite
+No Frequency
+100%
+Crowns D2740
+1X60Months
+100%
+Core_Buildup_D2950
+No Frequency
+100%
+D3221
+0
+Endodontics D3310
+100%
+Endodontics: Molar D3330
+100%
+Osseous Surgery D4260
+100%
+D4266
+100%
+Scaling Root Planing D4341
+1X12Months
+100%
+4
+Full_Mouth_Scaling_After_Oral_Eval_D4346
+2X1Year
+100%
+D4381
+NC
+0
+Perio_Maintenance_D4910
+2X1Year
+100%
+Dentures D5110
+1X60Months
+100%
+Maxillofacial Prosthetics D5911
+NC
+0
+Implants D6010
+NC
+0
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+Implant Abutment D6057
+NC
+0
+Implants Crowns D6058
+NC
+0
+D6104
+NC
+0
+Oral Surgery D7140
+100%
+Oral Surgery: Impactions D7220
+100%
+Bone Graft D7953
+100%
+Ortho Coverage
+50%
+Subscriber Age Limit
+99
+Dependent Age Limit
+99
+Orthodontics Adult D8090
+50%
+Palliative D9110
+No Frequency
+100%
+D9230
+No Frequency
+100%
+Intravenous Sedation D9239
+No Frequency
+100%
+Occlusal Guard D9944
+No Frequency
+100%
+D2991
+No Frequency
+100%
+Periodontics Debridement D4355
+No Frequency
+100%
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 2026-11-17 05:02:52 EST
+

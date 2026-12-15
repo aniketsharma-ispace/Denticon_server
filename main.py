@@ -148,6 +148,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 17,
     },
+    "eastern": {
+        "label":    "Eastern Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.eastern",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/eastern/prefill.py (12/14), from the
+        # "Eastern Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 23,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",

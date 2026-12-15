@@ -353,11 +353,9 @@ def _rule_alternate_benefit_downgrades(provisions: list) -> dict:
 #  BUG-FIXED HELPERS  (waiting period, applies_to, pre_auth)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_CARRIER_PRE_AUTH = {
-    'metlife': 'Recommended-300',
-    'cigna':   'Recommended-300',
-    'delta':   'Recommended-300',
-}
+# Riccobene: none. Smile's fixed per-carrier answer ("Recommended-300") is not
+# the portal's word.
+_CARRIER_PRE_AUTH: dict = {}
 
 
 def _clean_phone(phone):
