@@ -57,10 +57,8 @@
     try { body = await res.json(); } catch (_) { /* no JSON body */ }
     if (!res.ok) {
       const detail = body && body.detail;
-      const error = new Error(typeof detail === "string" ? detail
-                              : `Server answered ${res.status}` + (detail ? `: ${JSON.stringify(detail)}` : ""));
-      error.status = res.status;
-      throw error;
+      throw new Error(typeof detail === "string" ? detail
+                      : `Server answered ${res.status}` + (detail ? `: ${JSON.stringify(detail)}` : ""));
     }
     return body;
   }
@@ -145,21 +143,7 @@
       if (last && last.id) q.set("scrape_id", String(last.id));
       // Only this browser's last scrape, never an older one left on the server.
       q.set("only_own", "true");
-      let prefill;
-      try {
-        prefill = await call("/api/prefill?" + q.toString());
-      } catch (error) {
-        if (error.status === 409 && String(last && last.carrier || "").toLowerCase() === "delta_dental_nj") {
-          error.identityMismatch = {
-            carrier: last.carrier,
-            form_member_id: msg.member_id || "",
-            form_dob: msg.dob || "",
-            portal_member_id: last.member_id || "",
-            portal_dob: last.dob || "",
-          };
-        }
-        throw error;
-      }
+      const prefill = await call("/api/prefill?" + q.toString());
       return { prefill };
     },
 
@@ -187,11 +171,7 @@
     if (!handler) return false;                     // not ours: leave it to the other listeners
     handler(msg, sender)
       .then(result => sendResponse(Object.assign({ ok: true }, result)))
-      .catch(err => {
-        const response = { ok: false, error: String(err && err.message || err) };
-        if (err && err.identityMismatch) response.identityMismatch = err.identityMismatch;
-        sendResponse(response);
-      });
+      .catch(err => sendResponse({ ok: false, error: String(err && err.message || err) }));
     return true;                                    // answer asynchronously
   });
 })();
