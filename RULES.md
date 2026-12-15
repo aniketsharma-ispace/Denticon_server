@@ -962,3 +962,7 @@ Source: `Material/Sabrinaa Int/` (12/15): `Riccobene_Cigna_U6017867601_fill_repo
   - **No numeric limit stated:** Subscriber age (DD RI), D2930/D2931 age (N/A), separate sealant ages.
   - **Not stated in the export:** D9944 bruxism, Medical EOB, D0140/D0160 on DD RI (D0160 states no line).
   - **Cigna Endodontics / Oral Surgery 0 filled:** needs an extension of 1.92 or later (Madhu's affee14 tab tour); there is no server change.
+
+# DD MO (Smile Partners): no family deductible on the website [12/15]
+
+- **Three times the individual deductible (user 12/15, appt 369533, New Plan)** (`smile_partners/portals/delta_mo.py`; audit and Fill Form): a plan whose accumulator table lists no family deductible, or a family deductible of $0, under an individual one is the individual × 3 (individual $35 → family $105; it filled $0). This is the Toolkit's 12/10 rule. The family amount met is kept as read ($0 when none is listed), so Family Deductible Met? reads No. A plan with no deductible keeps $0. An export that never read the family accumulator still leaves it not stated. This replaces "a family deductible not stated stays not stated" in the 10/30 section for Smile; Star's and Jefferson's DD MO are unchanged. Tests: `tests/test_ddmo_1215_review.py` (synthetic). None of the 18 stored DD MO exports lacks a family deductible, so none of them changes.
