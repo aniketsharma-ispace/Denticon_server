@@ -58,7 +58,7 @@ CLIENTS = {
     18: ("Dentologie", ["Dentologie"], None),
     20: ("Chord SDP", ["Chord Dental"], None),
     21: ("Henritze Dental Group", ["Henritze Dental"], None),
-    23: ("Eastern Dental", ["Eastern Dental"], None),
+    23: ("Eastern Dental", ["Eastern Dental"], "eastern"),
     24: ("Willis Dentistry", [], None),
 }
 
