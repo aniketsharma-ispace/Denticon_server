@@ -178,6 +178,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 12,
     },
+    "willis": {
+        "label":    "Willis Dentistry",
+        "system":   "Sabrina",
+        "package":  "sabrina.willis",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/willis/prefill.py (12/15), from its
+        # breakdown PDF and the live Fill Form (no tab in the Excel).
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 24,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",
