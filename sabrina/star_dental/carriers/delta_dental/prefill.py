@@ -98,6 +98,47 @@ def _frequency_not_available(values: dict) -> list[dict]:
     return out
 
 
+def _no_annual_maximum(raw: dict) -> bool:
+    """
+    True when the Overview lists no annual maximum: its Maximums table was
+    read, the tab had loaded (a maximum, deductible or benefits row is there),
+    and no maximum other than a lifetime one is listed (the records the audit
+    takes the yearly maximum from). A tab that came back empty says nothing.
+    """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    maximums = overview.get("maximums")
+    if not isinstance(maximums, list):
+        return False
+    if not any(overview.get(k) for k in ("maximums", "deductibles", "benefits_overview")):
+        return False
+    return not any(isinstance(r, dict) and "maximum" in str(r.get("type") or "").lower()
+                   and "lifetime" not in str(r.get("type") or "").lower() for r in maximums)
+
+
+def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
+    """
+    A plan with no annual maximum (user 12/11, appt 369082: left blank): Yearly
+    Max 99999, Yearly Max Used 0 (nothing is used against a maximum the plan
+    doesn't have) and Preventative Included in Yearly Max No, as MetLife's
+    12/02 / 12/07 rule. Fill Form only; the audit is unchanged. Smile's rule,
+    on every client since 12/16 (user).
+    """
+    from ...prefill import GRID_QUESTIONS
+    if "yearly_max" in values or not _no_annual_maximum(raw):
+        return []
+    out = [{"name": "insuranceDetails.yearlyMaxAmount", "value": "99999", "level": "plan",
+            "source": "overview.maximums (no annual maximum)", "label": "Yearly Max($)"}]
+    if "yearly_max_paid" not in values:
+        out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
+                    "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
+    question = GRID_QUESTIONS.get("prev_in_max")      # not every form has it
+    if question and "prev_in_max" not in values:
+        out.append({"question": question, "value": "No", "level": "plan",
+                    "source": "overview.maximums (no annual maximum)",
+                    "label": "Preventative Included in Yearly Max?"})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Insured, Plan Type, Calendar/Fiscal Year, the plan year's start
@@ -108,7 +149,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
     overview = tabs.get("overview") or {}
     maximums = [r for r in overview.get("maximums") or [] if isinstance(r, dict)]
     deductibles = [r for r in overview.get("deductibles") or [] if isinstance(r, dict)]
-    out = []
+    out = _no_annual_maximum_fields(raw, values)
+
+    # Star reads an Overview that never loaded as a $0 deductible: that is no
+    # answer to "Deductible Met?" (12/16, with Smile's "$0 is met" rule).
+    if not any(isinstance(overview.get(k), list) for k in ("maximums", "deductibles", "benefits_overview")):
+        out += [{"name": name, "value": None, "replace": True}
+                for name in ("benefitsInfo.individualDeductibleMet", "benefitsInfo.familyDeductibleMet")]
 
     def add(name, value, level, source, label):
         if value:

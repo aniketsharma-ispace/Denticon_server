@@ -112,6 +112,8 @@ check("Prep / Seat transform", [eastern_value({"eastern": "prep_or_seat"}, v)
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── ONLY WHAT THE PORTAL STATES (Mad, 12/14): Smile's defaults not filled ──")
+# The three Delta carriers follow Smile since 12/16 (user): tests/test_smile_dd_port_1216.py.
+DELTA = {"delta_dental", "delta_toolkit", "delta_mo"}
 sent = {c: ({f["name"]: f["value"] for f in r["fields"]},
             {q["question"]: q["value"] for q in r["questions"]},
             {(g["code"], g["column"]): g["value"] for g in r["grid"]}) for c, r in results.items()}
@@ -124,11 +126,13 @@ check("no COB Standard where the portal names no COB rule (Smile: Cigna, DD RI)"
        for f in [sent[c][0]]}, {"cigna": None, "delta_dental_ri": None})
 # NH stays where the portal itself shows no history: Cigna "No history on file",
 # UCCI's empty history list, DD NJ's empty Treatment History cell, Aetna NH.
-check("no Age Limit 0 the portal didn't give (Smile's BPO rule: 0 for any Not Covered code)",
-      [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items() if k[1] == "ageLimit" and v == "0"], [])
-check("NH only from the portal's own no-history (not Smile's rule for every answered code)",
-      sorted(c for c, (f, q, g) in sent.items() if any(k[1] == "history" and v == "NH" for k, v in g.items())),
-      ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "delta_toolkit", "ucci"])
+check("no Age Limit 0 the portal didn't give, but on Delta (Smile's BPO rule: 0 for any Not Covered code)",
+      [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items()
+       if k[1] == "ageLimit" and v == "0" and c not in DELTA], [])
+check("NH only from the portal's own no-history, but on Delta (Smile's rule for every answered code)",
+      sorted(c for c, (f, q, g) in sent.items() if c not in DELTA
+             and any(k[1] == "history" and v == "NH" for k, v in g.items())),
+      ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "ucci"])
 check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})

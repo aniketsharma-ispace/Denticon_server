@@ -26,6 +26,10 @@ def scrape_network(portal_raw: dict) -> str | None:
 #  FILL FORM CELLS THE AUDIT DOESN'T READ (11/26 review, DDINS QA sheet)
 # ══════════════════════════════════════════════════════════════════════════════
 
+# "Calendar Individual Maximum Accumulation period for this program
+# (1/1/2026 - 12/31/2026)", "Contract Family Deductible … (7/1/2026 - 6/30/2027)".
+_YEAR_PERIOD_RE = re.compile(r"^\s*(calendar|contract|benefit|plan|policy|fiscal)\b.*?\(\d{1,2}/\d{1,2}/\d{4}",
+                             re.IGNORECASE)
 _CALENDAR_RE = re.compile(r"\bcalendar\s+year\b", re.IGNORECASE)
 _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
 
@@ -40,10 +44,23 @@ def _plan_type(raw: dict) -> str | None:
 
 def _calendar_or_fiscal(raw: dict) -> str | None:
     """
-    Delta INS has no plan-year field. The benefit limitations say which year a
-    limit counts in: "within a calendar year" → Calendar; contract / benefit /
-    plan year → Fiscal. Both or neither → left to the user (user decision, 11/26).
+    [Smile 12/07, here 12/16, user] The Overview's maximum / deductible
+    accumulation period decides first, as on Star (11/30): "Calendar Individual Maximum …
+    (1/1/2026 - 12/31/2026)" → Calendar; contract / benefit / plan / policy /
+    fiscal → Fiscal. A plan whose limitations say both "calendar year" and
+    "contract period" was left blank before.
+
+    Without a period, the benefit limitations say which year a limit counts
+    in: "within a calendar year" → Calendar; contract / benefit / plan year →
+    Fiscal. Both or neither → left to the user (user decision, 11/26).
     """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    rows = [r for key in ("maximums", "deductibles") for r in (overview.get(key) or [])
+            if isinstance(r, dict)]
+    for row in rows:
+        period = _YEAR_PERIOD_RE.search(str(row.get("type") or ""))
+        if period:
+            return "Calendar" if period.group(1).lower() == "calendar" else "Fiscal"
     text = json.dumps((raw.get("tabs") or {}).get("benefits_search") or {})
     cal, fis = bool(_CALENDAR_RE.search(text)), bool(_FISCAL_RE.search(text))
     if cal != fis:
@@ -127,14 +144,21 @@ def _relation(raw: dict) -> str | None:
 
 def _ortho_covered(values: dict) -> bool | None:
     """Ortho Coverage's %: True above 0, False at 0 / Not Covered, None when not stated."""
-    text = str(values.get("ortho_coverage") or "").strip()
+    # Willis's Ortho Coverage row has no code of its own; D8080 is its ortho row.
+    text = str(values.get("ortho_coverage") or values.get("d8080") or "").strip()
     if not text:
         return None
     return _covered(text)
 
 
 def _ortho_maximum_type(raw: dict) -> str | None:
-    """A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly."""
+    """
+    A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly.
+    The plan's calendar maximum often lists every treatment type, Orthodontics
+    included, above the lifetime orthodontic maximum: a lifetime row wins
+    (12/08, App 357547: Yearly next to a $1,000 lifetime ortho maximum).
+    """
+    kinds = []
     for row in ((raw.get("tabs") or {}).get("overview") or {}).get("maximums") or []:
         if not isinstance(row, dict):
             continue
@@ -143,8 +167,10 @@ def _ortho_maximum_type(raw: dict) -> str | None:
         m = re.search(r"\d[\d,]*(?:\.\d+)?", str(row.get("amount") or ""))
         if not m or float(m.group().replace(",", "")) <= 0:
             continue
-        return "Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly"
-    return None
+        kinds.append("Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly")
+    if not kinds:
+        return None
+    return "Lifetime" if "Lifetime" in kinds else "Yearly"
 
 
 def _ortho_payment_timing(raw: dict) -> str | None:
@@ -197,6 +223,47 @@ def _findings_1203(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _no_annual_maximum(raw: dict) -> bool:
+    """
+    True when the Overview lists no annual maximum: its Maximums table was
+    read, the tab had loaded (a maximum, deductible or benefits row is there),
+    and no maximum other than a lifetime one is listed (the records the audit
+    takes the yearly maximum from). A tab that came back empty says nothing.
+    """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    maximums = overview.get("maximums")
+    if not isinstance(maximums, list):
+        return False
+    if not any(overview.get(k) for k in ("maximums", "deductibles", "benefits_overview")):
+        return False
+    return not any(isinstance(r, dict) and "maximum" in str(r.get("type") or "").lower()
+                   and "lifetime" not in str(r.get("type") or "").lower() for r in maximums)
+
+
+def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
+    """
+    A plan with no annual maximum (user 12/11, appt 369082: left blank): Yearly
+    Max 99999, Yearly Max Used 0 (nothing is used against a maximum the plan
+    doesn't have) and Preventative Included in Yearly Max No, as MetLife's
+    12/02 / 12/07 rule. Fill Form only; the audit is unchanged. Smile's rule,
+    on every client since 12/16 (user).
+    """
+    from ...prefill import GRID_QUESTIONS
+    if "yearly_max" in values or not _no_annual_maximum(raw):
+        return []
+    out = [{"name": "insuranceDetails.yearlyMaxAmount", "value": "99999", "level": "plan",
+            "source": "overview.maximums (no annual maximum)", "label": "Yearly Max($)"}]
+    if "yearly_max_paid" not in values:
+        out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
+                    "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
+    question = GRID_QUESTIONS.get("prev_in_max")      # not every form has it
+    if question and "prev_in_max" not in values:
+        out.append({"question": question, "value": "No", "level": "plan",
+                    "source": "overview.maximums (no annual maximum)",
+                    "label": "Preventative Included in Yearly Max?"})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
@@ -204,7 +271,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     timing and D4341 Quads (12/03).
     """
     raw = values.get("_raw") or {}
-    out = []
+    out = _no_annual_maximum_fields(raw, values)
     plan_type = _plan_type(raw)
     if plan_type:
         out.append({"name": "insuranceDetails.planType", "value": plan_type, "level": "plan",
@@ -212,7 +279,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     cal = _calendar_or_fiscal(raw)
     if cal:
         out.append({"name": "insuranceDetails.calendarorfiscal", "value": cal, "level": "plan",
-                    "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
+                    "source": "overview accumulation period, else benefits_search limitations",
+                    "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
     return out
