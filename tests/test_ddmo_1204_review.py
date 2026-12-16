@@ -96,12 +96,12 @@ def test_smile_dates_newest_first():
     assert by["D1110"] == "09/10/2026, 03/01/2026"
 
 
-# ── Star: unchanged (user 12/04, Smile only) ───────────────────────────────
+# ── Star: the same groups since 12/16 (user; Smile only from 12/04 until then) ─
 
-def test_star_keeps_12_02_pairs_only():
+def test_star_shares_the_same_groups():
     h = _hist(star_mo, [("D1120", "09/10/2026"), ("D1206", "02/02/2026"), ("D0272", "05/05/2026")])
-    assert h["D1110"] == h["D4910"] == set()
-    assert h["D1208"] == set() and h["D0274"] == set()
+    assert h["D1110"] == h["D4910"] == {"09/10/2026"}
+    assert h["D1208"] == {"02/02/2026"} and h["D0274"] == {"05/05/2026"}
 
 
 # ── Preventative Included in Yearly Max: the inverse of MAXAdvantage (12/08) ─

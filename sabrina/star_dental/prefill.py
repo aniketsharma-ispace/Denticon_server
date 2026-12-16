@@ -578,6 +578,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
     return (code, column) if column else None
 
 
+# Smile's engine rules the user asked for on this client (12/16): a 0% code's
+# frequency is NC, a $0 deductible is met. They came with the DD INS / Toolkit /
+# DD MO review, so the other carriers keep their own behaviour.
+SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  PUBLIC ENTRY POINT
 # ══════════════════════════════════════════════════════════════════════════════
@@ -688,9 +694,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     row, aliases = _ORTHO_COVERAGE_ROW
                     grid.append(dict(item, code=row, aliases=aliases))
 
+    smile_delta = carrier in SMILE_DELTA_CARRIERS
+    if smile_delta:
+        grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
-    fields += _met_flags(values)
+    fields += _met_flags(values, zero_is_met=smile_delta)
     reader = _hook(hooks, "form_only")
     if reader:
         try:
@@ -756,6 +765,32 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     }
 
 
+def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Frequency "NC" for every code whose Percentage is 0, whatever frequency
+    the portal printed for it (user 12/09, BPO appointment 360592: MetLife's
+    0% rows D5899, D6010, D6057, D6058, D5995 state frequency "NA" and were
+    filled "No Frequency"; here 12/16, the Delta carriers): a 0% code is Not
+    Covered, so the rules below treat it as any Not Covered code.
+    A code whose row has no Frequency cell (Ortho Coverage) gets none.
+    """
+    zero = {g["code"] for g in grid
+            if g["column"] == "percentage" and str(g["value"]).strip() == "0"}
+    if not zero:
+        return grid
+    out = [{**g, "value": "NC"} if g["column"] == "frequency" and g["code"] in zero else g
+           for g in grid]
+    done = {g["code"] for g in out if g["column"] == "frequency"}
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "frequency" or target[0] not in zero or target[0] in done:
+            continue
+        done.add(target[0])
+        out.append({"code": target[0], "column": "frequency", "value": "NC", "level": "plan",
+                    "source": field["key"], "label": field["label"]})
+    return out
+
+
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
     """
     History "NH" for a code the portal answered but gave no service date for,
@@ -816,11 +851,13 @@ def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
     return fields
 
 
-def _met_flags(values: dict) -> list[dict]:
+def _met_flags(values: dict, zero_is_met: bool = False) -> list[dict]:
     """
     INDIVIDUAL / FAMILY DEDUCTIBLE MET?, from the deductible and the amount
-    met. Only when the plan has a deductible: whether a $0 deductible counts
-    as met is the business team's call, so it is left to the user.
+    met: Yes once the amount met reaches the deductible. `zero_is_met` (the
+    Delta carriers, user 12/16, as Smile's 12/07 rule): a $0 deductible is met,
+    Yes, whatever the amount met. Elsewhere a $0 deductible is left to the
+    user. A deductible not read leaves it blank.
     """
     out = []
     for ded_key, paid_key, name, label in (
@@ -829,9 +866,17 @@ def _met_flags(values: dict) -> list[dict]:
             ("family_ded", "family_ded_paid", "benefitsInfo.familyDeductibleMet",
              "Family Deductible Met?")):
         ded, paid = _money(values.get(ded_key) or ""), _money(values.get(paid_key) or "")
-        if ded is None or paid is None or float(ded) <= 0:
+        if ded is None:
             continue
-        out.append({"name": name, "value": "Yes" if float(paid) >= float(ded) else "No",
+        if float(ded) <= 0:
+            if not zero_is_met:
+                continue
+            met = "Yes"
+        elif paid is None:
+            continue
+        else:
+            met = "Yes" if float(paid) >= float(ded) else "No"
+        out.append({"name": name, "value": met,
                     "level": "appointment", "source": f"{ded_key}+{paid_key}", "label": label})
     return out
 

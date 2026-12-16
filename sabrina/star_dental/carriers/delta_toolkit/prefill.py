@@ -128,6 +128,23 @@ def _ortho_used_cap(values: dict) -> list[dict]:
     return []
 
 
+def _calendar_from_dates(rows: list) -> str | None:
+    """Calendar / Fiscal from the general maximum's from / to dates, else None."""
+    general = next((r for r in rows if isinstance(r, dict)
+                    and str(r.get("type") or "").lower() == "maximum"
+                    and str(r.get("category") or "").strip().lower() == "general"), None)
+    if not general:
+        return None
+    start = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("from") or ""))
+    end = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("to") or ""))
+    if not start:
+        return None
+    if (int(start.group(1)), int(start.group(2))) == (1, 1) and (
+            not end or (int(end.group(1)), int(end.group(2))) == (12, 31)):
+        return "Calendar"
+    return "Fiscal"
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Star's Fill Form cells the Toolkit export states but Star's sheet doesn't
@@ -165,7 +182,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
     md = raw.get("maximums_and_deductibles") or {}
     period = str(md.get("accumulationPeriodType") or "").lower()
+    # A period named without a year ("Benefit Period") is read off the general
+    # maximum's dates: 01/01 – 12/31 is Calendar, any other start is Fiscal
+    # (App 366225, 12/10: 04/01/2026 – 03/31/2027 was left blank).
     cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
+    if cal is None:
+        cal = _calendar_from_dates((raw.get("maximums_and_deductibles") or {}).get("rows") or [])
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
 

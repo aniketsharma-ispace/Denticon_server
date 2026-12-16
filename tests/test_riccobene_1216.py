@@ -183,8 +183,8 @@ check("Medical EOB No: impacted-teeth claims go first to the dental plan", Q.get
 mp = dd_export()
 mp["tabs"]["plan_provisions"][0]["description"] = "Claims should first be submitted to your medical plan."
 check("…to the medical plan → Yes", qs(build_prefill(mp, "")).get(EOB), "Yes")
-check("Lifetime / Yearly listed, not sent",
-      [d["value"] for d in r["not_on_riccobene_form"] if d["item"] == ORTHO], ["Yearly"])
+check("Lifetime / Yearly listed, not sent (a lifetime ortho maximum wins, Smile's rule since 12/16)",
+      [d["value"] for d in r["not_on_riccobene_form"] if d["item"] == ORTHO], ["Lifetime"])
 
 print("── Aetna ──")
 

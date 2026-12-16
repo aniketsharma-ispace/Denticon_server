@@ -70,19 +70,28 @@ def _mo_export_network(raw):
 # Every other code keeps its own dates. This replaces the 11/10 team pairs
 # (D1206/D1208, D4342 -> D4341, D4910 -> D1110 one way) and the pairs read
 # from limitation wording ("also applies to D0330").
+# 12/16 (user): Smile's 12/04 groups on every client. D1120 joins D1110 / D4910,
+# D1206 and D1208 share both ways, and D0272 dates reach D0274 one way.
 _MO_SHARED_HISTORY = (
     ('D0120', 'D0150'),
     ('D0210', 'D0330'),
-    ('D1110', 'D4910'),
+    ('D1110', 'D4910', 'D1120'),
+    ('D1206', 'D1208'),
+)
+# (code, the codes whose dates it also takes) — one way only.
+_MO_HISTORY_FROM = (
+    ('D0274', ('D0272',)),
 )
 
 
 def _mo_shared_history_groups(coverage_levels=None):
-    """Each code's history group: itself and its sheet pair."""
+    """Each code's history group: itself, its sheet group and its one-way sources."""
     groups = {}
-    for pair in _MO_SHARED_HISTORY:
-        for code in pair:
-            groups[code] = set(pair)
+    for group in _MO_SHARED_HISTORY:
+        for code in group:
+            groups[code] = set(group)
+    for code, sources in _MO_HISTORY_FROM:
+        groups[code] = groups.get(code, {code}) | set(sources)
     return groups
 
 # The orthodontic codes, which carry the plan's orthodontic age rather than one
@@ -326,6 +335,25 @@ def _normalize_dd_mo_portal(raw):
         deductible_ind = dict(zero)
     if max_stated and not fam_stated and 'family_regular_deductible' in accumulators:
         deductible_fam = dict(zero)
+
+    # No family deductible on the website (or $0) under an individual one is
+    # three times the individual (user 12/15, appt 369533: individual $35 →
+    # family $105), as the Toolkit's 12/10 rule. The family amount met is kept
+    # as read ($0 when the website lists none). An export that never read the
+    # family accumulator (before content_DD_MO.js did) stays unstated below.
+    if 'family_regular_deductible' in accumulators and deductible_fam.get('total') in ('', '$0.00'):
+        try:
+            individual_amount = float(str(deductible_ind.get('total') or '').replace('$', '').replace(',', ''))
+        except ValueError:
+            individual_amount = 0.0
+        if individual_amount > 0:
+            family_total = round(individual_amount * 3, 2)
+            try:
+                family_met = float(str(deductible_fam.get('used') or '0').replace('$', '').replace(',', ''))
+            except ValueError:
+                family_met = 0.0
+            deductible_fam = {'total': _mo_money(family_total), 'used': _mo_money(family_met),
+                              'remaining': _mo_money(max(family_total - family_met, 0.0))}
 
     # An export before 1.67 carries the PPO network's accumulators only. They are
     # the plan's own: the portal's out-of-network column states the same figures

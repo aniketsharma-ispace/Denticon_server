@@ -85,6 +85,16 @@ FORM_ONLY_SPEC = [
 ]
 
 
+# The Toolkit's relationship words → Smile's RELATION TO INSURED options, as
+# DD MO reads them: a child is "Child" (the panel falls back to "Dependent" on
+# a form without it), the Toolkit's own "Dependent" is Dependent.
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter", "Child"),
+    (r"dependent|student", "Dependent"),
+)
+
 # The Toolkit's ortho payment frequency → the form's Ortho Payment Timing option.
 _ORTHO_TIMING = {
     "monthly": "Monthly", "quarterly": "Quarterly",
@@ -147,6 +157,23 @@ def _ortho_used_cap(values: dict) -> list[dict]:
     return []
 
 
+def _calendar_from_dates(rows: list) -> str | None:
+    """Calendar / Fiscal from the general maximum's from / to dates, else None."""
+    general = next((r for r in rows if isinstance(r, dict)
+                    and str(r.get("type") or "").lower() == "maximum"
+                    and str(r.get("category") or "").strip().lower() == "general"), None)
+    if not general:
+        return None
+    start = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("from") or ""))
+    end = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("to") or ""))
+    if not start:
+        return None
+    if (int(start.group(1)), int(start.group(2))) == (1, 1) and (
+            not end or (int(end.group(1)), int(end.group(2))) == (12, 31)):
+        return "Calendar"
+    return "Fiscal"
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered and Ortho Payment
@@ -161,6 +188,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"name": name, "value": value, "level": level,
                         "source": source, "label": label})
 
+    # RELATION TO INSURED — the member picked in All Family Members
+    # (member_details.selectedMember.relationship), as the website says it
+    # (AI Extension Findings 12/08, Apps 368250 / 375511: left blank).
+    picked = (raw.get("member_details") or {}).get("selectedMember") or {}
+    relation = str(picked.get("relationship") or "").strip() if isinstance(picked, dict) else ""
+    add("demographic.relationToInsured",
+        next((option for pattern, option in _RELATIONS if re.search(pattern, relation, re.I)), None)
+        if relation else None,
+        "appointment", "member_details.selectedMember.relationship", "Relation to Insured")
+
     # Plan Type — Client Benefit Information's product, e.g. "Delta Dental PPO
     # (Point-of-Service)" → PPO. Other products are left to the user.
     more = raw.get("more_information") or {}
@@ -173,7 +210,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Calendar / Fiscal — Maximums and Deductibles' accumulation period:
     # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
     period = str((raw.get("maximums_and_deductibles") or {}).get("accumulationPeriodType") or "").lower()
+    # A period named without a year ("Benefit Period") is read off the general
+    # maximum's dates: 01/01 – 12/31 is Calendar, any other start is Fiscal
+    # (App 366225, 12/10: 04/01/2026 – 03/31/2027 was left blank).
     cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
+    if cal is None:
+        cal = _calendar_from_dates((raw.get("maximums_and_deductibles") or {}).get("rows") or [])
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
 

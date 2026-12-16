@@ -373,8 +373,16 @@ check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers",
 check("…and they are answered (No / No)",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],
       ["No", "No"])
-check("…no family deductible: left blank",
-      "insuranceDetails.familyDeductibleAppliesPrev" in fill(tk_export(family_deductible=0))[1], False)
+_f0 = fill(tk_export(family_deductible=0))[1]
+check("…family deductible $0 under an individual one: three times it (user 12/16), so answered",
+      (_f0.get("insuranceDetails.familyDeductible"), _f0.get("insuranceDetails.familyDeductibleAppliesPrev")),
+      ("150", "No"))
+_none = tk_export(family_deductible=0)
+for _row in _none["maximums_and_deductibles"]["rows"]:
+    if _row["type"] == "Deductible":
+        _row["individual"] = {"amount": 0, "used": 0, "remaining": 0}
+check("…no deductible at all: left blank",
+      "insuranceDetails.familyDeductibleAppliesPrev" in fill(_none)[1], False)
 check("$/% (ortho) $", F.get("benefitsInfo.orthoMaximumUnit"), "$")
 check("D7960 0: retired, not in the Toolkit; D7961 / D7962 Not Covered", G.get(("D7960", "percentage")), "0")
 check("…D7961 covered 80% → D7960 80%", fill(tk_with("D7961", pct="80%"))[2].get(("D7960", "percentage")), "80%")
