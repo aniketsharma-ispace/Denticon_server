@@ -13,6 +13,12 @@ Synthetic exports only; no patient data.
   * Adult Ortho Coverage and the Subscriber Age Limit? row's Yes/No:
     "Employee: Not Covered" → No, "Employee: No age limit" → Yes, ortho not
     covered → No, an age stated for the employee → blank.
+
+The rest of the 12/16 check: limits worded per quadrant / tooth / sealant;
+copay plans' dollar amounts not sent as %; 0% + NA → NC; frequencies stated
+per age band read for the patient's age; "PER 1 PERIOD" as a year; D0140 /
+D0150 History from the footnote; ortho not covered with no ortho rows;
+no deductible card → $0; waiting period class by class; ortho used capped.
 """
 
 import copy
@@ -52,12 +58,14 @@ DEPENDENTS_ONLY = ("Child: 19, End Of Month Student: 19, End Of Month "
 
 
 def export(d1351="1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM TEETH", d0140_note=SHARE,
-           combined="4", ortho_covered=True, ortho_age=DEPENDENTS_ONLY):
+           combined="4", ortho_covered=True, ortho_age=DEPENDENTS_ONLY, extra=(), dob="01/01/1980",
+           waiting=None, ortho_rows=True, deductible=True, covered_services=(), ortho_used="$ 0.00 used to date"):
     procs = [proc("D0120", "2 TIMES IN 1 CALENDAR YEAR", "100%"),
              proc("D0140", "2 TIMES IN 1 CALENDAR YEAR", "100%", footnote=d0140_note),
              proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"),
              proc("D4910", "4 TIMES IN 1 CALENDAR YEAR"),
-             proc("D8080", "No Limitations", "50%" if ortho_covered else "N/A", "0-19")]
+             *([proc("D8080", "No Limitations", "50%" if ortho_covered else "N/A", "0-19")] if ortho_rows else []),
+             *extra]
     if d1351 is not None:
         procs.append(proc("D1351", d1351, "100%", "0-19"))
     provisions = [
@@ -72,10 +80,13 @@ def export(d1351="1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM T
                                     f"maintenance visits. The combined limit is {combined}"})
     if ortho_age is not None:
         provisions.append({"rule": "Maximum age for orthodontics", "value": ortho_age})
+    if waiting is not None:
+        provisions.append({"rule": "Waiting Period", "value": waiting})
+    no_card = {"total": "N/A", "used": "N/A", "remaining": "N/A"}
     return {
         "subscriber_info": {"name": "Test Subscriber", "dob": "01/01/1980", "relation": "Subscriber"},
         "metlife_data": {
-            "patient": {"name": "Test Subscriber", "dob": "01/01/1980", "relationship": "Subscriber"},
+            "patient": {"name": "Test Subscriber", "dob": dob, "relationship": "Subscriber"},
             "plan_details": {"network": "PDP PLUS", "group_number": "123456", "employer_group": "TEST CO",
                              "start_date": "01/01/2026", "end_date": "N/A", "subscriber_id": "XXXXXXX0000"},
             "provider_info": {"provider_network_status": "In-Network"},
@@ -84,13 +95,13 @@ def export(d1351="1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM T
                 "annual_max": {"total": "$ 1500.00 total", "used": "$ 0.00 used to date",
                                "remaining": "$ 1500.00 remaining"},
                 "deductible_ind": {"total": "$ 50.00 total", "used": "$ 0.00 used to date",
-                                   "remaining": "$ 50.00 remaining"},
+                                   "remaining": "$ 50.00 remaining"} if deductible else dict(no_card),
                 "deductible_fam": {"total": "$ 150.00 total", "used": "$ 0.00 used to date",
-                                   "remaining": "$ 150.00 remaining"},
+                                   "remaining": "$ 150.00 remaining"} if deductible else dict(no_card),
                 "ortho_lifetime": {"category": "Orthodontics", "total": "$ 1500.00 total",
-                                   "used": "$ 0.00 used to date", "remaining": "$ 1500.00 remaining"},
+                                   "used": ortho_used, "remaining": "$ 0.00 remaining"},
             },
-            "covered_services": [],
+            "covered_services": list(covered_services),
             "provisions": provisions,
         },
         "benefit_coverage": {"provider_network_status": "In-Network", "procedure_categories": [],
@@ -154,6 +165,103 @@ check("spouse covered without limit, employee not → Adult Yes, Subscriber No",
       (a["adult"], a["subscriber"]), ("Yes", "No"))
 a = answers(export(ortho_age=None))
 check("ortho covered, no age provision → blank", (a["adult"], a["subscriber"]), (None, None))
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  THE REST OF THE 12/16 ACCURACY CHECK
+# ══════════════════════════════════════════════════════════════════════════════
+
+def fill(raw):
+    r = build_prefill(raw, "In")
+    return ({f["name"]: f["value"] for f in r["fields"]}, {(g["code"], g["column"]): g["value"] for g in r["grid"]},
+            {q["question"]: q["value"] for q in r["questions"]})
+
+
+def years_ago(n):
+    import datetime
+    today = datetime.date.today()
+    return f"{today.month:02d}/01/{today.year - n}"
+
+
+print("── Frequencies worded per quadrant / tooth / sealant (Smile's reading) ──")
+_f, g, _q = fill(export(extra=[proc("D4341", "1 per quadrant in any 60 month period"),
+                               proc("D2950", "1 per tooth in 10 calendar years", "50%")],
+                        d1351="1 sealant per permanent 1st & 2nd non-restored molars in 60 months"))
+check("1X60Months / 1X10Years / 1X60Months, not the sentence",
+      (g.get(("D4341", "frequency")), g.get(("D2950", "frequency")), g.get(("D1351", "frequency"))),
+      ("1X60Months", "1X10Years", "1X60Months"))
+_f, g, q = fill(export(d1351="PERMANENT MOLARS ONLY, EXCLUDING WISDOM TEETH"))
+check("a tooth clause with no count: Frequency blank (was the sentence), Pre-Molars still No",
+      (g.get(("D1351", "frequency")), g.get(("D1351", "percentage")), q.get("Pre-MolarsCovered?")),
+      (None, "100%", "No"))
+
+print("── Copay plan: dollar amounts are not a % ──")
+copay = export(extra=[proc("D2160", "1 TIME IN 24 MONTHS", "$127.00"), proc("D2740", "1 TIME IN 5 CALENDAR YEARS", "$650.00"),
+                      proc("D3310", "1 TIME IN 24 MONTHS", "$450.00"), proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "$82.00")])
+copay["benefit_coverage"]["procedures"] = [p for p in copay["benefit_coverage"]["procedures"]
+                                           if p["procedure_code"] != "D1110" or p["benefit_level"] != "100%"]
+f, g, q = fill(copay)
+check("$ codes: % blank (was '650%'), frequency still filled",
+      (g.get(("D2740", "percentage")), g.get(("D1110", "percentage")), g.get(("D1110", "frequency"))),
+      (None, None, "2X1Year"))
+check("% codes on the same plan fill as before (D0120 100%, ortho 50%)",
+      (g.get(("D0120", "percentage")), g.get(("D8080", "percentage"))), ("100%", "50%"))
+check("Basic / Major blank (were 127 / 650), Preventive from D0120",
+      (f.get("insuranceDetails.basic"), f.get("insuranceDetails.major"), f.get("insuranceDetails.preventive")),
+      (None, None, "100"))
+check("MetLife paying $450 for D3310 → Endodontic Treatment covered Yes",
+      q.get("IsEndodonticTreatmentaCoveredBenefit?"), "Yes")
+
+print("── A 0% code with Frequency NA is Not Covered ──")
+_f, g, _q = fill(export(extra=[proc("D6010", "NA", "0%")]))
+check("D6010 Frequency NC (was 'No Frequency'), % 0", (g.get(("D6010", "frequency")), g.get(("D6010", "percentage"))),
+      ("NC", "0"))
+
+print("── Frequencies stated per age band: the patient's ──")
+BANDED = "2 PER 12 CONSECUTIVE MONTHS FOR CHILDREN, 1 PER 12 CONSECUTIVE MONTHS FOR ADULTS (LIBERAL INTERPRETATION)"
+PERIOD = "2 PER 1 PERIOD FOR CHILDREN SEPARATED BY 6 MONTHS, 1 PER 1 PERIOD FOR ADULTS (LIBERAL INTERPRETATION)"
+banded = [proc("D1206", BANDED, "100%"), proc("D0274", PERIOD, "100%")]
+_f, child, _q = fill(export(extra=banded, dob=years_ago(10)))
+_f, adult, _q = fill(export(extra=banded, dob=years_ago(40)))
+_f, unknown, _q = fill(export(extra=banded, dob=""))
+check("a 10-year-old gets the children's band", (child.get(("D1206", "frequency")), child.get(("D0274", "frequency"))),
+      ("2X12Months", "2X1Year"))
+check("a 40-year-old gets the adults' band", (adult.get(("D1206", "frequency")), adult.get(("D0274", "frequency"))),
+      ("1X12Months", "1X1Year"))
+check("no date of birth: the most restrictive band, as before; 'PER 1 PERIOD' read as a year, not the sentence",
+      (unknown.get(("D1206", "frequency")), unknown.get(("D0274", "frequency"))), ("1X12Months", "1X1Year"))
+
+print("── D0140 / D0150 History shared when the footnote says so (Smile's reading) ──")
+dated = [dict(proc("D0150", "2 TIMES IN 1 CALENDAR YEAR", "100%"), late_date_of_service="06/26/26")]
+_f, g, _q = fill(export(extra=dated))
+check("share: D0140 takes D0150's date", (g.get(("D0140", "history")), g.get(("D0150", "history"))),
+      ("06/26/2026", "06/26/2026"))
+_f, g, _q = fill(export(extra=dated, d0140_note=NO_SHARE))
+check("do not share: D0140 keeps NH", g.get(("D0140", "history")), "NH")
+
+print("── Ortho not covered, no ortho rows returned (Smile's reading) ──")
+_f, g, _q = fill(export(ortho_covered=False, ortho_age=None, ortho_rows=False))
+check("D8080 / D8090 read Not Covered: 0", (g.get(("D8080", "percentage")), g.get(("D8090", "percentage"))), ("0", "0"))
+
+print("── No deductible card: $0, whatever Covered Services says (Smile's reading) ──")
+f, _g, _q = fill(export(deductible=False, covered_services=[
+    {"category": "RESTORATIVE", "services": "Fillings",
+     "in_network": "80% Deductible Applies : Yes", "out_of_network": "80% Deductible Applies : Yes"}]))
+check("deductibles and met amounts 0; Deductible Met? left to the user (Jefferson)",
+      [f.get(k) for k in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                          "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount",
+                          "benefitsInfo.individualDeductibleMet")], ["0", "0", "0", "0", None])
+
+print("── Waiting period read class by class ──")
+waits = [fill(export(waiting=w))[0].get("insuranceDetails.waitingPeriodFlag") for w in (
+    "Basic and Preventive Care: Waiting period Major: No waiting period",
+    "Basic and Preventive Care: No waiting period Major: No waiting period",
+    "Basic and Preventive Care: No waiting period")]
+check("'Basic and Preventive Care: Waiting period' → Yes (was No); none stated → No", waits, ["Yes", "No", "No"])
+
+print("── Ortho used above the maximum: the maximum (Smile's reading) ──")
+f, _g, _q = fill(export(ortho_used="$ 2000.00 used to date"))
+check("$2,000 used of $1,500 → 1500", (f.get("benefitsInfo.orthoMaximumAmount"), f.get("benefitsInfo.orthoUsedAmount")),
+      ("1500", "1500"))
 
 print("── The rest of the fill is unchanged ──")
 r = build_prefill(export(), "In")
