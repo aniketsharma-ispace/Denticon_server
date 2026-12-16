@@ -147,7 +147,8 @@ def _no_annual_maximum(financials: dict) -> bool:
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 when
-    the plan has none, Ortho Maximum Covered, Ortho Payment Timing.
+    the plan has none, Ortho Maximum Covered, Ortho Payment Timing, and the
+    four questions below (_jefferson_questions, 12/16).
     """
     from .portal import _ortho_is_covered
     from ...prefill import _money
@@ -201,4 +202,100 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "provisions.Ortho payment method",
                         "label": "Ortho Payment Timing"})
+    out += _jefferson_questions(raw, provisions)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  JEFFERSON'S QUESTIONS THE PORTAL ANSWERS (user, 12/16)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Four questions Jefferson's form asks that no MetLife fill answered, though
+# the export states them on nearly every plan (255 stored MetLife scrapes):
+#
+#  · Pre-Molars Covered?: D1351's tooth clause. "PERMANENT MOLARS ONLY" and
+#    "1 sealant per permanent 1st & 2nd non-restored molars" → No; "PERMANENT
+#    MOLARS AND BICUSPIDS ONLY" → Yes. A D1351 with no tooth clause ("1 TIME
+#    IN 60 MONTHS", Not Covered) answers nothing.
+#  · Does it share Freq with Routine Exams? (D0140): D0140's footnote, "Problem
+#    focused/limited oral exams share frequency with comprehensive oral
+#    exams" → Yes, "… do not share …" → No.
+#  · D4910_Shared_Freq_Prophy: Plan Provisions › Cleanings and Periodontal
+#    Maintenance, "This plan combines the frequency limitation for cleanings
+#    and periodontal maintenance visits. The combined limit is N": Yes above
+#    0, No at 0 or when the plan doesn't combine them (the audit's rule, and
+#    the one Jefferson's D1110 / D4910 History already follows).
+#  · Adult Ortho Coverage, and the Subscriber Age Limit? row's Yes/No (as
+#    Jefferson's DD MO reads them, 12/14): Plan Provisions › Maximum age for
+#    orthodontics, "… Employee: Not Covered Spouse: Not Covered" → No,
+#    "Employee: No age limit …" → Yes; orthodontics not covered → No. An age
+#    stated for the employee ("Employee: 19, End Of Treatment", two scrapes)
+#    is neither, and stays blank.
+
+_PREMOLARS_RE = re.compile(r"pre-?\s*molars?|bicuspids?", re.IGNORECASE)
+_MOLARS_RE = re.compile(r"\bmolars?\b", re.IGNORECASE)
+_EXAMS_SHARE_RE = re.compile(r"limited\s+oral\s+exams?\s+(do\s+not\s+|does\s+not\s+)?share\s+frequency",
+                             re.IGNORECASE)
+_NOT_COMBINED_RE = re.compile(r"\b(?:does|do|is)\s+not\s+combine", re.IGNORECASE)
+_ORTHO_AGE_RE = re.compile(r"\b(Employee|Spouse)\s*:\s*(No\s+age\s+limit|Not\s+Covered|\d+)", re.IGNORECASE)
+
+
+def _ortho_age_answer(stated: str | None) -> str | None:
+    """'No age limit' → Yes, 'Not Covered' → No, an age (or nothing) → None."""
+    text = str(stated or "").strip().lower()
+    return "Yes" if text.startswith("no age") else "No" if text.startswith("not covered") else None
+
+
+def _jefferson_questions(raw: dict, provisions: dict) -> list[dict]:
+    from sabrina.jefferson.prefill import GRID_QUESTIONS
+    from .portal import _cleaning_perio_combined_limit, _ortho_is_covered
+
+    bc = raw.get("benefit_coverage") or {}
+    procs = {}
+    for p in bc.get("procedures") or []:
+        if isinstance(p, dict):
+            procs.setdefault(str(p.get("procedure_code") or "").strip().upper(), p)
+    out = []
+
+    def question(key, value, source, label):
+        if value:
+            out.append({"question": GRID_QUESTIONS[key], "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    clause = str((procs.get("D1351") or {}).get("frequency_limit") or "")
+    question("premolar_sealants",
+             "Yes" if _PREMOLARS_RE.search(clause) else "No" if _MOLARS_RE.search(clause) else None,
+             "D1351 frequency_limit", "Pre-Molars Covered?")
+
+    # D0140's own footnote first; the portal sometimes prints it on another row.
+    notes = [str((procs.get("D0140") or {}).get("footnote") or "")]
+    notes += [str(p.get("footnote") or "") for code, p in procs.items() if code != "D0140"]
+    share = next((m for m in map(_EXAMS_SHARE_RE.search, notes) if m), None)
+    question("d0120_d0140_share_freq", ("No" if share.group(1) else "Yes") if share else None,
+             "D0140 footnote", "Does it share Freq with Routine Exams?")
+
+    cleanings = provisions.get("cleanings and periodontal maintenance")
+    if cleanings is not None:
+        limit = _cleaning_perio_combined_limit(raw)
+        combined = ("No" if _NOT_COMBINED_RE.search(cleanings) or not _COMBINES_RE.search(cleanings)
+                    else None if limit is None else "Yes" if limit > 0 else "No")
+        question("prophy_perio_share_freq", combined,
+                 "provisions.Cleanings and Periodontal Maintenance", "D4910_Shared_Freq_Prophy")
+
+    covered = _ortho_is_covered(raw)
+    ages = {who.lower(): stated for who, stated in
+            _ORTHO_AGE_RE.findall(provisions.get("maximum age for orthodontics", ""))}
+    if covered is False:
+        adult = subscriber = "No"
+    elif covered is True:
+        subscriber = _ortho_age_answer(ages.get("employee"))
+        answers = [_ortho_age_answer(stated) for stated in ages.values()]
+        adult = ("Yes" if "Yes" in answers
+                 else "No" if answers and all(a == "No" for a in answers) else None)
+    else:
+        adult = subscriber = None
+    question("adult_ortho_coverage", adult, "provisions.Maximum age for orthodontics", "Adult Ortho Coverage")
+    if subscriber:
+        out.append({"code": "SubscriberAgeLimit?", "column": "covered", "value": subscriber, "level": "plan",
+                    "source": "provisions.Maximum age for orthodontics", "label": "Subscriber Age Limit?"})
     return out
