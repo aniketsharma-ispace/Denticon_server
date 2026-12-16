@@ -912,9 +912,11 @@ Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exp
 
 - **D6750 / D6245 (user 12/15, appt 376168, New Plan; Smile, Star and Jefferson)** (`portals/delta_toolkit.py` `_FREQUENCY_PHRASES`): "Fixed and removable prosthetic procedures are benefits once per eight-year period" is the bridges' limit, 1X8Years (D6750 read No Frequency). The bridge codes take "fixed and removable prosthetic" / "fixed prosthetic" beside "bridgework"; the dentures (D5110 / D5212 / D5213) keep their own phrases. Star's frequency reader also reads "per N-year period" (Smile and Jefferson already did); only that wording, because Star reads a limitation entry whole and a broader "per two calendar years" would move 366401's anterior composites to 1X2Years. Smile's form fills D6750, Star's D6245; Jefferson's Toolkit form has neither row. None of the 19 stored Toolkit exports changes. Tests: `tests/test_toolkit_1215_review.py`.
 
-# DD Toolkit (Smile Partners): periods spelled out in words [12/16]
+# DD Toolkit: periods spelled out in words [12/16]
 
-- **"Every twelve consecutive months" (appt 376445, New Plan; Smile)** (`smile_partners/portals/delta_toolkit.py` `_WORD_SPANS`; audit and Fill Form): "Bitewing x-rays are payable twice per twelve consecutive months age 17 and under and once every twelve consecutive months age 18 and over" gives D0272 / D0274 1X12Months, by the higher age band rule (11/11). It read Frequency not available, because number words stopped at ten. Twelve, eighteen, twenty-four, thirty-six, forty-eight and sixty are now read as a period, never as a count.
+- **"Every twelve consecutive months" (user 12/16, appt 376445, New Plan; every Toolkit client)** (`portals/delta_toolkit.py` `_WORD_SPANS`; audit and Fill Form): "Bitewing x-rays are payable twice per twelve consecutive months age 17 and under and once every twelve consecutive months age 18 and over" gives D0272 / D0274 1X12Months, by the higher age band rule (11/11). It read Frequency not available, because number words stopped at ten. Twelve, eighteen, twenty-four, thirty-six, forty-eight and sixty are now read as a period, never as a count.
+- **Star and Park Dental also read "per N months" right after the count** ("twice per twelve consecutive months"), which the other clients already did (11/10). Only right after the count, so a later sentence's span is never taken. D1206 / D1208 "once per six consecutive months" (366317) becomes 1X6Months there.
+- **Park Dental takes the higher age band too**, as every other client does (11/11): without it the sentence above would read 2X12Months, the children's limit. 366401's D0274 becomes 1X1Year (it was 2X1Year).
 
 # DD MO and DD INS (Smile Partners): Observations - 10 December
 

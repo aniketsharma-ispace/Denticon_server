@@ -34,6 +34,19 @@ _WORD_COUNTS = {
     "ten": 10,
 }
 
+# Longer periods spelled out: "once every twelve consecutive months" (App
+# 376445, 12/16: D0274 was "Frequency not available"). Spans only, never a
+# count, so an age in words is not read as one.
+_WORD_SPANS = {
+    **_WORD_COUNTS,
+    "twelve": 12,
+    "eighteen": 18,
+    "twenty-four": 24,
+    "thirty-six": 36,
+    "forty-eight": 48,
+    "sixty": 60,
+}
+
 
 # TODO(Star): the 12 codes below carry a Frequency on the Star checklist but have
 # no entry in _FREQUENCY_PHRASES (and none in _TOOLKIT_PDF_FREQ_PHRASES, which
@@ -361,7 +374,8 @@ def _frequency_from_text(text: str) -> str | None:
         return None
 
     tail = low[count_match.end():]
-    number = r"(one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+    number = (r"(one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|"
+              r"twenty[-\s]four|thirty[-\s]six|forty[-\s]eight|sixty|\d+)")
 
     month = re.search(
         rf"(?:in|within|every)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
@@ -372,9 +386,16 @@ def _frequency_from_text(text: str) -> str | None:
             rf"per\s+(?:tooth|area|quadrant|quadrants)\s+per\s+{number}\s*(?:-| )?(?:consecutive\s+)?months?\b",
             tail,
         )
+    if not month:
+        # "twice per twelve consecutive months" (12/16, App 376445): only right
+        # after the count, so a later sentence's span is never taken.
+        month = re.match(
+            rf"\s+(?:times?\s+)?per\s+{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
+            tail,
+        )
     if month:
         span_raw = month.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Months"
 
@@ -389,7 +410,7 @@ def _frequency_from_text(text: str) -> str | None:
         )
     if year:
         span_raw = year.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Year" if span == 1 else f"{count}X{span}Years"
 
@@ -417,13 +438,74 @@ def _frequency_scope(text: str) -> str | None:
     return None
 
 
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=\.)\s+(?=[A-Z])")
+
+
+def _split_sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENTENCE_SPLIT_RE.split(_text(text)) if s.strip()]
+
+
+# "… payable twice per calendar year for patients age 18 and under and once per
+# calendar year for patients age 19 and over." Each clause opens with its own
+# count; the split happens at the "and"/";" that introduces the next count.
+_AGE_CLAUSE_SPLIT_RE = re.compile(
+    r"\s*(?:;|,?\s+and)\s+(?=(?:once|twice|thrice|one|two|three|four|five|\d+\s+times?)\b)",
+    re.IGNORECASE,
+)
+
+
+def _clause_age_band(clause: str) -> tuple[int, int] | None:
+    low = clause.lower()
+    m = re.search(r"age\s+(\d{1,3})\s+(?:and|or)\s+(?:under|younger|below)", low)
+    if m:
+        return 0, int(m.group(1))
+    m = re.search(r"(?:under|through|thru|to|up\s+to)\s+age\s+(\d{1,3})", low)
+    if m:
+        return 0, int(m.group(1))
+    m = re.search(r"age\s+(\d{1,3})\s+(?:and|or)\s+(?:over|older|above)", low)
+    if m:
+        return int(m.group(1)), 999
+    m = re.search(r"(?:over|above)\s+age\s+(\d{1,3})", low)
+    if m:
+        return int(m.group(1)) + 1, 999
+    return None
+
+
+def _banded_frequencies(
+    code: str, limitations: list[str]
+) -> list[tuple[tuple[int, int], str, str]]:
+    """Every (age band, frequency, sentence) the code's sentences state for an age band."""
+    found = []
+    for limitation in limitations:
+        for sentence in _split_sentences(limitation):
+            if not _phrase_applies(code, sentence):
+                continue
+            for clause in _AGE_CLAUSE_SPLIT_RE.split(sentence):
+                if not clause.strip():
+                    continue
+                band = _clause_age_band(clause)
+                frequency = _frequency_from_text(clause) if band else None
+                if band and frequency:
+                    found.append((band, frequency, sentence))
+    return found
+
+
 def _derive_frequency(code: str, limitations: list[str]) -> tuple[str, str | None, str | None]:
     """
     Return (frequency, exact limitation used, optional scope).
 
     `Frequency not available` is intentional and is the only fallback for a
     successful code with no explicit applicable frequency sentence.
+
+    Two different frequencies stated for different age bands give the frequency
+    of the band with the higher ages, as the other clients read it (team rule
+    11/11; Park Dental since 12/16, App 376445).
     """
+    banded = _banded_frequencies(code, limitations)
+    if len({frequency for _, frequency, _ in banded}) > 1:
+        _band, frequency, sentence = max(banded, key=lambda b: (b[0][1], b[0][0]))
+        return frequency, sentence, _frequency_scope(sentence)
+
     for sentence in limitations:
         if not _phrase_applies(code, sentence):
             continue

@@ -34,6 +34,19 @@ _WORD_COUNTS = {
     "ten": 10,
 }
 
+# Longer periods spelled out: "once every twelve consecutive months" (App
+# 376445, 12/16: D0274 was "Frequency not available"). Spans only, never a
+# count, so an age in words is not read as one.
+_WORD_SPANS = {
+    **_WORD_COUNTS,
+    "twelve": 12,
+    "eighteen": 18,
+    "twenty-four": 24,
+    "thirty-six": 36,
+    "forty-eight": 48,
+    "sixty": 60,
+}
+
 
 # TODO(Star): the 12 codes below carry a Frequency on the Star checklist but have
 # no entry in _FREQUENCY_PHRASES (and none in _TOOLKIT_PDF_FREQ_PHRASES, which
@@ -384,7 +397,8 @@ def _frequency_from_text(text: str) -> str | None:
         return None
 
     tail = low[count_match.end():]
-    number = r"(one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+    number = (r"(one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|"
+              r"twenty[-\s]four|thirty[-\s]six|forty[-\s]eight|sixty|\d+)")
 
     month = re.search(
         rf"(?:in|within|every)\s+(?:any\s+)?(?:a\s+|an\s+)?(?:period\s+of\s+)?{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
@@ -395,9 +409,16 @@ def _frequency_from_text(text: str) -> str | None:
             rf"per\s+(?:tooth|area|quadrant|quadrants)\s+per\s+{number}\s*(?:-| )?(?:consecutive\s+)?months?\b",
             tail,
         )
+    if not month:
+        # "twice per twelve consecutive months" (12/16, App 376445): only right
+        # after the count, so a later sentence's span is never taken.
+        month = re.match(
+            rf"\s+(?:times?\s+)?per\s+{number}\s*(?:-| )?(?:consecutive\s+)?(?:calendar\s+)?months?\b",
+            tail,
+        )
     if month:
         span_raw = month.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Months"
 
@@ -420,7 +441,7 @@ def _frequency_from_text(text: str) -> str | None:
         year = re.search(rf"per\s+{number}\s*(?:-| )years?\s+period\b", tail)
     if year:
         span_raw = year.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Year" if span == 1 else f"{count}X{span}Years"
 
