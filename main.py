@@ -188,6 +188,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 24,
     },
+    "affinity": {
+        "label":    "Affinity Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.affinity",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/affinity/prefill.py (12/16), from its
+        # breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 7,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",
