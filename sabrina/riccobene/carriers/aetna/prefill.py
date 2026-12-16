@@ -135,6 +135,84 @@ def form_only(view: dict, values: dict) -> list[dict]:
                    else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None)
         add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
             "maximums[Orthodontics].message", "Ortho Maximum Covered")
+    out += _fill_report_1216(view, values)
+    return out
+
+
+# ── Riccobene Aetna fill report, 12/16 (W286682777) ──────────────────────────
+_PREMOLARS = {4, 5, 12, 13, 20, 21, 28, 29}
+_SHARE_PAIRS = (
+    ("d0140_d0160_share_freq", "D0140", "D0160"),
+    ("d0210_d0330_share_freq", "D0210", "D0330"),
+    ("d4910_d1110_share_freq", "D4910", "D1110"),
+)
+
+
+def _shares_with(row: dict | None) -> set[str] | None:
+    """The codes a row's "Shares frequency with" names (ranges "D2510-D2794" expanded); None for no row."""
+    if not row:
+        return None
+    text = str(row.get("shares_frequency_with") or "")
+    codes = set(re.findall(r"D\d{4}", text, re.IGNORECASE))
+    for lo, hi in re.findall(r"D(\d{4})\s*-\s*D(\d{4})", text, re.IGNORECASE):
+        codes |= {f"D{n:04d}" for n in range(int(lo), int(hi) + 1)}
+    return {c.upper() for c in codes}
+
+
+def _stated_frequency(row: dict | None) -> bool:
+    """A paid code with a frequency of its own ("2 Units, for 1 Calendar Year …")."""
+    return bool(row) and bool(re.search(r"\d+\s+(?:unit|visit)", str(row.get("frequency") or ""), re.IGNORECASE)) \
+        and "not covered" not in str(row.get("message") or "").lower()
+
+
+def _fill_report_1216(view: dict, values: dict) -> list[dict]:
+    """
+    Blank on the 12/16 fill report although the export states them:
+
+      * Day: 1 on a Calendar Year plan (the maximum's / deductible's message).
+      * D0140/D0160, D0210/D0330, D4910/D1110 share frequency?: Yes when
+        either code's "Shares frequency with" names the other; No when both
+        state a frequency of their own and neither names the other (D4910's
+        list empty, D1110's "D1120,D4346").
+      * Pre-Molars Covered?: D1351's tooth numbers. "01 TO 03 14 TO 16, 17 TO
+        19 30 TO 32" (molars only) → No; a range taking in a premolar (4, 5,
+        12, 13, 20, 21, 28, 29) → Yes. Aetna's "Not Covered" on D1351 is read
+        for the patient (an adult past the sealant age), so it answers nothing.
+    """
+    from shared.portals.aetna import _aetna_row, _aetna_rows
+    from ...prefill import FORM_QUESTIONS
+
+    out = []
+
+    def question(key, value, source):
+        if value and key not in values:
+            name, label = FORM_QUESTIONS[key]
+            out.append({"question": name, "value": value, "level": "plan", "source": source, "label": label})
+
+    # Day: a Calendar Year plan starts on the 1st. "plan_begin" is not the plan
+    # year's start (05/17/2024 on a Calendar Year plan; 178 stored scrapes give
+    # a day other than 1 with the plan month January), so it is not read.
+    messages = " ".join(str(r.get("message") or "") for table in ("maximums", "deductibles")
+                        for r in _aetna_rows(view, table)).lower()
+    if "calendar year" in messages:
+        out.append({"name": "insuranceDetails.planDay", "value": "1", "level": "plan",
+                    "source": "maximums / deductibles: Calendar Year", "label": "Day"})
+
+    for key, a, b in _SHARE_PAIRS:
+        ra, rb = _aetna_row(view, a), _aetna_row(view, b)
+        sa, sb = _shares_with(ra), _shares_with(rb)
+        if (sa and b in sa) or (sb and a in sb):
+            question(key, "Yes", f"{a} / {b} shares frequency with")
+        elif _stated_frequency(ra) and _stated_frequency(rb):
+            question(key, "No", f"{a} / {b} shares frequency with")
+
+    sealant = _aetna_row(view, "D1351")
+    if _stated_frequency(sealant):
+        teeth = set()
+        for lo, hi in re.findall(r"(\d{1,2})\s+TO\s+(\d{1,2})", str(sealant.get("frequency") or ""), re.IGNORECASE):
+            teeth |= set(range(int(lo), int(hi) + 1))
+        if teeth:
+            question("pre_molars_covered", "Yes" if teeth & _PREMOLARS else "No", "D1351 tooth numbers")
     return out
 
 

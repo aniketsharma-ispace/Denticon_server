@@ -150,10 +150,11 @@ check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Ci
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
-# 12/15: the DD MO, Toolkit and DD RI fill reports all expect "Lifetime".
-check("Ortho Maximum Covered as the carrier reads it (Lifetime / Yearly)",
+# 12/16 (DD INS fill report): the form offers Yes / No there, never
+# Lifetime / Yearly (the 12/15 reports' "Lifetime" could not be entered).
+check("Ortho Maximum Covered is Yes / No",
       {c: f.get("benefitsInfo.orthoMaximumCovered") for c, (f, q, g) in sent.items()
-       if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Lifetime", "Yearly")}, {})
+       if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Yes", "No")}, {})
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── AUDIT: Riccobene's schema against an Aetna export ──")

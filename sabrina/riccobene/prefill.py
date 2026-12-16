@@ -115,6 +115,18 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": "pct_basic"},
     {"key": "pct_major_class", "label": "Major class %",      "kind": "pct", "section": "Plan Provisions",
      "portal": "pct_major"},
+    # D2930/D2931 (12/16 DD INS fill report: 1X24Months, 80%, age 16 left
+    # blank). The All Clients Excel's Riccobene row 60 asks for its Frequency,
+    # Coverage % and Age Restriction; Madhu's own-code sweep (ea0830e, 12/15)
+    # set the spec row's portal to None, so it was never read. Read here for
+    # the form only (the audit keeps his row): D2930, else D2931.
+    {"key": "d2930_form", "label": "D2930/D2931", "kind": "pct", "section": "Coverage by CDT Code",
+     "portal": ("code", "D2930", "D2931")},
+    *[{"key": f"d2930_form__{aspect}", "label": f"D2930/D2931 · {title}", "kind": kind,
+       "section": "Coverage by CDT Code", "portal": ("codefield", field, "D2930", "D2931"),
+       "derived": True, "row_key": "d2930_form", "aspect": aspect}
+      for aspect, title, kind, field in (("freq", "Frequency", "frequency", "frequency_limit"),
+                                         ("age", "Age Limit", "agelimit", "age_limit"))],
 ]
 
 
@@ -828,6 +840,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
     fields, grid, questions, dropped = _to_riccobene(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
+    fields, not_sent = _ortho_covered_field(fields, questions)
+    dropped += not_sent
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1123,9 +1137,7 @@ def _to_riccobene(fields: list, grid: list, questions: list) -> tuple[list, list
 
     out_fields, seen = [], set()
     for f in fields:
-        # ORTHO MAXIMUM COVERED is sent as the carrier reads it (Lifetime /
-        # Yearly): the DD MO, Toolkit and DD RI fill reports (12/15) all expect
-        # "Lifetime". It was dropped as a Yes / No field until then.
+        # ORTHO MAXIMUM COVERED: Yes / No, set after this by _ortho_covered_field.
         if f["name"] in _NOT_ON_FORM_FIELDS:
             drop(f, "not on Riccobene's form")
         elif f["name"] not in seen:
@@ -1217,3 +1229,37 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
         grid.append(item)
     return questions, grid
+
+
+# ORTHO MAXIMUM COVERED (BENEFIT INFO). Riccobene's form offers Yes / No there
+# (DD INS fill report, 12/16: "the form only offers Yes / No here -> Yes; the
+# server sends 'Yearly'"), as on Jefferson's form (12/15). The 12/15 DD MO,
+# Toolkit and DD RI reports asked for "Lifetime", which the form cannot take.
+ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
+ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
+
+
+def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
+    """
+    ORTHO MAXIMUM COVERED as the Yes / No the form offers: the answer to "Is
+    Orthodontics a Covered Benefit?" (Yes above 0%, No when every ortho code
+    stated is Not Covered / 0). A carrier's Lifetime / Yearly is not sent
+    (listed, with why); with no ortho answer the field is left blank.
+    """
+    answer = next((q["value"] for q in questions
+                   if q.get("question") == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
+    out, not_sent, own = [], [], None
+    for f in fields:
+        if f["name"] != ORTHO_COVERED_FIELD:
+            out.append(f)
+        elif f.get("value") in ("Yes", "No"):
+            own = f
+        else:
+            not_sent.append({"item": f["name"], "value": f.get("value"),
+                             "why": "ORTHO MAXIMUM COVERED takes Yes / No on Riccobene's form"})
+    if answer:
+        out.append({"name": ORTHO_COVERED_FIELD, "value": answer, "level": "appointment",
+                    "source": ORTHO_COVERED_QUESTION, "label": "Ortho Maximum Covered"})
+    elif own:
+        out.append(own)
+    return out, not_sent

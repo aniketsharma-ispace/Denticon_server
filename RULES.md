@@ -971,6 +971,39 @@ Source: `Material/Sabrinaa Int/` (12/15): `Riccobene_Cigna_U6017867601_fill_repo
   - **Not stated in the export:** D9944 bruxism, Medical EOB, D0140/D0160 on DD RI (D0160 states no line).
   - **Cigna Endodontics / Oral Surgery 0 filled:** needs an extension of 1.92 or later (Madhu's affee14 tab tour); there is no server change.
 
+# Riccobene (ClientID 17): DD INS, Aetna and UCCI fill reports, fields still blank [12/16, extension 1.95 for UCCI]
+
+Source: `Material/Sabrinaa Int/RICCOBENE PREFILL UNFILLED FIELDS.zip` (12/16): `riccobene_ddins_prefill_unfilled_fields.txt` (appt 682562), `Riccobene_Aetna_W286682777_fill_report.txt` and `Riccobene_UCCI_02042572_fill_report.txt`, with their exports. The zip also holds the 12/15 Cigna, DD MO, Toolkit and DD RI reports, made before the 12/15 fix was live (now filled, except as below), and Jefferson's DD NJ report (Jefferson 12/15 section). Riccobene only: `sabrina/riccobene/prefill.py`, `carriers/{delta_dental,aetna,ucci}/prefill.py` and `carriers/aetna/rules.py` (missing tooth, which the audit reads too). Extension: `content_ucci.js` (every client). Tests: `tests/test_riccobene_1216.py` (synthetic); `tests/test_riccobene_1214.py` ortho check updated.
+
+- **All carriers (engine):**
+  - **ORTHO MAXIMUM COVERED is Yes / No** (reverses 12/15). The DD INS report: "the form only offers Yes / No here". The "Lifetime" the 12/15 reports asked for could never be entered. It now takes the "Is Orthodontics a Covered Benefit?" answer; a carrier's Lifetime / Yearly is listed under `not_on_riccobene_form`.
+  - **D2930/D2931 Frequency / % / Age Limit:** the All Clients Excel's Riccobene row 60 asks for all three. Madhu's own-code sweep (ea0830e, 12/15) set the spec row's portal to None, so it was never read. It is read again for the Fill Form only (D2930, else D2931); the audit keeps his row.
+- **DD INS** (portal readings from Jefferson's 12/14 DD INS reader; Jefferson's team decisions not carried):
+  - **Day:** the accumulation period's start ("(1/1/2026 - 12/31/2026)" → 1).
+  - **INS PLAN NAME:** `primary_patient.plan` ("Delta Dental PPO").
+  - **Ortho deductible / met 0:** ortho covered, no deductible lists Orthodontics, and every ortho code says "Does not apply".
+  - **Pre-Molars:** sealants Not Covered → No; a covered D1351 naming premolars / bicuspids, or no tooth ("once per tooth … for teeth without caries") → Yes; molars only → No.
+  - **D4910/D1110:** the prophylaxis code list ("for codes D1110, D1120, D4346, D4355, and D4910") names D4910 → Yes, does not → No.
+  - **D0140/D0160:** D0140 limited to its own "problem focused evaluations" → No; both counting "any oral evaluation" → Yes.
+  - **D0210/D0330:** one limitation naming both ("either one (D0210) … or (D0330) panoramic") → Yes; each limited on its own → No.
+  - **Medical EOB (Oral Surgery):** "Removal of Impacted Teeth": claims go first to the dental plan → No, to the medical plan → Yes.
+  - The "Yearly" the report saw: Riccobene's copy of the ortho maximum reader took the plan's calendar maximum, which lists Orthodontics, before the "Lifetime Individual Maximum" (Smile fixed its own copy on 12/08). Yes / No makes it moot here.
+- **Aetna:**
+  - **Day:** 1 when the maximums / deductibles say Calendar Year. `dates.plan_begin` is not the plan year's start (05/17/2024 on a Calendar Year plan), so a Contract Year plan gets no Day.
+  - **Missing tooth:** "MISSING TOOTH CLAUSE DOES NOT APPLY" → No. Madhu's copy answered only "APPLIES" (Yes) and left the rest blank; 132 stored Aetna scrapes say "DOES NOT APPLY".
+  - **Share questions:** Yes when either code's "Shares frequency with" names the other; No when both state a frequency and neither names the other (D4910's list empty, D1110's "D1120,D4346").
+  - **Pre-Molars:** D1351's tooth numbers. "01 TO 03 14 TO 16, 17 TO 19 30 TO 32" (molars only) → No; a range taking in a premolar → Yes. Aetna's "Not Covered" on D1351 is the patient's (an adult past the sealant age), so it answers nothing.
+- **UCCI:**
+  - **Day:** an accumulator's period start, else "Per Calendar Year" → 1.
+  - **Pre-Molars, D0140/D0160, D0210/D0330, D4910/D1110:** from each code's Related Procedures group, as Jefferson's 12/15 reader.
+  - **Extension (every client):** a JSF redirect (the portal session expired) during the code lookups now stops the scrape. Nothing is stored or sent, and the red status box says "the UCCI session expired after N of M codes, so nothing was sent to Sabrina. Reload the UCCI page (log in again if asked) and run the scrape again" (shown 30 s). Until now the partial export was sent and filled about a fifth of the form (member 02042572: 10 of 66 codes, the redirect on D0160, the first lookup). The Fill Form then refuses the browser's previous scrape for this patient (409, another member).
+- **Stored scrapes:** only Riccobene changes: 3,261 of 5,032 Riccobene fills (35,224 across the seven clients), every carrier. ORTHO MAXIMUM COVERED Lifetime → Yes 2,241, blank → No 787, Yearly → Yes 69, blank → Yes 72, Lifetime → No 30, Lifetime → blank 42 (no ortho answer); D0210/D0330 Yes 1,290 / No 17; D4910/D1110 No 954 / Yes 252; D0140/D0160 Yes 888 / No 210; Day 1 on 1,280; plan name on 363; Pre-Molars Yes 341 / No 133; Medical EOB No 323 / Yes 32; missing tooth No 264; ortho deductible 0 / 0 on 166; D2930/D2931 % on 958. DD INS scrape 2512's D2930 "1X3Months" is the portal's ("one crown procedure per tooth within a 3 month period").
+- **Left for the user:**
+  - **Subscriber / Dependent Age Limit? with no age ceiling:** these cells take numbers only (the panel's "not accepted" for Cigna's NAL; the DD INS report). "No Age Limit" and "Not Covered" cannot be typed there. A number for "no age limit" (99?) or blank is the team's call.
+  - **D5911:** the Excel's "Leave It As Blank, update by the Client" stands (the DD INS and DD RI reports ask for NC / 0).
+  - **D8090 adult ortho when ortho stops at 18 (DD MO):** this report says Yes (age limit 18), Jefferson's 12/14 DD MO reviewer said No; 12/15 kept No.
+  - **D7921:** not on Riccobene's form (no Excel row; no cell found on any tab).
+
 # DD INS (Smile Partners): manually denied claims, ortho for one network only [12/15, extension 1.93]
 
 - **"Manual deny" claims are not service dates (appt 372993, extension):** the crawl skipped claims whose status reads "System denied" but not "Manual deny", so a manually denied 07/15/2024 visit filled D0150 / D0210 / D0431 / D1110 / D1206 history; D1208 took it from D1206 (shared history). The portal's card shows None. Any claim status saying deny / denied / denial is skipped now (`content_DD_INS.js` `DENIED_CLAIM`). Tests: `tests/js/ddins_benefits_1215.test.js`. The stored export keeps the old dates: recrawl with 1.93.

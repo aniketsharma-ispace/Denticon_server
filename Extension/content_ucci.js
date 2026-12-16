@@ -1575,7 +1575,8 @@ function showUcciStatus(text, state = "running") {
     state === "error" ? "#b42318" : state === "done" ? "#067647" : "#1f3a8a";
   box.textContent = `UCCI scrape: ${text}`;
   clearTimeout(box._hideTimer);
-  if (state !== "running") box._hideTimer = setTimeout(() => box.remove(), 10000);
+  // An error stays longer: it says what to do next (session expired, 12/16).
+  if (state !== "running") box._hideTimer = setTimeout(() => box.remove(), state === "error" ? 30000 : 10000);
 }
 
 // The page sections (Deductibles and Maximums, Coordination) only exist on
@@ -1655,10 +1656,21 @@ async function runUcciAuditInner(fromPopup) {
   auditData.scraped_for_client = picked.client;   // the client saved in the popup
   auditData.requested_procedure_codes = codes.slice();
   console.log(`Running procedure lookups for ${codes.length} codes...`);
-  const { procedures, full_service_history } = await scrapeProcedureLookups(
+  const { procedures, full_service_history, aborted } = await scrapeProcedureLookups(
     codes,
     (n, total, code) => showUcciStatus(`looking up ${code} (${n}/${total} lookups)`)
   );
+  // A JSF redirect (the portal session expired) stops the lookups: every code
+  // after it was never read. Sent anyway, that export filled a fifth of the
+  // Fill Form (12/16, member 02042572: 10 of 66 codes, D0160 the redirect).
+  // Stop here, send nothing, and say how to recover.
+  if (aborted) {
+    const read = Object.values(procedures).filter((p) => !p.error).length;
+    throw new Error(
+      `the UCCI session expired after ${read} of ${codes.length} codes, so nothing was sent to Sabrina. ` +
+        "Reload the UCCI page (log in again if asked) and run the scrape again."
+    );
+  }
   auditData.procedures = procedures;
   auditData.full_service_history = full_service_history;
   auditData.request_stats = summarizeRequestStats();
