@@ -34,6 +34,19 @@ _WORD_COUNTS = {
     "ten": 10,
 }
 
+# Longer periods spelled out: "once every twelve consecutive months" (App
+# 376445, 12/16: D0274 was "Frequency not available"). Spans only, never a
+# count, so an age in words is not read as one.
+_WORD_SPANS = {
+    **_WORD_COUNTS,
+    "twelve": 12,
+    "eighteen": 18,
+    "twenty-four": 24,
+    "thirty-six": 36,
+    "forty-eight": 48,
+    "sixty": 60,
+}
+
 
 # Only these code/phrase pairs may turn a source sentence into a frequency.
 # This deliberately avoids category inheritance.  A sentence is usable only
@@ -408,7 +421,8 @@ def _frequency_from_text(text: str) -> str | None:
         return None
 
     tail = low[count_match.end():]
-    number = r"(one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+    number = (r"(one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|"
+              r"twenty[-\s]four|thirty[-\s]six|forty[-\s]eight|sixty|\d+)")
 
     # "in any five consecutive calendar years" (Timothy Zorn) is the same span
     # as "in any five consecutive years".
@@ -424,7 +438,7 @@ def _frequency_from_text(text: str) -> str | None:
         )
     if month:
         span_raw = month.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Months"
 
@@ -441,7 +455,7 @@ def _frequency_from_text(text: str) -> str | None:
         )
     if year:
         span_raw = year.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Year" if span == 1 else f"{count}X{span}Years"
 
