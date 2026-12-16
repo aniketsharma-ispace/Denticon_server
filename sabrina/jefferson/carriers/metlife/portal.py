@@ -57,14 +57,15 @@ def _cleaning_perio_combined_limit(portal_raw: dict) -> int | None:
     return None
 
 
-def _shared_history(procs: list) -> str | None:
+def _shared_history(procs: list, codes: tuple = _SHARED_HISTORY_CODES) -> str | None:
     """
-    Every service date D1110 and D4910 carry between them, most recent first,
-    or None when neither has one (each keeps its own "—").
+    Every service date the codes (D1110 and D4910 unless told otherwise) carry
+    between them, most recent first, or None when none has one (each keeps its
+    own "—").
     """
     dates = {}
     for p in procs:
-        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in _SHARED_HISTORY_CODES:
+        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in codes:
             continue
         for raw in re.findall(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", str(p.get("late_date_of_service") or "")):
             norm = _num_date(raw)
@@ -92,22 +93,35 @@ def _lifetime_unread(lifetime) -> bool:
                for k in ("total", "used", "remaining"))
 
 
+# An amount a Maximums & Deductibles card states ("$ 3000.00 total"). The
+# scraper's "0.0" stand-in for a plan with no Lifetime card is not one.
+_CARD_AMOUNT_RE = re.compile(r"\$\s*\d[\d,]*(?:\.\d+)?")
+
+
+def _card_has_amount(card) -> bool:
+    return isinstance(card, dict) and any(
+        _CARD_AMOUNT_RE.search(str(card.get(k) or "")) for k in ("total", "remaining", "used"))
+
+
 def _no_deductible_plan(ml: dict) -> bool:
     """
-    The plan has no deductible: Maximums shows no Individual or Family card
-    while it does show the Annual one (so the cards were read), and every
-    Covered Services row says "Deductible Applies : No". A row worded
-    "Deductible Applies : <services>" means a deductible applies to those.
+    The plan has no deductible on the network the cards were read for:
+    Maximums shows no Individual or Family card while another card on the tab
+    states an amount (so the cards were read): the Annual one, or the
+    orthodontic Lifetime card for a plan with no annual maximum. The
+    scraper's 0.0 Lifetime stand-in is no card.
+
+    The Maximums cards decide, not Covered Services' "Deductible Applies"
+    flags: MetLife prints "Deductible Applies : Yes" on plans whose cards show
+    no deductible. Smile's portal reading (BPO 12/07 and 12/15, appointments
+    324361 / 376407), brought to Jefferson 12/16: Jefferson's 12/07 copy
+    needed every Covered Services row to say "No", which left the deductible
+    and met amounts blank on 31 stored scrapes (25 members).
     """
     fin = ml.get("financials") or {}
     if not (_card_unread(fin.get("deductible_ind")) and _card_unread(fin.get("deductible_fam"))):
         return False
-    if _blank((fin.get("annual_max") or {}).get("total")):
-        return False
-    cells = " ".join(str(row.get(k) or "") for row in (ml.get("covered_services") or [])
-                     if isinstance(row, dict) for k in ("in_network", "out_of_network"))
-    stated = re.findall(r"deductible\s+applies\s*:\s*(\w+)", cells, re.IGNORECASE)
-    return bool(stated) and all(s.lower() == "no" for s in stated)
+    return any(_card_has_amount(fin.get(k)) for k in ("annual_max", "ortho_lifetime"))
 
 
 def _financials_for_sheet(portal_raw: dict) -> dict | None:
@@ -190,12 +204,50 @@ def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     """
     unread = [paid for total, paid in (("indiv_ded", "indiv_ded_paid"), ("family_ded", "family_ded_paid"))
               if _blank(bd.get(total)) and bd.get(paid) is not None]
-    if not unread:
+    waiting = _metlife_waiting_period(portal_norm)
+    if not unread and not waiting:
         return bd
     bd = dict(bd)
     for paid in unread:
         bd[paid] = None
+    if waiting:
+        bd["waiting_period"], bd["waiting_period_mo"], bd["applies_to"] = waiting
     return bd
+
+
+# Plan Provisions › Waiting Period, one statement per class: "Basic and
+# Preventive Care: No waiting period Major: No waiting period", "Basic and
+# Preventive Care: Waiting period Major: No waiting period".
+_WAITING_CLAUSE_RE = re.compile(
+    r"([A-Za-z][A-Za-z ,&/]*?)\s*:\s*(no\s+waiting\s+period|waiting\s+period(?:\s+of\s+\d+\s+months?)?)",
+    re.IGNORECASE)
+
+
+def _metlife_waiting_period(portal_norm: dict) -> tuple[str, str, str] | None:
+    """
+    (waiting period, months, applies to) from MetLife's Waiting Period
+    provision, read class by class, or None when it states none.
+
+    The shared reader answers No as soon as "no waiting period" appears
+    anywhere, so "Basic and Preventive Care: Waiting period Major: No waiting
+    period" read No (12 stored scrapes; 12/16 accuracy check). A class whose
+    own statement is "Waiting period" has one: Yes, for that class, months as
+    stated ("—" when the page gives none).
+    """
+    ml = (portal_norm or {}).get("metlife_data") or portal_norm or {}
+    text = next((str(p.get("value") or "") for p in ml.get("provisions") or []
+                 if isinstance(p, dict) and "waiting period" in str(p.get("rule") or "").lower()), "")
+    clauses = _WAITING_CLAUSE_RE.findall(text)
+    if not clauses:
+        return None
+    waiting = [(who.strip(), what) for who, what in clauses if not what.lower().startswith("no")]
+    if not waiting:
+        return "No", "0", "—"
+    applies = " & ".join(re.sub(r"\s+care$", "", re.sub(r"\s+and\s+", " & ", who, flags=re.I), flags=re.I)
+                         for who, _what in waiting)
+    months = next((m.group(1) for _who, what in waiting for m in [re.search(r"(\d+)\s+month", what, re.I)] if m),
+                  "—")
+    return "Yes", months, applies
 
 
 # ══════════════════════════════════════════════════════════════════════════════
