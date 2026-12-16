@@ -730,8 +730,13 @@ def _normalize_dd_portal(raw):
                     and not _dd_names_network(matching, network)):
                 return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
             return _as_amounts(_dd_for_network(matching, network)[0])
-        # An empty deductible table is the portal stating there is none.
-        if not deductibles:
+        # An empty deductible table is the portal stating there is none. An
+        # export whose Overview tab never loaded — no maximums, deductibles or
+        # benefits overview at all — says nothing, and is not $0 (12/16, user;
+        # as every other client reads it).
+        overview_read = any(isinstance(overview.get(k), list)
+                            for k in ('maximums', 'deductibles', 'benefits_overview'))
+        if not deductibles and overview_read:
             return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
         return {'total': '', 'used': '', 'remaining': ''}
 

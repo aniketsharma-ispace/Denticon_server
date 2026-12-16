@@ -133,6 +133,25 @@ def test_willis_not_covered_ortho_is_zero():
     assert "benefitsInfo.orthoMaximumCovered" not in got
 
 
+WITHIN_12 = ("The initial payment is 50 percent. The remaining orthodontic benefit will be paid within 12 months "
+             "provided there has been no lapse in coverage.")
+
+
+@clients(SIX)
+def test_ortho_benefit_paid_within_12_months_is_yearly(client):
+    read = mod(client, "carriers.delta_dental.prefill")._ortho_payment_timing
+
+    def raw(text):
+        return {"tabs": {"plan_provisions": [{"provision_name": "Orthodontic Payment", "description": text}]}}
+    assert read(raw(WITHIN_12)) == "Yearly"
+    assert read(raw("Orthodontic payments will be made on a monthly basis, within 12 months.")) == "Monthly"
+
+
+def test_pearl_street_fills_yearly_ortho_timing():
+    raw = ins._export(provisions=(ins.COB_ROW, {"provision_name": "Orthodontic Payment", "description": WITHIN_12}))
+    assert fill("pearl_street", raw)["insuranceDetails.orthoPaymentTiming"] == "Yearly"
+
+
 # ── DD INS: Smile's team rules ───────────────────────────────────────────────
 @clients(EIGHT)
 def test_no_cob_row_is_standard(client):
@@ -178,13 +197,20 @@ def test_zero_deductible_is_met(client):
 
 
 @clients(EIGHT)
-def test_overview_never_loaded_is_not_a_met_deductible(client):
-    # Star reads that export's deductible as $0, which must not become "Met? Yes".
+def test_overview_never_loaded_states_no_deductible(client):
     raw = ins._export()
     raw["tabs"]["overview"] = {"note": "Overview tables did not load within 15 seconds"}
     got = fill(client, raw)
-    assert "benefitsInfo.individualDeductibleMet" not in got
-    assert "benefitsInfo.familyDeductibleMet" not in got
+    for name in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
+                 "benefitsInfo.individualDeductibleMet", "benefitsInfo.familyDeductibleMet"):
+        assert name not in got
+
+
+@clients(EIGHT)
+def test_empty_deductible_table_is_still_zero(client):
+    got = fill(client, ins._export(deductibles=()))
+    assert got["insuranceDetails.individualDeductible"] == "0"
+    assert got["benefitsInfo.individualDeductibleMet"] == "Yes"
 
 
 @clients(EIGHT)

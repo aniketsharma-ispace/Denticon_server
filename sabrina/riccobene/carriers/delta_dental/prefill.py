@@ -120,8 +120,7 @@ _RELATIONS = (
 )
 
 # The "Orthodontic Payment" provision's wording → the form's Ortho Payment
-# Timing option. Wording that names no schedule ("the remaining orthodontic
-# benefit will be paid within 12 months") is left to the user.
+# Timing option. Wording that names no schedule is left to the user.
 _ORTHO_TIMING = (
     # "orthodontic payments will be made on a payment-in-full basis until the
     # plan maximum has been reached" is One Time (user 12/11, Smile; the
@@ -132,6 +131,9 @@ _ORTHO_TIMING = (
     (r"quarterly|every\s+three\s+months", "Quarterly"),
     (r"monthly|each\s+month|every\s+month", "Monthly"),
     (r"\bannual(?:ly)?\b|\byearly\b|once\s+a\s+year", "Yearly"),
+    # "The remaining orthodontic benefit will be paid within 12 months" is
+    # Yearly (Smile's 12/08 rule, here 12/16, user).
+    (r"within\s+(?:12|twelve)\s+months|within\s+(?:one|a|1)\s+year", "Yearly"),
 )
 
 

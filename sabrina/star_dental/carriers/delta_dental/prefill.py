@@ -151,12 +151,6 @@ def form_only(view: dict, values: dict) -> list[dict]:
     deductibles = [r for r in overview.get("deductibles") or [] if isinstance(r, dict)]
     out = _no_annual_maximum_fields(raw, values)
 
-    # Star reads an Overview that never loaded as a $0 deductible: that is no
-    # answer to "Deductible Met?" (12/16, with Smile's "$0 is met" rule).
-    if not any(isinstance(overview.get(k), list) for k in ("maximums", "deductibles", "benefits_overview")):
-        out += [{"name": name, "value": None, "replace": True}
-                for name in ("benefitsInfo.individualDeductibleMet", "benefitsInfo.familyDeductibleMet")]
-
     def add(name, value, level, source, label):
         if value:
             out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
