@@ -456,6 +456,17 @@ check("Aetna: Self by name when no member list and no subscriber DOB (BPO 12/09)
 check("Aetna: a different subscriber name stays unknown (no guess)",
       _rel9({"patient": {"name": "JANE DOE"}, "subscriber": {"name": "JOHN DOE"},
              "payer": {"coverage": "Employee and Family"}})[0], None)
+# 12/16: a Maximums / Deductibles message "Contract Year" → Fiscal; "Calendar Year" → Calendar.
+for _msg, _want in (("Contract Year", "Fiscal"), ("Calendar Year", "Calendar")):
+    _cy = _c25.deepcopy(EXPORT)
+    for _b in ("in_network", "out_of_network"):
+        if isinstance(_cy.get(_b), dict):
+            for _t in ("maximums", "deductibles"):
+                for _m in _cy[_b].get(_t) or []:
+                    if "ortho" not in str(_m.get("type") or "").lower():
+                        _m["message"] = _msg
+    check(f"Aetna: Maximums message {_msg} → {_want} (12/16)",
+          field(build_prefill(_cy, "In"), "insuranceDetails.calendarorfiscal"), _want)
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")

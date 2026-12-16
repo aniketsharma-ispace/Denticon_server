@@ -121,6 +121,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     cal = None
     if "calendar" in messages:
         cal = "Calendar"
+    elif "contract year" in messages:
+        cal = "Fiscal"            # "Contract Year" (BPO 12/16)
     elif values.get("plan_year_start") and values["plan_year_start"] != "January":
         cal = "Fiscal"
     add("insuranceDetails.calendarorfiscal", cal, "plan", "maximums.message", "Calendar/Fiscal Year")
