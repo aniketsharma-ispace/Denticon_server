@@ -49,7 +49,7 @@ CLIENTS = {
     11: ("Jefferson Dental & Orthodontics", ["Jefferson Dental", "Jefferson "], "jefferson"),
     27: ("Park Place Dental", ["Park Dental"], "park_dental"),
     2:  ("Absolute Dental", ["Absolute Dental"], None),
-    7:  ("Affinity", ["Affinity Dental"], None),
+    7:  ("Affinity", ["Affinity Dental"], "affinity"),
     10: ("Plum Dental", ["Plum Dental"], None),
     12: ("Marquee Dental", ["Marquee Dental"], "marquee"),
     15: ("Beacon Dental", ["Beacon Dental"], None),
