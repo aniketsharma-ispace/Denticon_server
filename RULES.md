@@ -731,6 +731,17 @@ Source: `Material/Sabrinaa Int/jefferson_ddri_portal_prefill_unfilled_fields_Bon
   - **D0351, D2194, D5510 on UCCI:** "No procedure panel in response". The scrape got nothing for them.
   - **DD NJ D5211 Frequency:** sent as "Frequency not available" (the code row's N/A). The report reads 1X8Years from the "Dentures and Partials" class row. The NJ reader maps only D5110 / D5212 to that class, and the same map also picks a code's network %, so it was not changed here.
 
+### Jefferson: MetLife, four questions the portal answers [12/16]
+
+Source: the user's accuracy check of Jefferson's MetLife fill (12/16) over the 255 stored MetLife scrapes (198 members; no Jefferson MetLife scrape exists yet): 143 of the 258 slots filled on average, the code grid 96.8% filled wherever the code was searched, and four questions never answered although the export states them. Jefferson only: `sabrina/jefferson/carriers/metlife/prefill.py` (`_jefferson_questions`, Fill Form only; the audit's rows read nothing for them). Tests: `tests/test_jefferson_metlife_1216.py` (synthetic).
+
+- **Pre-Molars Covered?:** D1351's tooth clause. "PERMANENT MOLARS ONLY" and "1 sealant per permanent 1st & 2nd non-restored molars" → No; "PERMANENT MOLARS AND BICUSPIDS ONLY" → Yes. No tooth clause ("1 TIME IN 60 MONTHS") or Not Covered → blank.
+- **Does it share Freq with Routine Exams?:** D0140's footnote, "Problem focused/limited oral exams share frequency with comprehensive oral exams" → Yes, "… do not share …" → No (also read when the portal prints it on another row).
+- **D4910_Shared_Freq_Prophy:** Cleanings and Periodontal Maintenance, "The combined limit is N" → Yes above 0, No at 0 or when the plan doesn't combine them (the rule Jefferson's D1110 / D4910 History already follows).
+- **Adult Ortho Coverage and the Subscriber Age Limit? row's Yes/No** (Jefferson's DD MO reading, 12/14): Maximum age for orthodontics, "Employee: Not Covered" → No, "Employee: No age limit" → Yes (Adult Ortho also Yes when only the spouse has no limit); orthodontics not covered → No. An age stated for the employee ("Employee: 19, End Of Treatment", 2 scrapes) → blank.
+- **Stored scrapes:** only Jefferson's MetLife fills change. Pre-Molars No 213 / Yes 7 / blank 35; D0140 share Yes 240 / No 10; D4910 share Yes 215 / No 39 (the 39 plans stating "combined limit is 0"); Adult Ortho and Subscriber No 129 / Yes 123 / blank 3. Average slots filled 143 → 148.
+- **Found by the check, not changed (waiting for the user):** Jefferson's MetLife folder is Madhu's 12/07 copy of Smile's, without Smile's later portal readings (limits per quadrant / tooth / sealant, no deductible card → $0, D0140 / D0150 footnote history, ortho rows from the plan, ortho used capped at the maximum); a copay plan's dollar amounts sent as % ("$650.00" → "650%", 1 member); D0274 "2 PER 1 PERIOD FOR CHILDREN … FOR ADULTS (LIBERAL INTERPRETATION)" sent as the sentence (40 members); children read with the adults' clause (the patient's age isn't passed); "Basic and Preventive Care: Waiting period Major: No waiting period" read as no waiting period (12 scrapes; Smile's copy too).
+
 # DD RI Fill Form (Smile Partners): the BPO's 11/30–12/03 DDRI rows [12/07]
 
 Sandhya's PR #93 (`fix/ortho-max-amount`), for appointments 324072 / 324073 (11/30, 12/03) and 146279 (12/02), with three review fixes. Smile's DD RI only: `carriers/delta_dental_ri/portal.py` (audit and Fill Form) and `prefill.py` (Fill Form). Checked on all 28 stored DD RI scrapes.
