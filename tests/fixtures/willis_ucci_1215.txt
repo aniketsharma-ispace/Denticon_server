@@ -1,0 +1,283 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Willis Dentistry Of Ivy
+Provider Name 
+Test Verifier
+Provider Speciality 
+Appointment Date 
+12/08/2026 08:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+01/01/2010
+Member ID# 
+000111222001
+Relation to Subscriber 
+Child
+Subscriber Name 
+Alex Testsubscriber
+Date of Birth 
+01/01/1980
+SSN# 
+NA
+Patient ID 
+10000001
+Insurance Information
+Insurance Name 
+United Concordia
+Insurance Plan Name 
+50/150/2000/100/80/60
+Group Name 
+UVA DENTAL PLAN 
+ENHANCED DENTAL
+Group Number 
+652210001
+Fee Schedule 
+Elite Plus 106 (UCCI)(all)
+Insurance Address 
+PO Box 69421, Harrisburg, P
+A - 17106
+Insurance Phone 
+8003320366
+Payor ID 
+89070
+In Network 
+In
+Does Plan has OON Benefits? 
+Yes
+Patient Eff Date 
+Eligibility Term Date 
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+Coverage
+Yearly Max($) 
+2000
+Paid to Date($) 
+Individual Deductible($) 
+50
+Paid to Date($) 
+Family Deductible($) 
+150
+Paid to Date($) 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+Coordination Of Benefits 
+Standard
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+60%
+Ortho Maximum$ 
+Orthodontics Used Amount $ 
+Orthodontics Deductible Amount$ 
+Orthodontics Deductible Met Amount $ 
+Ortho Maximum Covered 
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Does Missing tooth Clause apply?
+No
+Preventative Included in Yearly max?
+Yes
+Crowns Pay On
+Seat Date
+D0120 : Periodic Exam
+2X1Year
+100%
+D0120 : Does share freq with other exams
+Yes
+D0140 : Limited Exam
+1X1Year
+100%
+D0140 : Does share freq with other exams
+No
+D0140 : Allows same day treatment with any other 
+codes?
+Yes
+D0150 Comprehensive Exam
+2X1Year
+100%
+D0210 : Full-Mouth Xray
+1X36Months
+100%
+D0210 and D0330 shares Freq?
+Yes
+D0330 : Panoramic Xray
+1X36Months
+100%
+D0220 : Pa first
+No Frequency
+100%
+D0230 : PA addn"I
+No Frequency
+100%
+D0274 : Xray_Bitewings
+2X1Year
+100%
+D1110 : Prophy
+2X1Year
+100%
+D1110 : Min Age
+13
+D1120 : Child prophy
+2X1Year
+100%
+11
+D1208 : Fluoride
+2X1Year
+100%
+18
+D1351: Sealants
+1X3Years
+100%
+18
+D1351 : Teeth covered
+All Teeth
+D1354 SDF
+Frequency not 
+available
+100%
+D2391 : Fillings
+1X12Months
+80%
+D2391 Downgrade
+None
+D2740 : Crowns
+Frequency not 
+available
+60%
+Is D2740 Downgraded
+No
+D2950 : Build Up
+Frequency not 
+available
+60%
+D3310 : Endo
+80%
+D4260 : Perio
+80%
+D4341 : Scaling Root Planing
+1X24Months
+100%
+4
+How long could it be billed after perio maintenance 
+?
+NEXT 
+DAY
+D4346 : Gingival Scalling
+1X36Months
+100%
+D4355 : FMD
+1XLifetime
+100%
+D4381 : Arestin
+6X1Year
+60%
+D4910 : Perio Maintenance
+2X1Year
+100%
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+D1110 or D4346 share freq with D4910 ?
+Yes
+D5110 : Dentures
+Frequency not 
+available
+60%
+D5130 : Imm Denture
+Frequency not 
+available
+60%
+D5520
+1X36Months
+80%
+D6010 : Implant
+Frequency not 
+available
+60%
+D6058 : Implant Crown
+1X5Years
+60%
+D6059 : Implant Crown
+1X5Years
+60%
+D6245 : Pontic Crown
+1X5Years
+60%
+D6740 : Retainer Crown
+1X5Years
+60%
+D7140 : Oral Surgery
+80%
+D7210 surgical extraction
+Frequency not 
+available
+80%
+D9110 : Adjunct Palliative
+2X12Months
+80%
+D9230 : Analgesia/Nitrous
+NC
+0
+D9310 : Consultation
+Frequency not 
+available
+80%
+D9944 : Occlusal Guard
+NC
+0
+D9944 : Only Bruxism
+Bone Graft D7953
+Frequency not 
+available
+60%
+NAL
+Cone Beam D0364
+NC
+0
+NC
+Cone Beam D0367
+NC
+0
+NC
+Implant Abutment D6057
+Frequency not 
+available
+60%
+NAL
+Ortho Coverage
+50%
+D8080 : Ortho
+50%
+Ortho - Age limit
+NAL
+Ortho Payment timing
+Quarterly
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 12/03/2026 15:51:37
+

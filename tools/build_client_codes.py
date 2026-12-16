@@ -59,7 +59,7 @@ CLIENTS = {
     20: ("Chord SDP", ["Chord Dental"], None),
     21: ("Henritze Dental Group", ["Henritze Dental"], None),
     23: ("Eastern Dental", ["Eastern Dental"], "eastern"),
-    24: ("Willis Dentistry", [], None),
+    24: ("Willis Dentistry", [], "willis"),
 }
 
 CDT = re.compile(r"\bD\d{4}\b")
