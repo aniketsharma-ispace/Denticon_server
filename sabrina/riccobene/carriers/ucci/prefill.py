@@ -135,4 +135,97 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
+    out += _fill_report_1216(view, values, export)
+    return out
+
+
+# ── Riccobene UCCI fill report, 12/16 (member 02042572) ──────────────────────
+# Portal readings from Jefferson's UCCI reader (12/15). UCCI lists, under each
+# limitation, the related procedures that limit applies to; the group of the
+# limitation a code's frequency comes from is the codes sharing it (the same
+# group decides the code's History, team rule 11/05).
+
+# A frequency the code's limitations state ("2X12Months", "1X60Months"), not
+# NOT COVERED or "Frequency not available".
+_STATED_FREQUENCY = re.compile(r"^\d+X\d*\s*[A-Za-z]+$")
+
+
+def _procedures(view: dict) -> dict:
+    """The translation's procedure records by code (portals/ucci.py)."""
+    rows = ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+    return {str(p.get("procedure_code") or "").upper(): p for p in rows if isinstance(p, dict)}
+
+
+def _shares(proc: dict | None, codes: tuple[str, ...]) -> str | None:
+    """
+    Yes when the code's own frequency group holds any of `codes`, No when the
+    group leaves them out. None when the code states no frequency.
+    """
+    if not proc or not _STATED_FREQUENCY.match(str(proc.get("frequency_limit") or "").strip()):
+        return None
+    group = {str(c).upper() for c in proc.get("_ucci_history_codes") or []}
+    return "Yes" if group & set(codes) else "No"
+
+
+def _plan_start_day(export: dict) -> str | None:
+    """
+    The benefit period's first day: an accumulator's period start
+    ("01/01/2026 - 12/31/2026" → 1), else "Per Calendar Year" → 1.
+    """
+    for block in export.get("financial_accumulators") or []:
+        for entry in (block or {}).get("entries") or []:
+            m = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{4}", str((entry or {}).get("period_start") or ""))
+            if m:
+                return str(int(m.group(2)))
+    text = " ".join(str(row.get("coverage") or "") for row in export.get("deductibles_and_maximums") or []
+                    if isinstance(row, dict))
+    return "1" if re.search(r"calendar\s+year", text, re.IGNORECASE) else None
+
+
+def _fill_report_1216(view: dict, values: dict, export: dict) -> list[dict]:
+    """
+    Blank on the 12/16 fill report although UCCI states them (on a complete
+    scrape; that one's lookups stopped at a session redirect):
+
+      * Day: the benefit period's first day.
+      * Pre-Molars Covered?: D1351's tooth clause. "Permanent Molars" → No;
+        premolars or bicuspids named → Yes. Read for a patient past the
+        sealant age too: the clause is the plan's.
+      * D0140/D0160 share frequency?: Yes when D0140's group holds D0160, No
+        when it doesn't.
+      * D0210/D0330 shared frequency?: Yes when D0210's group holds D0330.
+      * D4910/D1110 share frequency?: No for "In Addition To Routine
+        Prophylaxis"; otherwise Yes when D4910's group holds D1110 / D1120.
+    """
+    from ...prefill import FORM_QUESTIONS
+
+    out = []
+    day = _plan_start_day(export)
+    if day:
+        out.append({"name": "insuranceDetails.planDay", "value": day, "level": "plan",
+                    "source": "financial_accumulators period_start", "label": "Day"})
+
+    def question(key, value, source):
+        if value and key not in values:
+            name, label = FORM_QUESTIONS[key]
+            out.append({"question": name, "value": value, "level": "plan", "source": source, "label": label})
+
+    procs = _procedures(view)
+    sealant = procs.get("D1351")
+    if sealant and (sealant.get("_ucci_age_excluded")
+                    or _STATED_FREQUENCY.match(str(sealant.get("frequency_limit") or "").strip())):
+        clause = " ".join(str(line) for line in sealant.get("_ucci_limitations") or [])
+        if re.search(r"pre-?\s*molars?|bicuspids?", clause, re.I):
+            question("pre_molars_covered", "Yes", "D1351 limitations")
+        elif re.search(r"\bmolars?\b", clause, re.I):
+            question("pre_molars_covered", "No", "D1351 limitations")
+
+    question("d0140_d0160_share_freq", _shares(procs.get("D0140"), ("D0160",)), "D0140 related procedures")
+    question("d0210_d0330_share_freq", _shares(procs.get("D0210"), ("D0330",)), "D0210 related procedures")
+
+    perio = procs.get("D4910")
+    lines = " ".join(str(line) for line in (perio or {}).get("_ucci_limitations") or [])
+    prophy = ("No" if perio and re.search(r"in\s+addition\s+to\s+routine\s+prophylaxis", lines, re.I)
+              else _shares(perio, ("D1110", "D1120")))
+    question("d4910_d1110_share_freq", prophy, "D4910 related procedures")
     return out

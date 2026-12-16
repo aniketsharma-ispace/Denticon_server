@@ -215,6 +215,162 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _fill_report_1216(raw, values)
+    return out
+
+
+# ── Riccobene DD INS fill report, 12/16 (appt 682562) ────────────────────────
+# Portal readings from Jefferson's DD INS reader (12/14: plan name, D4910 /
+# D1110, Pre-Molars, Medical EOB); Jefferson's team decisions are not carried.
+
+# "two of any oral evaluation procedure", "any two oral evaluation procedures":
+# one limit for every exam.
+_ANY_EXAM_RE = re.compile(r"\bany\s+(?:\w+\s+)?oral\s+evaluation", re.IGNORECASE)
+_PROBLEM_FOCUSED_RE = re.compile(r"problem[\s-]+focused\s+evaluations?", re.IGNORECASE)
+# "Calendar Individual Maximum Accumulation period for this program (1/1/2026 - 12/31/2026)"
+_PERIOD_RE = re.compile(r"\(\s*(\d{1,2})/(\d{1,2})/\d{2,4}\s*-\s*\d{1,2}/\d{1,2}/\d{2,4}\s*\)")
+_ORTHO_CODES = ("D8010", "D8020", "D8030", "D8040", "D8050", "D8060", "D8070", "D8080", "D8090")
+
+
+def _limitation(entry) -> str:
+    return " ".join(str(r.get("limitation") or "") for r in (entry or {}).get("rows") or []
+                    if isinstance(r, dict))
+
+
+def _stated(entry) -> bool | None:
+    """True for a code paid above 0%, False at 0 / Not Covered, None when not looked up or N/A."""
+    level = str((entry or {}).get("benefit_level") or "").strip()
+    if not level or level.upper() in ("N/A", "NA"):
+        return None
+    return _covered(level)
+
+
+def _plan_start_day(raw: dict) -> str | None:
+    """The day the accumulation period starts ("(1/1/2026 - 12/31/2026)" → 1)."""
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    for row in (overview.get("deductibles") or []) + (overview.get("maximums") or []):
+        m = _PERIOD_RE.search(str((row or {}).get("type") or "")) if isinstance(row, dict) else None
+        if m:
+            return str(int(m.group(2)))
+    return None
+
+
+def _no_ortho_deductible(raw: dict, entries: dict) -> bool:
+    """
+    Orthodontics has no deductible: every ortho code looked up says the
+    deductible "Does not apply", and no deductible lists Orthodontics among
+    its treatment types.
+    """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    if any("orthodont" in str(t).lower()
+           for row in overview.get("deductibles") or [] if isinstance(row, dict)
+           for t in row.get("treatment_types") or []):
+        return False
+    ortho = [entries[c] for c in _ORTHO_CODES if _stated(entries.get(c))]
+    return bool(ortho) and all(
+        re.search(r"does\s+not\s+apply", str(e.get("deductible") or ""), re.IGNORECASE)
+        or str(e.get("applies_to_deductible") or "").strip().lower() == "no"
+        for e in ortho)
+
+
+def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
+    """
+    Blank on the 12/16 fill report although the website states them:
+
+      * Day: the accumulation period's start ("(1/1/2026 - 12/31/2026)" → 1).
+      * INS PLAN NAME: the member's plan as the website prints it.
+      * ORTHODONTICS DED AMOUNT / ORTHO DED MET AMOUNT 0: ortho covered, no
+        deductible lists Orthodontics and every ortho code says "Does not
+        apply".
+      * Pre-Molars Covered?: sealants Not Covered → No; a covered D1351 whose
+        limitation names premolars / bicuspids, or no tooth ("once per tooth
+        … for teeth without caries") → Yes; molars only → No.
+      * D4910/D1110 share frequency?: the prophylaxis limit's code list ("for
+        codes D1110, D1120, D4346, D4355, and D4910") names D4910 → Yes, does
+        not → No; with no list on D1110, D4910's own list naming D1110.
+      * D0140/D0160 share frequency?: D0140 limited to its own "problem
+        focused evaluations" → No; D0140 counting "any oral evaluation" →
+        Yes when D0160 counts the same, No when D0160 has a limit of its own.
+      * D0210/D0330 shared frequency?: a limitation naming both ("either one
+        (D0210) intraoral complete series, or (D0330) panoramic …") → Yes;
+        each with a limit naming only itself → No.
+      * Is a Medical EOB Required to Process Oral Surgery Claims: "Removal of
+        Impacted Teeth": claims go first to the dental plan → No, to the
+        medical plan → Yes.
+    """
+    from ...prefill import FORM_QUESTIONS
+
+    out = []
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source):
+        if value and key not in values:
+            name, label = FORM_QUESTIONS[key]
+            out.append({"question": name, "value": value, "level": "plan", "source": source, "label": label})
+
+    tabs = raw.get("tabs") or {}
+    entries = {str(e.get("code") or "").upper().strip(): e
+               for e in tabs.get("benefits_search") or [] if isinstance(e, dict)}
+
+    field("insuranceDetails.planDay", _plan_start_day(raw), "plan",
+          "overview accumulation period", "Day")
+    field("insuranceDetails.planName", str((raw.get("primary_patient") or {}).get("plan") or "").strip(),
+          "plan", "primary_patient.plan", "INS Plan Name")
+
+    if _ortho_covered(values) and _no_ortho_deductible(raw, entries):
+        for key, name, label in (("ortho_ded", "benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
+                                 ("ortho_ded_paid", "benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount")):
+            if not str(values.get(key) or "").strip():
+                field(name, "0", "appointment", "ortho codes: deductible does not apply", label)
+
+    sealed = _stated(entries.get("D1351"))
+    if sealed is False:
+        question("pre_molars_covered", "No", "D1351 Not Covered")
+    elif sealed:
+        text = _limitation(entries.get("D1351"))
+        question("pre_molars_covered",
+                 "Yes" if re.search(r"pre-?\s*molar|bicuspid", text, re.IGNORECASE)
+                 else "No" if re.search(r"\bmolars?\b", text, re.IGNORECASE) else "Yes",
+                 "D1351 limitation")
+
+    if _stated(entries.get("D4910")) and _stated(entries.get("D1110")):
+        prophy, perio = _limitation(entries.get("D1110")), _limitation(entries.get("D4910"))
+        listed = re.search(r"for\s+codes?\s+((?:D\d{4}[\s,]*(?:and\s+)?)+)", prophy, re.IGNORECASE)
+        own = set(c.upper() for c in re.findall(r"D\d{4}", perio, re.IGNORECASE))
+        share = ("Yes" if "D4910" in listed.group(1).upper() else "No") if listed else \
+                (("Yes" if "D1110" in own else "No") if own else None)
+        question("d4910_d1110_share_freq", share, "D1110 / D4910 limitation")
+
+    if _stated(entries.get("D0140")) and _stated(entries.get("D0160")):
+        d0140, d0160 = _limitation(entries.get("D0140")), _limitation(entries.get("D0160"))
+        if _ANY_EXAM_RE.search(d0140):
+            share = "Yes" if _ANY_EXAM_RE.search(d0160) else "No" if d0160.strip(" .") not in ("", "None") else None
+        else:
+            share = "No" if _PROBLEM_FOCUSED_RE.search(d0140) else None
+        question("d0140_d0160_share_freq", share, "D0140 / D0160 limitation")
+
+    if _stated(entries.get("D0210")) and _stated(entries.get("D0330")):
+        fmx, pano = _limitation(entries.get("D0210")), _limitation(entries.get("D0330"))
+        both = any(re.search(r"D0210", t, re.IGNORECASE) and re.search(r"D0330", t, re.IGNORECASE)
+                   for t in (fmx, pano))
+        own_only = (re.search(r"limited\s+to", fmx, re.IGNORECASE) and re.search(r"limited\s+to", pano, re.IGNORECASE)
+                    and not re.search(r"D0330|panoramic", fmx, re.IGNORECASE)
+                    and not re.search(r"D0210|complete\s+series|full\s+mouth", pano, re.IGNORECASE))
+        question("d0210_d0330_share_freq", "Yes" if both else "No" if own_only else None,
+                 "D0210 / D0330 limitation")
+
+    provisions = tabs.get("plan_provisions") or []
+    for row in (provisions.get("rows") if isinstance(provisions, dict) else provisions) or []:
+        if not isinstance(row, dict) or "impacted" not in str(row.get("provision_name") or "").lower():
+            continue
+        text = str(row.get("description") or "")
+        eob = ("Yes" if re.search(r"submitted\s+to\s+your\s+medical\s+plan", text, re.IGNORECASE)
+               else "No" if re.search(r"submitted\s+to\s+your\s+dental\s+plan", text, re.IGNORECASE) else None)
+        question("medical_eob_oral_surgery", eob, "plan_provisions (Removal of Impacted Teeth)")
+        break
     return out
 
 
