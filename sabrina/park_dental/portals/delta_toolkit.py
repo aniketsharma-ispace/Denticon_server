@@ -340,6 +340,31 @@ def _age_phrase_applies(code: str, sentence: str) -> bool:
     return any(phrase in text for phrase in _AGE_PHRASES.get(code, ()))
 
 
+_REPLACED_WITHIN_RE = re.compile(
+    r"\breplaced\s+within\s+(?:a\s+|an\s+|any\s+)?(?:period\s+of\s+)?"
+    r"(\d{1,3}|[a-z]+(?:[-\s](?:four|six|eight))?)[-\s]+(?:consecutive\s+)?(?:calendar\s+)?(month|year)s?\b",
+    re.IGNORECASE)
+
+
+def _replacement_frequency(text: str) -> str | None:
+    """
+    "Cast restorations (including crowns and onlays) and associated procedures
+    (such as cores and substructures) replaced within 60 months are subject to
+    review" states no count; one per that span is the limit, 1X60Months
+    (App 379416, 12/17: D2740 / D2950 read "Frequency not available"). Tried
+    only for a code none of whose limitations states a frequency.
+    """
+    m = _REPLACED_WITHIN_RE.search(text)
+    if not m:
+        return None
+    raw = re.sub(r"\s", "-", m.group(1).lower())
+    span = int(raw) if raw.isdigit() else _WORD_SPANS.get(raw)
+    if not span:
+        return None
+    unit = "Months" if m.group(2).lower() == "month" else ("Year" if span == 1 else "Years")
+    return f"1X{span}{unit}"
+
+
 def _frequency_from_text(text: str) -> str | None:
     """Convert explicit Toolkit prose into the canonical frequency string."""
     text = _text(text)
@@ -512,6 +537,10 @@ def _derive_frequency(code: str, limitations: list[str]) -> tuple[str, str | Non
         frequency = _frequency_from_text(sentence)
         if frequency:
             return frequency, sentence, _frequency_scope(sentence)
+    for limitation in limitations:
+        for sentence in _split_sentences(limitation):
+            if _phrase_applies(code, sentence) and (frequency := _replacement_frequency(sentence)):
+                return frequency, sentence, _frequency_scope(sentence)
     return "Frequency not available", None, None
 
 
@@ -683,6 +712,12 @@ def _toolkit_pdf_frequency(code: str, section: str, limitations: list[str], cove
             # Reuse the deterministic Toolkit prose converter, which is based
             # on the sentence itself rather than a neighboring CDT code.
             frequency = _frequency_from_text(sentence)
+            if frequency:
+                return frequency, sentence
+
+    for sentence in limitations:
+        if any(phrase in sentence.lower() for phrase in phrases):
+            frequency = _replacement_frequency(sentence)
             if frequency:
                 return frequency, sentence
 
