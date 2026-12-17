@@ -118,7 +118,8 @@ check("PAs - D0220 and D0230: Percentage, Frequency, History",
       ("100%", "No Frequency", "NH"))
 check("D4921 Not Covered: Frequency NC and its Yes/No cell No",
       (c.get(("D4921", "frequency")), c.get(("D4921", "covered"))), ("NC", "No"))
-check("Scaling Root Planing: the quad count in Quads (Cigna's standard 4)", c.get(("D4341", "quads")), "4")
+# BPO 12/17: Cigna's standard 4 is not the portal's; Quads left blank.
+check("Scaling Root Planing: Quads blank (Cigna's standard 4 not sent, BPO 12/17)", c.get(("D4341", "quads")), None)
 check("… and no Yes/No cell on either SRP row",
       [k for k in c if k in (("D4341", "covered"), ("D4342", "covered"))], [])
 check("D1354 / D2991 Coverage: Yes when the code pays",

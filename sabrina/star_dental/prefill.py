@@ -583,6 +583,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # DD MO review, so the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
+# MetLife (user 12/17: "for percentage keep the same rule as we have in
+# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
+# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
+# percentage is 0%).
+ZERO_PERCENT_CARRIERS = ("metlife",)
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PUBLIC ENTRY POINT
@@ -695,7 +701,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     grid.append(dict(item, code=row, aliases=aliases))
 
     smile_delta = carrier in SMILE_DELTA_CARRIERS
-    if smile_delta:
+    if smile_delta or carrier in ZERO_PERCENT_CARRIERS:
         grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
