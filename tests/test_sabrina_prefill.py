@@ -352,11 +352,11 @@ for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_m
     check(f"{_name} DD MO blank frequency -> No Frequency",
           [_mod.form_frequency(v) for v in ("No Frequency", "Frequency not available", "2X1Year", "NC")],
           ["No Frequency", "No Frequency", None, None])
-# 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
-check("Star Toolkit D8090 covered follows its %",
+# 12/01: "Is D8090 … a covered benefit?" followed D8090's % on Star's Toolkit; left blank since 12/17.
+check("Star Toolkit D8090 covered left blank",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
         if i.get("code") == "D8090"] for v in ("50%", "0%", "Not Covered", "")],
-      [[("D8090", "covered", "Yes")], [("D8090", "covered", "No")], [("D8090", "covered", "No")], []])
+      [[], [], [], []])
 
 print("── BPO FEEDBACK 11/25 ──")
 import copy as _c25                                                       # noqa: E402

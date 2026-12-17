@@ -402,7 +402,9 @@
   }
 
   const pickOption = (sel, want) => {
-    const norm = s => String(s).toLowerCase().replace(/[\s%]/g, "");
+    // "%" itself (the ortho "$/%" dropdown) stays "%", never the empty value
+    // of "--Select--".
+    const norm = s => { const t = String(s).toLowerCase().replace(/\s/g, ""); return t.replace(/%/g, "") || t; };
     const opts = [...sel.options];
     const exact = opts.find(o => o.value === String(want))
                || opts.find(o => norm(o.value) === norm(want))

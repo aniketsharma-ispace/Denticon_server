@@ -82,6 +82,9 @@ FORM_ONLY_SPEC = [
           ("codefield", "age_limit", "D1510", "D1516"), toolkit_fallback=True),
     # Ortho Coverage's Age Limit: the audit's ortho age reader (orthoAgeLimitConfig).
     _cell("ortho_coverage__age", "ortho_coverage", "Ortho Coverage · Age Limit", "age", "_ortho_age"),
+    # Scaling Root Planing's Age Limit, filled by the engine's tracker_1217.
+    {"key": "qrow__d4341_age", "label": "Scaling Root Planing · Age Limit", "kind": "agelimit",
+     "section": "Question rows", "portal": ("codefield", "age_limit", "D4341")},
 ]
 
 
@@ -209,6 +212,10 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     out += _fluoride_no_age_limit(values)
     out += _fill_report_1214(raw, values)
+    # A same-day quad limit the page states ("two quadrants per day") wins over
+    # the standard 2 (tracker 12/17).
+    from ...prefill import tracker_1217
+    out += tracker_1217({**values, "_toolkit_stated_quads": values.get("d4341__quads")})
     return out
 
 
@@ -286,11 +293,11 @@ def _selected_member(raw: dict) -> dict:
     return next((m for m in details.get("members") or [] if isinstance(m, dict) and m.get("selected")), {})
 
 
-def _subscriber_ortho_age(raw: dict) -> int | None:
+def _subscriber_ortho_cap(raw: dict) -> int | None:
     """
-    The subscriber's ortho age limit: orthoAgeLimitConfig's subscriberMaxAge
-    for the export's network, less one ("subscriberMaxAge 99, Birth Day" is the
-    page's "covered for age 98 and under"). 0 when the subscriber has no ortho.
+    The subscriber's ortho age cap: orthoAgeLimitConfig's subscriberMaxAge for
+    the export's network. A cap of 19 covers to the 19th birthday, the page's
+    "covered for age 18 and under". 0 when the subscriber has no ortho.
     """
     info = raw.get("ortho_information") or {}
     configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
@@ -300,10 +307,16 @@ def _subscriber_ortho_age(raw: dict) -> int | None:
     if not config:
         return None
     try:
-        top = int(str(config.get("subscriberMaxAge")).strip())
+        return max(int(str(config.get("subscriberMaxAge")).strip()), 0)
     except (TypeError, ValueError):
         return None
-    return max(top - 1, 0)
+
+
+def _student_age(raw: dict) -> str | None:
+    """More Information's Age Limitations: the full-time student's age limit ("26")."""
+    ages = ((raw.get("more_information") or {}).get("age_limitations") or {}).get("ageLimitations") or {}
+    text = str(ages.get("studentMaxAgeLimit") or "").strip()
+    return text if re.fullmatch(r"\d{1,3}", text) and int(text) > 0 else None
 
 
 def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
@@ -311,8 +324,7 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
     The 12/14 Toolkit fill report's blank fields:
 
       * RELATION TO INSURED: the selected member's relationship.
-      * INS PLAN NAME: Client Benefit Information's product ("Delta Dental PPO
-        (Point-of-Service)").
+      * INS PLAN NAME: not sent since 12/17 (tracker: "better leave it blank").
       * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the plan's one deductible
         rule ("does not apply to oral exams, preventive services, X-rays …"),
         so where a family deductible is listed the family answers are the
@@ -320,10 +332,8 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
       * $/%: "$" where the plan states an ortho maximum in dollars.
       * D7960: retired from CDT, so never in the Toolkit's code list: D7961 /
         D7962's coverage, 0 when neither is stated.
-      * Does D0140 share Freq with Routine Exams?: D0140 under D0120's own
-        limitation ("Oral examinations … are payable twice per calendar
-        year") → Yes; one granting problem-focused exams of their own ("Two
-        additional problem-focused exams …") → No.
+      * Does D0140 share Freq with Routine Exams?: not sent since 12/17
+        (tracker: "Leave it blank till operations Confirmation").
       * Pre-Molars Covered?: D1351's limitation names bicuspids / premolars →
         Yes; molars only ("first permanent molars …; second permanent molars
         …") → No.
@@ -336,11 +346,14 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
       * Waiting Period: (Orthodontics): every covered ortho code's waiting
         period "N/A" → No.
       * Adult Ortho Coverage and the Subscriber Age Limit? row: D8090 covered
-        and the subscriber's ortho age limit 19 or more → Yes (and that age on
-        Subscriber Age Limit?, D8090 and D8040); D8090 not covered, or the
-        subscriber's ortho ends before 19 → No.
+        and the subscriber's ortho past the 19th birthday → Yes (and that age
+        on D8090 and D8040); D8090 not covered, or the subscriber's ortho ends
+        by 19 → No. Subscriber Age Limit? is the cap itself either way, 19 for
+        "age 18 and under" (tracker 12/17), but 98 for a cap of 99 (12/14).
+      * Full time student required (age up to): Age Limitations' student age
+        (tracker 12/17).
     """
-    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD
+    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD, STUDENT_AGE_ROW
 
     out = []
     results = _results(raw)
@@ -365,10 +378,6 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
     field("demographic.relationToInsured", relation, "appointment",
           "member_details.selectedMember.relationship", "Relation to Insured")
 
-    benefit = (raw.get("more_information") or {}).get("client_benefit_information") or {}
-    field("insuranceDetails.planName", str((benefit.get("display_fields") or {}).get("product") or "").strip(),
-          "plan", "client_benefit_information.product", "INS Plan Name")
-
     if (_num(values.get("family_ded")) or 0) > 0:
         for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
                                  ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
@@ -388,17 +397,6 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
         pct = max(now) if now else 0.0
         cell("D7960", "percentage", f"{pct:g}%" if pct > 0 else "0", "D7961 / D7962 (D7960 retired)",
              "D7960 Frenulectomy")
-
-    exam, limited = _limits(results.get("D0120")), _limits(results.get("D0140"))
-    if (_pct(values.get("d0140")) or 0) > 0 and limited:
-        if re.search(r"problem[\s-]*focused", limited, re.IGNORECASE):
-            share = "No"
-        elif limited == exam:
-            share = "Yes"
-        else:
-            share = None
-        question("d0120_d0140_share_freq", share, "D0120 / D0140 limitation",
-                 "Does D0140 share Freq with Routine Exams?")
 
     sealant = _limits(results.get("D1351"))
     if (_pct(values.get("d1351")) or 0) > 0 and sealant:
@@ -431,20 +429,24 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
         question("ortho_waiting_period", "No", "D8080 / D8090 / D8040 waiting period", "Waiting Period:")
 
     d8090 = _pct(values.get("d8090"))
-    age = _subscriber_ortho_age(raw)
+    cap = _subscriber_ortho_cap(raw)
+    age = None if cap is None else str(min(cap, 98))
     adult = None
     if d8090 == 0:
         adult = "No"
-    elif d8090 and age is not None:
-        adult = "Yes" if age >= 19 else "No"
+    elif d8090 and cap is not None:
+        adult = "Yes" if cap > 19 else "No"
     if adult:
         question("adult_ortho_coverage", adult, "D8090 coverage / orthoAgeLimitConfig", "Adult Ortho Coverage")
         cell("SubscriberAgeLimit?", "covered", adult, "D8090 coverage / orthoAgeLimitConfig",
              "Subscriber Age Limit?")
-    if adult == "Yes":
-        cell("SubscriberAgeLimit?", "ageLimit", str(age), "orthoAgeLimitConfig.subscriberMaxAge",
+    if d8090 and cap:
+        cell("SubscriberAgeLimit?", "ageLimit", age, "orthoAgeLimitConfig.subscriberMaxAge",
              "Subscriber Age Limit?")
+    cell(STUDENT_AGE_ROW, "ageLimit", _student_age(raw), "age_limitations.studentMaxAgeLimit",
+         "Full time student required (age up to)")
+    if adult == "Yes":
         for code in ("D8090", "D8040"):
             if (_pct(values.get(code.lower())) or 0) > 0 and not values.get(f"{code.lower()}__age"):
-                cell(code, "ageLimit", str(age), "orthoAgeLimitConfig.subscriberMaxAge", f"{code} · Age Limit")
+                cell(code, "ageLimit", age, "orthoAgeLimitConfig.subscriberMaxAge", f"{code} · Age Limit")
     return out
