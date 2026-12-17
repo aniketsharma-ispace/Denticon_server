@@ -192,6 +192,13 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
         bd["posterior_composite_downgrade"] = (
             "Yes" if "alternate benefits may apply" in str(composite.get("message") or "").lower()
             else "No")
+    # D2160 (amalgam) and D2391 (composite) both Not Covered: nothing to
+    # downgrade, so the question stays blank (BPO 12/17). Either one covered
+    # keeps the answer above (Yes on ALTERNATE BENEFITS, else No).
+    _nc = lambda r: bool(r) and re.search(r"not\s+covered", " ".join(
+        str(r.get(k) or "") for k in ("percentage_copay", "frequency", "message")), re.IGNORECASE)
+    if _nc(composite) and _nc(_aetna_row(portal_norm, "D2160")):
+        bd["posterior_composite_downgrade"] = ""
 
     # Does Missing Tooth Clause Apply? Yes when the Plan Level Remarks say
     # "MISSING TOOTH CLAUSE APPLIES", otherwise No. (The New Plan PDF prints

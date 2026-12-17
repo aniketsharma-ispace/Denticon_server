@@ -444,18 +444,19 @@ def _normalize_aetna_portal(raw):
         if not isinstance(item, dict):
             continue
         raw_type = clean(item.get('type')).lower()
-        category = next(
-            (mapped for hint, mapped in category_map.items() if hint in raw_type),
-            clean(item.get('type')),
-        )
+        # One row can name several classes ("Basic,Major"): it counts for each.
+        categories = list(dict.fromkeys(
+            mapped for hint, mapped in category_map.items() if hint in raw_type
+        )) or [clean(item.get('type'))]
         paid = _aetna_plan_pct(item.get('percentage'))
-        if category and paid:
-            covered_services.append({
-                'category': category,
-                'services': '',
-                'in_network': paid,
-                'out_of_network': '',
-            })
+        for category in categories:
+            if category and paid:
+                covered_services.append({
+                    'category': category,
+                    'services': '',
+                    'in_network': paid,
+                    'out_of_network': '',
+                })
 
     normalized = {
         '_skip_llm': True,
