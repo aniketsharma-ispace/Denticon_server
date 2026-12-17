@@ -6,10 +6,12 @@ the other clients").
 Smile (BPO appointment 360592, 12/09): whenever a code's percentage is 0%, its
 Frequency is NC whatever MetLife printed ("NA"), and as any Not Covered code
 its Age Limit is 0 and a History with no date is NH. Every other client now
-fills a 0% MetLife code the same way. Eastern, Pearl Street, Marquee, Willis
-and Affinity still fill MetLife's other codes with only what the portal
-states (no NH where MetLife gave no date). Riccobene keeps its own words for
-a Not Covered code (Age "Not Covered", no NH: NH is for covered codes, 12/15).
+fills a 0% MetLife code the same way. Since the afternoon of 12/17 (user:
+"make every MetLife of every client as Smile Partners") every client fills
+MetLife's other codes as Smile too: NH where MetLife gave no date, on Eastern,
+Pearl Street, Marquee, Willis and Affinity as well. Riccobene keeps its own
+words for a Not Covered code (Age "Not Covered", no NH: NH is for covered
+codes, 12/15).
 
 Synthetic values only.
 """
@@ -69,7 +71,7 @@ ZERO["benefit_coverage"]["procedures"][1] = proc("D1351", "NA", "0%", "0-0")
 
 CLIENTS = ["smile_partners", "star_dental", "jefferson", "riccobene", "eastern", "pearl_street", "marquee",
            "willis", "affinity"]
-PORTAL_ONLY = {"eastern", "pearl_street", "marquee", "willis", "affinity"}
+LATER_FIVE = {"eastern", "pearl_street", "marquee", "willis", "affinity"}
 
 
 def cells(client, export):
@@ -93,9 +95,9 @@ for client in CLIENTS:
     if "ageLimit" in columns:
         want["ageLimit"] = "Not Covered" if client == "riccobene" else "0"   # Riccobene's own word (12/15)
     check(f"{client}: D1351 at 0% → {want}", got, want)
-    if client in PORTAL_ONLY:
-        check(f"{client}: the 100% code still gets only what MetLife states (no NH)",
-              zero.get(("D0120", "history")), None)
+    if client in LATER_FIVE:
+        check(f"{client}: the 100% code with no date is NH too (every Smile rule, 12/17)",
+              zero.get(("D0120", "history")), "NH")
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

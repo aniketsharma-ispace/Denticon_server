@@ -119,6 +119,9 @@ check("each row from its own code: no D1510 on D1516-less rows, no D0272 on D027
 print("── ONLY WHAT THE PORTAL STATES (Mad, 12/14): Smile's defaults not filled ──")
 # The three Delta carriers follow Smile since 12/16 (user): tests/test_smile_dd_port_1216.py.
 DELTA = {"delta_dental", "delta_toolkit", "delta_mo"}
+# MetLife fills by Smile's rules too since 12/17 (user: "make every MetLife of
+# every client as Smile Partners").
+SMILE_RULES = DELTA | {"metlife"}
 sent = {c: ({f["name"]: f["value"] for f in r["fields"]},
             {q["question"]: q["value"] for q in r["questions"]},
             {(g["code"], g["column"]): g["value"] for g in r["grid"]}) for c, r in results.items()}
@@ -129,17 +132,18 @@ check("no COB Standard where the portal names no COB rule (Smile: Cigna, DD RI)"
        for f in [sent[c][0]]}, {"cigna": None, "delta_dental_ri": None})
 # NH stays where the portal itself shows no history: Cigna "No history on file",
 # UCCI's empty history list, DD NJ's empty Treatment History cell, Aetna NH.
-check("no Age Limit 0 the portal didn't give, but on Delta (Smile's BPO rule: 0 for any Not Covered code)",
+check("no Age Limit 0 the portal didn't give, but on Delta and MetLife (Smile's BPO rule: 0 for any Not Covered code)",
       [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items()
-       if k[1] == "ageLimit" and v == "0" and c not in DELTA], [])
-check("NH only from the portal's own no-history, but on Delta (Smile's rule for every answered code)",
-      sorted(c for c, (f, q, g) in sent.items() if c not in DELTA
+       if k[1] == "ageLimit" and v == "0" and c not in SMILE_RULES], [])
+check("NH only from the portal's own no-history, but on Delta and MetLife (Smile's rule for every answered code)",
+      sorted(c for c, (f, q, g) in sent.items() if c not in SMILE_RULES
              and any(k[1] == "history" and v == "NH" for k, v in g.items())),
       ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "ucci"])
-# MetLife (user 12/17): Smile's 0% rule, so NH only on a 0% code.
-check("MetLife: NH only on its 0% codes (Smile's rule, 12/17)",
-      sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"
-             and sent["metlife"][2].get((k[0], "percentage")) != "0"), [])
+# MetLife (user 12/17, afternoon): every Smile rule, so NH on every answered
+# code MetLife gives no date for (that morning: on its 0% codes only).
+check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
+      sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
+      ['D0120', 'D0210', 'D1351', 'D2160', 'D2740', 'D4910'])
 check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})

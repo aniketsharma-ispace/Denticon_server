@@ -3,8 +3,11 @@ Star Dental (ClientID 19), MetLife Fill Form: the BPO findings of 12/16
 (apps 431369 / 554696, MetLife New Plan).
 
   * RELATION TO INSURED: MetLife's "Dependent" is left blank (it was "Child").
+    Since 12/17 (BPO, every Star carrier) only Self / Spouse are sent.
   * Frequencies in the website's months: "1 TIME IN 24 MONTHS" → 1X24Months
-    (it was 1X2Year); a limit stated in years keeps Star's reading.
+    (it was 1X2Year). Since 12/17 (user: every MetLife of every client as
+    Smile Partners) a limit stated in years reads as on Smile's form too:
+    "1 TIME IN 7 YEARS" → 1X7Years (the panel picks Year / Years alike).
   * Dependent Age Limit?: the child's orthodontic age ("Maximum age for
     orthodontics: Child: 19"), not the non-orthodontic dependent age 26.
   * IND / FAMILY PREVENTATIVE? and DIAGNOSTIC?: No from the Deductibles
@@ -90,7 +93,7 @@ def fill(raw):
 F, G = fill(EXPORT)
 print("── RELATION ──")
 check("Dependent → blank (Star's form has no Dependent option)", F.get("demographic.relationToInsured"), None)
-for said, want in (("Subscriber", "Self"), ("Spouse", "Spouse"), ("Child", "Child")):
+for said, want in (("Subscriber", "Self"), ("Spouse", "Spouse"), ("Child", None)):
     raw = copy.deepcopy(EXPORT)
     raw["metlife_data"]["patient"]["relationship"] = said
     check(f"{said} → {want}", fill(raw)[0].get("demographic.relationToInsured"), want)
@@ -99,12 +102,12 @@ print("── FREQUENCY IN MONTHS ──")
 check("24 / 60 / 12 months stay months",
       [G.get((c, "frequency")) for c in ("D2391", "D4341", "D0210", "D9310")],
       ["1X24Months", "1X24Months", "1X60Months", "1X12Months"])
-check("a limit in years keeps Star's reading (2X1Year, 1X7Year)",
-      [G.get((c, "frequency")) for c in ("D0120", "D2740")], ["2X1Year", "1X7Year"])
-check("form_frequency: qualified months, years left alone, no limit left alone",
+check("a limit in years reads as on Smile's form (2X1Year, 1X7Years; 12/17)",
+      [G.get((c, "frequency")) for c in ("D0120", "D2740")], ["2X1Year", "1X7Years"])
+check("form_frequency: qualified months, years as Smile, no limit left alone",
       [STML.form_frequency(v) for v in ("1 per quadrant in any 36 month period", "1 TIME IN 5 CALENDAR YEARS",
                                         "No Limitations", "1 TIME IN 999 MONTHS")],
-      ["1X36Months", None, None, "1XLifetime"])
+      ["1X36Months", "1X5Years", None, "1XLifetime"])
 
 print("── DEPENDENT AGE LIMIT? ──")
 check("the child's orthodontic age 19, not the non-orthodontic 26", G.get(("DependentAgeLimit?", "ageLimit")), "19")

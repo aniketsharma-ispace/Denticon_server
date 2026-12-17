@@ -260,8 +260,10 @@ _ml7 = __import__("copy").deepcopy(_ns["ML"])
 _ml7["metlife_data"]["financials"]["annual_max"] = dict(_ns["_NO_CARD"], description="")
 _ml7["metlife_data"]["financials"]["deductible_ind"] = {
     "total": "$ 50.00 total", "used": "$ 0.00 used to date", "remaining": "$ 50.00 remaining"}
-check("MetLife: no annual maximum → Yearly Max left blank (Smile fills 99999)",
-      [f["value"] for f in build_prefill(_ml7, "In")["fields"] if f["name"] == "insuranceDetails.yearlyMaxAmount"], [])
+# Superseded 12/17 (user: every MetLife of every client as Smile Partners): 99999.
+check("MetLife: no annual maximum → Yearly Max 99999, as Smile (12/17; blank until then)",
+      [f["value"] for f in build_prefill(_ml7, "In")["fields"] if f["name"] == "insuranceDetails.yearlyMaxAmount"],
+      ["99999"])
 check("Aetna: Not Covered D1206 / D1208 / D1351 / D1510 fill like every code (Smile blanks them)",
       import_module("sabrina.jefferson.carriers.aetna.prefill").BLANK_WHEN_NOT_COVERED, ())
 _mop = import_module("sabrina.jefferson.portals.delta_mo")

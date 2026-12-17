@@ -246,10 +246,12 @@ print("── No deductible card: $0, whatever Covered Services says (Smile's re
 f, _g, _q = fill(export(deductible=False, covered_services=[
     {"category": "RESTORATIVE", "services": "Fillings",
      "in_network": "80% Deductible Applies : Yes", "out_of_network": "80% Deductible Applies : Yes"}]))
-check("deductibles and met amounts 0; Deductible Met? left to the user (Jefferson)",
+# Deductible Met? Yes for a $0 deductible: Smile's 12/07 rule, on Jefferson's
+# MetLife since 12/17 (user: every MetLife of every client as Smile Partners).
+check("deductibles and met amounts 0; Deductible Met? Yes (Smile's $0 rule, 12/17)",
       [f.get(k) for k in ("insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible",
                           "benefitsInfo.individualMetAmount", "benefitsInfo.familyMetAmount",
-                          "benefitsInfo.individualDeductibleMet")], ["0", "0", "0", "0", None])
+                          "benefitsInfo.individualDeductibleMet")], ["0", "0", "0", "0", "Yes"])
 
 print("── Waiting period read class by class ──")
 waits = [fill(export(waiting=w))[0].get("insuranceDetails.waitingPeriodFlag") for w in (

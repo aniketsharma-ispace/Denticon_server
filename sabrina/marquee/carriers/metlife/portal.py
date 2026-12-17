@@ -57,14 +57,15 @@ def _cleaning_perio_combined_limit(portal_raw: dict) -> int | None:
     return None
 
 
-def _shared_history(procs: list) -> str | None:
+def _shared_history(procs: list, codes: tuple = _SHARED_HISTORY_CODES) -> str | None:
     """
-    Every service date D1110 and D4910 carry between them, most recent first,
-    or None when neither has one (each keeps its own "—").
+    Every service date the codes (D1110 and D4910 unless told otherwise) carry
+    between them, most recent first, or None when none has one (each keeps its
+    own "—").
     """
     dates = {}
     for p in procs:
-        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in _SHARED_HISTORY_CODES:
+        if not isinstance(p, dict) or str(p.get("procedure_code", "")).upper() not in codes:
             continue
         for raw in re.findall(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", str(p.get("late_date_of_service") or "")):
             norm = _num_date(raw)
@@ -81,6 +82,16 @@ def _card_unread(card) -> bool:
     return isinstance(card, dict) and all(_blank(card.get(k)) for k in ("total", "used", "remaining"))
 
 
+# An amount a Maximums & Deductibles card states ("$ 3000.00 total"). The
+# scraper's "0.0" stand-in for a plan with no Lifetime card is not one.
+_CARD_AMOUNT_RE = re.compile(r"\$\s*\d[\d,]*(?:\.\d+)?")
+
+
+def _card_has_amount(card) -> bool:
+    return isinstance(card, dict) and any(
+        _CARD_AMOUNT_RE.search(str(card.get(k) or "")) for k in ("total", "remaining", "used"))
+
+
 def _lifetime_unread(lifetime) -> bool:
     """
     The scraper's stand-in for a Lifetime card it did not find (content_metlife.js
@@ -94,20 +105,29 @@ def _lifetime_unread(lifetime) -> bool:
 
 def _no_deductible_plan(ml: dict) -> bool:
     """
-    The plan has no deductible: Maximums shows no Individual or Family card
-    while it does show the Annual one (so the cards were read), and every
-    Covered Services row says "Deductible Applies : No". A row worded
-    "Deductible Applies : <services>" means a deductible applies to those.
+    The plan has no deductible on the network the cards were read for:
+    Maximums shows no Individual or Family card while another card on the tab
+    states an amount (so the cards were read).
+
+    The other card is the Annual one, or the orthodontic Lifetime card for a
+    plan with no annual maximum (BPO 12/07, appointment 324361, scrape 1789:
+    federal plan, In-Network cards show only Ortho $3,000; the met amounts
+    were left blank). The scraper's 0.0 Lifetime stand-in is no card.
+
+    The Maximums cards decide, not Covered Services' "Deductible Applies"
+    flags (BPO 12/15, appointment 376407, New Plan: "missed updating 0 in the
+    Used Amount field for Deductibles when the plan has no deductible").
+    MetLife prints "Deductible Applies : Yes" on restorative and major rows of
+    plans whose cards show no deductible (scrapes 3833 / 3839 / 3856 / 4269,
+    annual maximum read, $958.60 used on 3833). No stored member has a
+    deductible card on one scrape and none on another for the same network,
+    so a missing card is not a page that hadn't loaded. Until 12/15 every row
+    of that network had to say "No" (BPO 12/07, scrapes 942 / 1404).
     """
     fin = ml.get("financials") or {}
     if not (_card_unread(fin.get("deductible_ind")) and _card_unread(fin.get("deductible_fam"))):
         return False
-    if _blank((fin.get("annual_max") or {}).get("total")):
-        return False
-    cells = " ".join(str(row.get(k) or "") for row in (ml.get("covered_services") or [])
-                     if isinstance(row, dict) for k in ("in_network", "out_of_network"))
-    stated = re.findall(r"deductible\s+applies\s*:\s*(\w+)", cells, re.IGNORECASE)
-    return bool(stated) and all(s.lower() == "no" for s in stated)
+    return any(_card_has_amount(fin.get(k)) for k in ("annual_max", "ortho_lifetime"))
 
 
 def _financials_for_sheet(portal_raw: dict) -> dict | None:
@@ -141,9 +161,17 @@ def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
       only on D1110, so the sheet's D4910 row rightly shows that date too
       (Benjamin R Stanaj: D1110 03/17/26, D4910 "—", sheet D4910 03/17/2026).
       A limit of 0, or no such provision, leaves each code its own history.
+    · The Fill Form reads both rules above the same way (BPO 12/07; until then
+      it shared at limit 0 too and left D5899's message blank).
     · A plan with no deductible (`_no_deductible_plan`) reads $0 for both
       deductibles, not blank (BPO QA 11/25, appointment 327769: "there are no
-      deductibles, it should update 0").
+      deductibles, it should update 0"). Since 12/07 that is judged on the
+      network the Maximums cards were read for: no in-network deductible
+      reads $0 on In-Network cards, even where one applies out of network,
+      and on a plan with no annual maximum too when the Ortho Lifetime card
+      shows the tab was read (12/07, appointment 324361). Since 12/15 the
+      cards alone decide, whatever Covered Services' "Deductible Applies"
+      flags say (appointment 376407).
     · When the plan covers orthodontics but the scraper found no Lifetime card,
       its 0.0 stand-in is not read as a $0 ortho maximum and $0 used: both are
       left unstated (BPO QA 11/25, appointments 332163 / 330388).
@@ -566,7 +594,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return None     # Marquee: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -575,9 +603,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
-    if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Marquee: no ortho maximum stated → blank (Smile: 0.00)
-    if _ortho_is_covered(portal_raw) is False:
+    if _lifetime_belongs_elsewhere(portal_raw) or _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
     return None if _blank(value) else str(value)

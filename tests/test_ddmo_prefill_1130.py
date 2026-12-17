@@ -87,11 +87,14 @@ class Ortho(unittest.TestCase):
 class OtherClientsUntouched(unittest.TestCase):
     def test_star_gets_none_of_smiles_dd_mo_extras(self):
         # Since 11/30 Star has its own DD MO folder, which reads Relation in
-        # Star's options (Self / Spouse / Child). Smile's "Dependent" must
-        # never reach Star's form.
+        # Star's options. Smile's "Dependent" must never reach Star's form,
+        # and since 12/17 (BPO, every Star carrier) only Self / Spouse do:
+        # a child is left blank.
         raw = _export(relationship="Child", program_type="Delta Dental (PPO)")
         r = star_prefill(raw, "")
-        self.assertEqual(_field(r, "demographic.relationToInsured"), "Child")
+        self.assertIsNone(_field(r, "demographic.relationToInsured"))
+        raw = _export(relationship="Spouse", program_type="Delta Dental (PPO)")
+        self.assertEqual(_field(star_prefill(raw, ""), "demographic.relationToInsured"), "Spouse")
 
 
 if __name__ == "__main__":

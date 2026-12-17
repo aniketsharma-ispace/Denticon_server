@@ -82,9 +82,10 @@ def prefill_export(portal_raw: dict) -> dict:
     · D1110 / D4910 History: read as the audit reads it (shared above a
       combined limit of 0, team rule 11/20; Jefferson 12/07).
     · A code MetLife answers with "We cannot currently provide coverage
-      information on the details shared." is left blank (BPO 11/30, D5899,
-      the only code seen with it): its record is dropped, so the panel lists
-      the row to check. The audit reads it as Not Covered (team rule, 11/10).
+      information on the details shared." is Not Covered: 0 / NC, as the
+      audit reads it (Smile BPO 12/07 for D5899, brought over 12/17 with every
+      Smile MetLife rule; until then the record was dropped and the row left
+      blank, BPO 11/30).
 
     From the 12/16 accuracy check over the stored MetLife scrapes:
 
@@ -113,14 +114,12 @@ def prefill_export(portal_raw: dict) -> dict:
     · A plan stating orthodontics is not covered reads D8080 / D8090 as not
       covered when the search returned no row for them (Smile BPO 12/10).
     """
-    from .portal import _no_coverage_info
     bc = portal_raw.get("benefit_coverage") if isinstance(portal_raw, dict) else None
     procs = bc.get("procedures") if isinstance(bc, dict) else None
     if not isinstance(procs, list):
         return portal_raw
-    kept = [p for p in procs if not _no_coverage_info(p)]
     age = _patient_age(portal_raw)
-    out = [_as_form_reads(p, age) if isinstance(p, dict) else p for p in kept]
+    out = [_as_form_reads(p, age) if isinstance(p, dict) else p for p in procs]
     if _exams_share(out):
         out = _share_history(out, ("D0140", "D0150"))
     out = _ortho_rows_from_plan(portal_raw, out)
@@ -305,10 +304,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "provisions.Benefit Period", "Calendar/Fiscal Year")
 
-    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02).
-    # Jefferson (12/07): Smile's decision, not applied: Yearly Max stays blank.
-    if False and "yearly_max" not in values and _no_annual_maximum(ml.get("financials") or {}):
+    # Yearly Max 99999 for a plan with no annual maximum (user, 12/02), and
+    # Yearly Max Used 0 (Smile BPO 12/07, appointment 324361). Madhu's 12/07
+    # copy left both out as Smile's decision; on since 12/17 (user: every
+    # MetLife of every client as Smile Partners).
+    if "yearly_max" not in values and _no_annual_maximum(ml.get("financials") or {}):
         add("insuranceDetails.yearlyMaxAmount", "99999", "plan", "financials.annual_max", "Yearly Max($)")
+        if "yearly_max_paid" not in values:
+            add("benefitsInfo.yearlyMaxUsed", "0", "appointment", "financials.annual_max", "Yearly Max Used")
 
     if _ortho_is_covered(raw) is True:
         # Ortho Maximum Covered — MetLife's orthodontic maximum is its Lifetime card.
