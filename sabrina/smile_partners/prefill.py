@@ -610,7 +610,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
 
     # Every carrier (BPO feedback 12/08): Major not covered — D2740 filled as
     # NC / 0% — leaves "Are Major Services Paid on Prep or Seat date?" blank.
-    if any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+    # Except the Toolkit (user 12/17, App 384256): it fills what the website
+    # states ("… based on the seat/delivery date"), covered or not.
+    if carrier != "delta_toolkit" and any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
            (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
            for g in grid):
         questions = [q for q in questions if q.get("question") != GRID_QUESTIONS["major_paid_on"]]

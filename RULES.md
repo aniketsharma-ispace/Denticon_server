@@ -918,6 +918,13 @@ Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exp
 - **Star and Park Dental also read "per N months" right after the count** ("twice per twelve consecutive months"), which the other clients already did (11/10). Only right after the count, so a later sentence's span is never taken. D1206 / D1208 "once per six consecutive months" (366317) becomes 1X6Months there.
 - **Park Dental takes the higher age band too**, as every other client does (11/11): without it the sentence above would read 2X12Months, the children's limit. 366401's D0274 becomes 1X1Year (it was 2X1Year).
 
+# DD Toolkit: crowns "replaced within 60 months", and Prep or Seat when major is not covered [12/17]
+
+- **D2740 / D2950 (user 12/17, appt 379416, New Plan; every Toolkit client)** (`portals/delta_toolkit.py` `_replacement_frequency`; audit and Fill Form): "Cast restorations (including crowns and onlays) and associated procedures (such as cores and substructures) replaced within 60 months are subject to review" is 1X60Months. It read Frequency not available, because the sentence states no count. Tried only when none of the code's limitations states a frequency, so "once per tooth in any seven-year period" still wins.
+- **"Are Major Services Paid on Prep or Seat date?" with major not covered (user 12/17, appt 384256, New Plan; Smile Toolkit)** (`smile_partners/prefill.py`): fills what the website states (Seat Date) even when D2740 is 0% / NC. This replaces the 12/08 blank for the Toolkit only; Smile's other carriers keep it.
+
+Tests: `tests/test_toolkit_1217_review.py` (synthetic).
+
 # DD MO and DD INS (Smile Partners): Observations - 10 December
 
 Exports of the reported appointments, run through the Fill Form on master.
