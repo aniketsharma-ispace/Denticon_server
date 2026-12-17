@@ -1121,3 +1121,21 @@ Madhu's 12/15 decisions stand: every confirmative (C) question and Covered colum
   - The DD INS ortho deductible $25 is the PPO row; the scrape is out-of-network, and its deductible lists no Orthodontics.
   - DD RI D5130/D5140: the codes' frequency is N/A, so DD RI's rule gives "Frequency not available". The report reads 1X60Months from the dentures benefit text.
   - Relation "Self" (Marquee DD MO) and "Dependent" (Pearl Street UCCI) were already on the form. The server sends Spouse, but the panel keeps a filled field.
+
+# Star Dental (ClientID 19), MetLife: BPO findings, apps 431369 / 554696 [12/16]
+
+BPO, MetLife New Plan, on Star's form. App 431369 is stored scrape 4972 (12/16, `scraped_for_client` 19); 554696 has the same symptoms on several 12/16 scrapes. All changes are Fill Form only, in `star_dental/carriers/metlife/prefill.py`. Star's MetLife audit is unchanged, and so are Smile and every other client. Tests: `tests/test_star_metlife_1216.py` (synthetic).
+- **RELATION TO INSURED:** MetLife's "Dependent" is left blank ("captured as child - per website its dependent - Leave it blank"). MetLife only ever says Subscriber, Spouse or Dependent, and Star's form has no Dependent option. Subscriber → Self and Spouse → Spouse as before.
+- **Frequencies in the website's months:** "1 TIME IN 24 MONTHS" was 1X2Year (D2331, D2140, D2391, D4341, D5511, D9310, D0210, D0330, D1351). Smile's MetLife `form_frequency` (11/26, 12/09) is used for months only: 1X24Months, 1X60Months, 1X12Months, and "1 per quadrant in any 36 month period" → 1X36Months. A limit stated in years keeps Star's reading (1X7Year). The panel falls back to the years option when a form has no months one.
+- **Dependent Age Limit?:** Star's sheet spec makes this the child's orthodontic age, but MetLife's copy read "Maximum age for non-orthodontic services for a child: 26" ("Incorrect captured 26"). It now reads Plan Provisions › Maximum age for orthodontics ("Child: 19, End Of Month …" → 19; "No age limit" → 99). "Child: Not Covered", or a plan with no ortho, leaves it blank.
+- **IND / FAMILY PREVENTATIVE? and DIAGNOSTIC?:** No when the Deductibles footnote reads "No deductible applies for Diagnostic & Preventive services". This fills them when Covered Services never loaded ("Fields are blank"). As in Smile's reading, the footnote wins over Covered Services rows. Family answers still need a family deductible.
+- **DOES PLAN HAS OON BENEFITS?:** Yes when the export doesn't say ("Default Yes"). Every stored MetLife export that states it says Yes; it goes unread only when Covered Services never loaded (8 of 244).
+- **FAMILY MAX:$:** 0 ("Default 0"). MetLife shows no family maximum; the value goes in `insuranceDetails.familyMaxAmount`, as on Star's DD RI.
+- **Stored scrapes** (244 MetLife, all run through Star's engine, before vs after): no errors.
+  - 2,651 frequency cells go from years to months (1X5Year → 1X60Months 725, 1X2Year → 1X24Months 439, 1X1Year → 1X12Months 390). 1X6Month → 1X6Months 382 is the same option to the panel.
+  - FAMILY MAX 0 on all 244.
+  - Dependent Age on 122: 26 → 19 on 60. 55 go blank: 43 plans don't cover ortho and 12 say "Child: Not Covered".
+  - Relation Child → blank on 41.
+  - Prev/Diag: 8 blank → No; 5 Yes → No, where the footnote wins over the rows.
+  - OON blank → Yes on 8.
+- **Not changed (ask):** Star's MetLife audit still compares the sheet's ortho Dependent Age Limit with the plan's non-orthodontic 26.
