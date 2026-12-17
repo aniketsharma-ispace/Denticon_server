@@ -147,6 +147,28 @@ GRID_ROWS: dict[str, tuple[str, str]] = {
     "dependent_age_limit":     ("DependentAgeLimit?",    "ageLimit"),
 }
 
+
+def tracker_1217(values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17: what DD INS and the Toolkit fill alike. Their
+    form_only adds it. Neither portal states a family maximum or a
+    pre-authorization amount, so these are the BPO's standard values: FAMILY
+    MAX 0, FAMILY MAX USED 0, PRE-AUTHORIZE OVER 300, and SRP Quads per day? 4
+    for a covered D4341 whose portal states no count of its own.
+    """
+    out = [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
+           for name, value, level, label in (
+               ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
+               ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
+               ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
+    stated = any(str(values.get(k) or "").strip() for k in ("srp_quads_per_day", "d4341__age"))
+    srp = _pct_number(values.get("d4341") or "")
+    if srp and float(srp) > 0 and not stated:
+        out.append({"question": GRID_QUESTIONS["srp_quads_per_day"], "value": "4", "level": "plan",
+                    "source": "default (tracker 12/17)", "label": "SRP Quads per day?"})
+    return out
+
+
 # The label the operator sees on each row of Star's form, as the panel reads
 # it (its Details list: "SRP Quads per day? · Quads"). The panel falls back to
 # these when no input is named as above — BPO data check 11/30 (Tyler Wright,
@@ -715,6 +737,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             extras = []
         for item in extras:
             if item.get("question"):
+                # As for a cell below: the carrier's own answer wins over the
+                # spec's, and no value leaves the question blank.
+                if item.pop("replace", False):
+                    questions = [q for q in questions if q["question"] != item["question"]]
+                    if item.get("value") in (None, ""):
+                        continue
                 questions.append(item)
             elif item.get("code") and item.get("column"):
                 # The carrier's own reading wins over the spec's for this cell

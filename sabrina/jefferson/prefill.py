@@ -357,6 +357,10 @@ for _key, _f in _SHEET_ROWS.items():
     ROW_LABELS[_code] = [_form, f"*{_code}"] if _form.upper() != _code else [f"*{_code}"]
     if _form.upper() != _code:
         GRID_ALIASES[_code] = [_squash(_form)]
+# "Full time student required (if yes, specify age up to)", ORTHODONTICS tab
+# (Toolkit, tracker 12/17). The input's name as Marquee's live form has it.
+STUDENT_AGE_ROW = "BOT-CDQ-024"
+ROW_LABELS[STUDENT_AGE_ROW] = ["Full time student required*"]
 ROW_LABELS["D8090"] = ["Is D8090*", "*D8090"]
 ROW_LABELS["D8080"] = ["Is D8080*", "D8080*", "*D8080"]
 # Star's form, whose rows Jefferson's shares, names these by the bare number
@@ -855,9 +859,47 @@ SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 #     (the Toolkit's "two quadrants per day"). Every other carrier's 4 is a
 #     standard (Cigna / Aetna / UCCI team rules, MetLife "covered", Guardian /
 #     DD NJ "per quadrant", the DD RI scraper's fixed "4"), not the portal's.
+#
+# Web Extension Tracker, 12/17 (user: "Yes", "Use 2"): on DD INS and the
+# Toolkit the composite row is filled and SRP Quads is 2 (tracker_1217). The
+# two blanks stay for every other carrier.
 KEEP_BLANK_FIELDS = ("demographic.relationToInsured",)
 _BLANK_ROWS = ("D2391", "D2392", "D2393", "D2394")
-_STATED_QUADS = {"delta_toolkit": "d4341__quads"}      # carrier → the source that reads the page
+_TRACKER_CARRIERS = ("delta_dental", "delta_toolkit")
+# The covered Yes/No of these rows is left blank until operations confirm it
+# (tracker 12/17; user: "Keep it blank"); the Percentage still fills.
+_COVERED_BLANK = {"delta_dental": ("D8090",), "delta_toolkit": ("D8090", "D8040")}
+
+
+def tracker_1217(values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17: what DD INS and the Toolkit fill alike. Their
+    form_only adds it. Neither portal states a family maximum or a
+    pre-authorization rule, so those four are the BPO's standard values.
+
+      * FAMILY MAX 0, FAMILY MAX USED 0, PRE-AUTH REQUIRED? Suggested,
+        PRE-AUTHORIZE OVER 300.
+      * Scaling Root Planing: Age Limit as the portal states it, 99 where it
+        states none, 0 when Not Covered; Quads 2 when covered, unless the
+        Toolkit page states its own count.
+    """
+    out = [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
+           for name, value, level, label in (
+               ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
+               ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
+               ("insuranceDetails.preAuthRequired", "Suggested", "plan", "Pre-Auth Required?"),
+               ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
+    covered = _pct_state(values.get("d4341"))
+    if covered is None:
+        return out
+    age = _age_limit(values.get("qrow__d4341_age") or "") or "99"
+    out.append({"code": "D4341", "column": "ageLimit", "value": age if covered else "0", "level": "plan",
+                "source": "d4341 age limit", "label": "Scaling Root Planing · Age Limit"})
+    stated = values.get("_toolkit_stated_quads")
+    if not stated:
+        out.append({"code": "D4341", "column": "quads", "value": "2" if covered else None, "replace": True,
+                    "level": "plan", "source": "default (tracker 12/17)", "label": "Scaling Root Planing · Quads"})
+    return out
 
 
 def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, list]:
@@ -871,9 +913,12 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
             out_fields.append(f)
     out_grid = []
     for g in grid:
+        if carrier in _TRACKER_CARRIERS:
+            out_grid.append(g)
+            continue
         if g["code"] in _BLANK_ROWS:
             why = "left blank (BPO 12/17)"
-        elif (g["code"], g["column"]) == ("D4341", "quads") and g.get("source") != _STATED_QUADS.get(carrier):
+        elif (g["code"], g["column"]) == ("D4341", "quads"):
             why = "a standard quad count, not the portal's (BPO 12/17: blank)"
         else:
             out_grid.append(g)
@@ -1027,7 +1072,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     if carrier == "metlife" and _major_not_covered(grid):
         questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
-    questions, grid = _covered_answers(questions, grid)
+    questions, grid = _covered_answers(questions, grid, _COVERED_BLANK.get(carrier, ()))
     grid += _question_row_cells(values, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
     dropped += not_sent
@@ -1273,6 +1318,9 @@ def _jefferson_cells() -> set[tuple[str, str]]:
     # D8040's Age Limit (Toolkit fill report, 12/14: "D8040 covered? / age
     # limit  Yes / 98"); only a carrier's form_only fills it.
     cells.add(("D8040", "ageLimit"))
+    # Age Limits the Excel doesn't list (tracker 12/17): Scaling Root Planing's,
+    # beside its Quads, D6010's and the full-time student row's.
+    cells |= {("D4341", "ageLimit"), ("D6010", "ageLimit"), (STUDENT_AGE_ROW, "ageLimit")}
     # The question rows' code cells and the PAs row's Percentage (fill
     # reports, 12/15; `_question_row_cells`).
     cells |= {(question, column) for question, column, _codes in QUESTION_ROW_CELLS}
@@ -1358,14 +1406,14 @@ def _pct_state(value) -> bool | None:
     return None if n is None else float(n) > 0
 
 
-def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
+def _covered_answers(questions: list, grid: list, blank: tuple = ()) -> tuple[list, list]:
     """
     Yes/No rows Jefferson's form asks that the portal answers through
     coverage: "Is Orthodontics / Endodontic Treatment / Periodontic Treatment
     / Oral Surgery a Covered Benefit?", and the covered column of the D8080
     and D8090 rows. Yes when any of the codes is covered above 0%, No when
     every code the portal states is Not Covered / 0. A carrier's own answer
-    is kept.
+    is kept. The covered column of the codes in `blank` is left empty.
     """
     pct = {g["code"]: g["value"] for g in grid if g["column"] == "percentage"}
     asked = {q["question"] for q in questions}
@@ -1382,13 +1430,13 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
     have = {(g["code"], g["column"]) for g in grid}
     for code in COVERED_ROWS:
         state = _pct_state(pct.get(code))
-        if state is None or (code, "covered") in have:
+        if state is None or (code, "covered") in have or code in blank:
             continue
         grid.append({"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
                      "source": f"{code.lower()} coverage", "label": f"{code} covered benefit?"})
     for code, labels in COVERAGE_CELLS.items():
         state = _pct_state(pct.get(code))
-        if state is None or (code, "covered") in have:
+        if state is None or (code, "covered") in have or code in blank:
             continue
         item = {"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
                 "source": f"{code.lower()} coverage", "label": f"{code} Coverage"}

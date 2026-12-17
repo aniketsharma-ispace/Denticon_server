@@ -66,7 +66,8 @@ def test_not_covered_is_not_touched(mod):
 
 
 def test_star_d0230():
-    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") == "Frequency not available"
+    # "Limited by other services performed on same date" is 1X1Day on Star's D0230 (tracker 12/17).
+    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") == "1X1Day"
 
 
 # Waiting periods: Smile's DD INS reader ported to Star (12/02). A Basic row
@@ -82,9 +83,9 @@ def test_waiting_period_rows(mod):
     assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
 
 
-# Star: "Is D8090 … a covered benefit?" follows D8090's % (as Star's Toolkit
-# and DD MO), 12/02.
-@pytest.mark.parametrize("pct,want", [("50%", "Yes"), ("0%", "No")])
-def test_star_d8090_covered(pct, want):
+# Star: "Is D8090 … a covered benefit?" followed D8090's % (12/02); left blank
+# on DD INS and the Toolkit since the tracker of 12/17.
+@pytest.mark.parametrize("pct", ["50%", "0%"])
+def test_star_d8090_covered_left_blank(pct):
     p = star.build_prefill(_export([_proc("D8090", pct, NO_LIMIT)]), "In")
-    assert [g["value"] for g in p["grid"] if g["code"] == "D8090" and g["column"] == "covered"] == [want]
+    assert [g["value"] for g in p["grid"] if g["code"] == "D8090" and g["column"] == "covered"] == []
