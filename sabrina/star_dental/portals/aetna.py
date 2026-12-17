@@ -563,9 +563,11 @@ def _apply_aetna_output_rules(data, normalized):
             if meta.get('family_deductible_present')
             else _triple_individual_deductible(individual_ded)
         )
+        # No family deductible on the site: Family Met Amount takes the
+        # individual deductible's used amount (BPO 12/17, Star Aetna).
         family_paid = (
             data.get('family_ded_paid')
-            if meta.get('family_deductible_present') else '-'
+            if meta.get('family_deductible_present') else individual_paid
         )
         ded_prev = ded_diag = '-'
     else:

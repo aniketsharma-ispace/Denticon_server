@@ -215,7 +215,49 @@ def form_only(view: dict, values: dict) -> list[dict]:
                                  ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             add(f"insuranceDetails.{name}", {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
                 "plan", key, label)
+
+    # FAMILY MAX / FAMILY MAX USED (BPO 12/17): Aetna's Family maximum where
+    # the site lists one, else 0.
+    fam_max = next((r for r in network.get("maximums") or []
+                    if isinstance(r, dict) and "family" in str(r.get("coverage") or "").lower()
+                    and "ortho" not in str(r.get("type") or "").lower()), None)
+    from ...prefill import _money
+    total = _money((fam_max or {}).get("amount")) if fam_max else None
+    used = None
+    if total is not None:
+        left = _money(fam_max.get("remaining"))
+        try:
+            used = _money(str(float(total) - float(left))) if left is not None else None
+        except ValueError:
+            used = None
+    out.append({"name": "insuranceDetails.familyMaxAmount", "value": total or "0", "level": "plan",
+                "source": "maximums[Family]" if total else "default 0", "label": "FAMILY MAX"})
+    out.append({"name": "benefitsInfo.familyMaxUsed", "value": used or "0", "level": "appointment",
+                "source": "maximums[Family]" if used else "default 0", "label": "FAMILY MAX USED"})
+
+    # D9944 Bruxism only? (BPO 12/17): Yes when the site covers D9944, No
+    # when it lists D9944 as not covered; blank when D9944 isn't on the page.
+    d9944 = _service_rows(raw).get("D9944")
+    if d9944 is not None:
+        from shared.portals.aetna import _aetna_row_covered
+        out.append({"question": "D9944Bruxismonly?",
+                    "value": "Yes" if _aetna_row_covered(d9944) else "No", "level": "plan",
+                    "source": "service_level_benefits[D9944]", "label": "D9944 Bruxism only?"})
     return out
+
+
+def form_frequency(value) -> str | None:
+    """
+    Aetna's frequency in days, as the form's option (BPO 12/17, Xray_Bitewings):
+    "1 Unit, per 150 Days PER FULL MOUTH." -> 1X150Days. Every other wording
+    is left to the shared reading (None).
+    """
+    from shared.portals.aetna import _aetna_frequency
+    text = str(value or "")
+    if not re.search(r"\bdays?\b", text, re.I):
+        return None
+    found = _aetna_frequency(text)
+    return found if found and found.endswith("Days") else None
 
 
 # The In / Out the operator picked on ClaimConnect's benefits page (extension
