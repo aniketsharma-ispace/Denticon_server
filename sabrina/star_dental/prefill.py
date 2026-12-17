@@ -583,11 +583,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # DD MO review, so the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
-# MetLife (user 12/17: "for percentage keep the same rule as we have in
-# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
-# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
-# percentage is 0%).
-ZERO_PERCENT_CARRIERS = ("metlife",)
+# MetLife fills by all of Smile's rules too (user 12/17: "make every MetLife of
+# every client as Smile Partners"; that morning only its 0% codes did): 0% is
+# NC, History NH where the portal gives no date, Age Limit 0 for a Not Covered
+# code, a $0 deductible is met. On MetLife only, Smile's 12/08 Prep or Seat
+# rule too (_major_not_covered).
+SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -700,12 +701,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     row, aliases = _ORTHO_COVERAGE_ROW
                     grid.append(dict(item, code=row, aliases=aliases))
 
-    smile_delta = carrier in SMILE_DELTA_CARRIERS
-    if smile_delta or carrier in ZERO_PERCENT_CARRIERS:
+    smile_rules = carrier in SMILE_RULE_CARRIERS
+    if smile_rules:
         grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
-    fields += _met_flags(values, zero_is_met=smile_delta)
+    fields += _met_flags(values, zero_is_met=smile_rules)
     reader = _hook(hooks, "form_only")
     if reader:
         try:
@@ -724,6 +725,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+    # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
+    if carrier == "metlife" and _major_not_covered(grid):
+        questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
+    fields = _relation_self_or_spouse(fields)
     grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
     for item in questions + grid:
         labels = _form_labels(item)
@@ -769,6 +774,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+# "Are Major Services Paid on Prep or Seat date?" and the client's own Prep /
+# Seat rows, by the spec key that reads them.
+_PREP_SEAT_KEYS = ("major_paid_on", "major_paid_prep", "major_paid_seat")
+
+
+def _major_not_covered(grid: list) -> bool:
+    """
+    D2740 filled as NC / 0%: Major is not covered, so Prep or Seat is left blank
+    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17).
+    """
+    return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+               (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+               for g in grid)
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
@@ -855,6 +875,25 @@ def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
                 continue
         fields.append(item)
     return fields
+
+
+# RELATION TO INSURED (BPO 12/17, Star only, every carrier): "if it's self in
+# web capture Self, if it's spouse capture Spouse - if it does not match leave
+# blank". A carrier's Child, Dependent or any other relation is not sent.
+_RELATIONS_KEPT = {"self": "Self", "spouse": "Spouse"}
+
+
+def _relation_self_or_spouse(fields: list[dict]) -> list[dict]:
+    """Relation to Insured only when the portal's relation is Self or Spouse."""
+    out = []
+    for f in fields:
+        if f["name"] == "demographic.relationToInsured":
+            kept = _RELATIONS_KEPT.get(str(f.get("value") or "").strip().lower())
+            if not kept:
+                continue
+            f = dict(f, value=kept)
+        out.append(f)
+    return out
 
 
 def _met_flags(values: dict, zero_is_met: bool = False) -> list[dict]:

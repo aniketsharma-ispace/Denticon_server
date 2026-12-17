@@ -707,11 +707,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # DD MO review, so the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
-# MetLife (user 12/17: "for percentage keep the same rule as we have in
-# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
-# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
-# percentage is 0%).
-ZERO_PERCENT_CARRIERS = ("metlife",)
+# MetLife fills by all of Smile's rules too (user 12/17: "make every MetLife of
+# every client as Smile Partners"; that morning only its 0% codes did): 0% is
+# NC, History NH where the portal gives no date, Age Limit 0 for a Not Covered
+# code, a $0 deductible is met. On MetLife only, Smile's 12/08 Prep or Seat
+# rule too (_major_not_covered).
+SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -816,10 +817,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
-    smile_delta = carrier in SMILE_DELTA_CARRIERS
-    if smile_delta or carrier in ZERO_PERCENT_CARRIERS:
+    smile_rules = carrier in SMILE_RULE_CARRIERS
+    if smile_rules:
         grid = _zero_percent_not_covered(spec, by_key, grid)
-    fields += _met_flags(values, zero_is_met=smile_delta)
+    fields += _met_flags(values, zero_is_met=smile_rules)
     grid_hook = _hook(hooks, "adjust_grid")
     if grid_hook:
         grid = grid_hook(grid)
@@ -853,6 +854,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     questions += _plan_questions(values, fields, grid, questions)
     grid = _adult_ortho(grid)
 
+    # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
+    if carrier == "metlife" and _major_not_covered(grid):
+        questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields, grid, questions, dropped = _to_riccobene(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
@@ -912,6 +916,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+# "Are Major Services Paid on Prep or Seat date?" and the client's own Prep /
+# Seat rows, by the spec key that reads them.
+_PREP_SEAT_KEYS = ("major_paid_on", "major_paid_prep", "major_paid_seat")
+
+
+def _major_not_covered(grid: list) -> bool:
+    """
+    D2740 filled as NC / 0%: Major is not covered, so Prep or Seat is left blank
+    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17).
+    """
+    return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+               (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+               for g in grid)
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:

@@ -1070,9 +1070,10 @@ def _tk_rel(rel):
     return field(star_prefill(export, ""), "demographic.relationToInsured")
 
 
-check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
+# Since 12/17 (BPO, every Star carrier): Self / Spouse only; a child is left blank.
+check("Star Toolkit: Relation to Insured Self / Spouse only (a child is left blank, 12/17)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
-      ["Self", "Spouse", "Child", "Child", None, None])
+      ["Self", "Spouse", None, None, None, None])
 check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
        ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
@@ -1255,9 +1256,9 @@ check("Star Aetna: with a family deductible, the family answers are the individu
       [field(_r_fam, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
 check("Star Aetna: ... and they are answered", field(_r_fam, "insuranceDetails.familyDeductibleAppliesPrev") is not None,
       True)
-check("Star Aetna: a child is Child in Star's options, not Dependent",
+check("Star Aetna: a child is left blank (Self / Spouse only, BPO 12/17)",
       field(star_prefill(dict(st_ae, selected_member={"name": "TEST PATIENT", "relationship": "Child"}), "In"),
-            "demographic.relationToInsured"), "Child")
+            "demographic.relationToInsured"), None)
 check("Star Aetna: an export stating no shared frequency answers none of them",
       [_q(r_star, q) for q in ("FMXandPanosharefreq?", "D0120andD0140sharefreq?")], [None, None])
 check("Star: COB wording mapped to the dropdown", star_pf._cob_option("Non-duplicating COB"), "Non-Duplicate")

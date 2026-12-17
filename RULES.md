@@ -1165,3 +1165,50 @@ User: "in metlife for percentage keep the same rule as we have in smile partners
 - **Not carried over (ask):** Smile's "D2740 0% / NC → Are Major Services Paid on Prep or Seat? blank" (every Smile carrier, 12/08) is in no other client.
 - **Stored scrapes:** 247 MetLife scrapes, all nine clients, master against this change; no new errors, only MetLife fills change. Smile unchanged. Star and Riccobene: No Frequency → NC on 2 cells each (the 0% "NA" rows). Jefferson: none (its MetLife already reads 0% + NA as Not Covered, 12/16). Eastern: NH 42, Age 0 12, NC 2 (24 fills). Pearl Street: Age 0 on 251 cells, 218 of them D9230 (nitrous, 0% on most MetLife plans; Pearl Street's form has its age cell), NH 59 (217 fills). Marquee: NH 50, Age 0 19 (16 fills). Willis: Age 0 57 (D6057 38), NH 11, NC 2 (43 fills). Affinity: NH 20, Age 0 12 (11 fills). Every new Age 0 / NH sits on a 0% code.
 - Tests: `tests/test_metlife_zero_pct_1217.py` (synthetic, all nine clients); the five "only what the portal states" tests now also check that MetLife's NH sits on 0% codes only.
+
+# MetLife, every client: all of Smile's MetLife rules [12/17]
+
+User, the afternoon of 12/17: "make every metlife of every client as smile partners. Made all rules to other clients for metlife as we have for smile partner". This extends the morning's 0% rule (section above) to every Smile MetLife rule, wherever the client's form has the item. Fill Form only; the MetLife audit is unchanged except where noted below. Smile itself is unchanged.
+- **Engines** (`sabrina/<client>/prefill.py`, all eight other clients): `ZERO_PERCENT_CARRIERS` is replaced by `SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)`. MetLife runs Smile's Not Covered rules on every code (NH where MetLife gives no date, Age 0, 0% → NC), and a $0 deductible is met (Yes). Before, the later five clients ran them on 0% codes only; `_zero_percent_as_smile` is removed. Cigna, Aetna, UCCI and Guardian are unchanged.
+- **D2740 0% / NC drops "Are Major Services Paid on Prep or Seat?"** (Smile's 12/08 rule) on Star, Jefferson, Riccobene and Eastern. The other four leave that question blank anyway (see below).
+- **MetLife folders:** `carriers/metlife/prefill.py` of Riccobene, Eastern, Pearl Street, Marquee, Willis and Affinity is now Smile's file, replacing Madhu's 12/07 copy of Jefferson's. `carriers/metlife/portal.py` is Smile's, plus each client's own value-transform tail. This brings:
+  - no deductible card → $0 deductible;
+  - no annual maximum → Yearly Max 99999 and Used 0;
+  - "1 per quadrant in any 60 month period" → 1X60Months;
+  - Ortho Used Amount above the maximum → the maximum;
+  - D1110 / D4910 share History above a combined limit of 0;
+  - "We cannot currently provide coverage information" → NC.
+- **Their `breakdown.py`:** on MetLife only, Ortho Deductible / Met is 0.00, and a missing family deductible card is 3 × the individual one (`_family_deductible_v2(derive_missing=is_metlife)`). These feed their MetLife audit too, as on Smile. Other carriers keep Madhu's blank.
+- **Star:** `carriers/metlife/` portal, prefill and vocabulary are now Smile's, with Star's own items kept: FORM_ONLY_SPEC, Plan Day, IND/FAMILY Prev/Diag from the footnote, OON default Yes, FAMILY MAX 0, and Dependent Age Limit? from the ortho child age. Changes:
+  - Frequencies in years are now plural (1X7Years; the panel matches Year and Years alike).
+  - SRP Quads is 4 when covered.
+  - D1110 / D4910 share History above limit 0.
+  - "Prophy and Perio maintenance share freq?" is No at limit 0 or "does not combine", and Yes otherwise.
+  - Star still sends no Ortho Payment Timing: its form has no such row.
+- **Jefferson:** MetLife's no-coverage-info rows now read NC instead of being dropped, and a plan with no annual maximum fills 99999 / Used 0.
+- **Kept per client (their own decisions):**
+  - Jefferson: Relation blank (BPO 12/17); Basic = D2160; D0274 "PER 1 PERIOD" → 1X1Year; child age bands; class waiting periods; copay %.
+  - Jefferson, Riccobene, Eastern, Pearl Street, Marquee: Ortho Maximum Covered is Yes / No on their forms, so Smile's "Lifetime" is not sent. Only Jefferson answers it, from its ortho codes.
+  - Riccobene: Age "Not Covered", NH on covered codes only (12/15).
+  - Pearl Street, Marquee, Willis, Affinity: confirmative (C) questions stay blank (Madhu 12/15): missing tooth, Prep / Seat, downgrades, preventive in maximum, ortho payment timing.
+  - Affinity: CALENDAR/FISCAL carries the month.
+  - Form words stay ("Seat" against Smile's "Seat Date").
+- **Stored scrapes** (247 MetLife, master against this change, all nine clients): no error changes, and Smile is unchanged.
+  - Fills changed: 247 on every client except Jefferson (41).
+  - NH: Pearl Street 2,460, Marquee 2,087, Eastern 1,321, Affinity 1,038, Willis 579.
+  - Age 0: 51 each on Eastern, Pearl Street, Marquee and Willis.
+  - On each of the six later clients:
+    - Ortho Deductible / Met 0 on 247 (240 on Pearl Street and Marquee).
+    - Family deductible on 39 (0 ×21, 150 ×14, 225 ×3, 300 ×1).
+    - Individual $0 deductible on 21, Met Yes on 28.
+    - 99999 / Used 0 on 17; per-quadrant / per-tooth frequencies on 4–10 cells; ortho used cap on 2 (Star too).
+  - Prep / Seat blank on 10 for Star, Jefferson, Riccobene and Eastern.
+  - Star: years plural on 1,488 cells; Quads 4 on 241; D4910 / D1110 history shared on 196; Prophy/Perio Yes → No on 31.
+  - Jefferson: Met Yes 28 + 28; 99999 / Used 0 on 17.
+
+# Star Dental (ClientID 19): Relation to Insured is Self or Spouse only, every carrier [12/17]
+
+User: "star dental - RELATION TO INSURED * if its self in web capture self, its its spouse capture spouse - if does not match leave blank". In `sabrina/star_dental/prefill.py`, `_relation_self_or_spouse` drops `demographic.relationToInsured` unless the carrier's reading is Self or Spouse, on every carrier. Child, Dependent, Student and Other are left blank. Star's MetLife already left Dependent blank (12/16); this extends that to the other carriers.
+- **Stored scrapes** (2,357 non-MetLife, master against this change): the only change is Relation Child → blank on 258 fills (Cigna 209, Toolkit 20, Aetna 14, DD NJ 8, DD MO 4, DD RI 3). Every other client and field is unchanged.
+- The panel fills Self only when the form's patient is the insured (`relationFromForm`). It never fills Child, so no extension change is needed.
+- Tests: `tests/test_metlife_all_smile_1217.py` (synthetic, 91 checks: every rule on all nine clients, Star's relation, and only MetLife joining Smile's rules). The client tests, `test_star_metlife_1216`, `test_ddmo_prefill_1130`, `test_star_ddnj` and `test_sabrina_prefill` are updated to match.
