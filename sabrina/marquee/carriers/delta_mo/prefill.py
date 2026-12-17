@@ -155,6 +155,11 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if relation else None,
         "appointment", "member_details.relationship", "Relation to Insured")
 
+    # INS PLAN NAME — the member details' plan name, as the portal prints it
+    # (fill report, 12/16: "MC2UDM4FH90XNSCV_69910005").
+    add("insuranceDetails.planName", str(member.get("plan_name") or "").strip(), "plan",
+        "member_details.plan_name", "INS Plan Name")
+
     # PLAN TYPE — "Delta Dental (PPO)" → PPO. Any other program is left to the user.
     if re.search(r"\bPPO\b", str(member.get("program_type") or ""), re.I):
         add("insuranceDetails.planType", "PPO", "plan", "member_details.program_type", "Plan Type")

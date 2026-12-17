@@ -250,6 +250,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _fill_report_1216(raw, values)
     return out
 
 
@@ -272,4 +273,80 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
             continue
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _pct_covered(value) -> bool | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if re.search(r"not\s*covered", text, re.IGNORECASE):
+        return False
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group()) > 0 if m else None
+
+
+def _subscriber_ortho_age(raw: dict) -> str | None:
+    """
+    The subscriber's ortho age limit: orthoAgeLimitConfig's subscriberMaxAge
+    for the export's network, less one ("subscriberMaxAge 19, Birth Day" is
+    the page's "covered for age 18 and under"), as Jefferson and Riccobene
+    read it. 99 and above is no ceiling (NAL). 0 or 1 (the subscriber has no
+    ortho) sends nothing: no age for what is not covered.
+    """
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    try:
+        top = int(str((config or {}).get("subscriberMaxAge")).strip())
+    except (TypeError, ValueError):
+        return None
+    if top >= 99:
+        return "99"
+    return str(top - 1) if top > 1 else None
+
+
+def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
+    """
+    Fields Marquee's 12/16 Toolkit fill report found blank although the
+    export states them: INS PLAN NAME, Subscriber Age Limit, the ortho "$/%"
+    and Amount Paid on Initial Install. Relation to Insured is form_only's and
+    History NH the engine's (Smile's port, 12/16).
+    """
+    from ...prefill import ORTHO_INITIAL_FIELD, ORTHO_MAX_UNIT_FIELD, subscriber_age_cell
+
+    out = []
+
+    def field(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    benefit = (raw.get("more_information") or {}).get("client_benefit_information") or {}
+    field("insuranceDetails.planName", str((benefit.get("display_fields") or {}).get("product") or "").strip(),
+          "plan", "client_benefit_information.product", "INS Plan Name")
+
+    if _pct_covered(values.get("ortho_coverage")):
+        age = _subscriber_ortho_age(raw)
+        if age:
+            out += subscriber_age_cell(age, "ortho_information.orthoAgeLimitConfig.subscriberMaxAge")
+        sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
+        pay = (sched.get("initialPayType") or {}) if isinstance(sched, dict) else {}
+        if str(pay.get("value") or "").strip().lower() == "percentage" or \
+                str(pay.get("code") or "").strip().upper() == "P":
+            field(ORTHO_MAX_UNIT_FIELD, "%", "appointment", "orthoPaymentSchedule.initialPayType", "$/% (ortho)")
+            pct = sched.get("initialPaymentPercent")
+            try:
+                pct = float(str(pct).replace("%", "").strip())
+            except (TypeError, ValueError):
+                pct = None
+            if pct and pct > 0:
+                field(ORTHO_INITIAL_FIELD, f"{pct:g}", "appointment",
+                      "orthoPaymentSchedule.initialPaymentPercent",
+                      "Ortho Amount or Percent Paid on Initial Install")
     return out

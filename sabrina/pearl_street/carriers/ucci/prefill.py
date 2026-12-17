@@ -135,4 +135,96 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
+    out += _fill_report_1216(view, export, meta, values)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _age_excluded_cells(view: dict) -> list[dict]:
+    """
+    A code UCCI prints as Covered No, "No Coverage Due to Age Limitation",
+    0% (the patient is past the code's age band): Percentage 0, as the page
+    shows (fill report, 12/16: D4346, D1351, D1354, D1510, D2991, D2930 /
+    D2931 "-> 0"; D8080 is the ortho Coverage "-> 0"), and "Frequency not
+    available" where no limitation states one (D1510). This client's team
+    reads the page's 0 (Smile's BPO, 11/25, leaves it blank: Smile's rule).
+    Only on this form's rows, its paired rows included.
+    """
+    from ... import prefill as engine
+
+    pair_codes = {c for _row, codes, _cols in getattr(engine, "_PAIR_ROWS", ()) for c in codes}
+
+    def has(code, column):
+        return code in pair_codes or column in (engine.FORM_GRID.get(code) or ("", set()))[1]
+
+    out = []
+    for proc in (view.get("benefit_coverage") or {}).get("procedures") or []:
+        if not (isinstance(proc, dict) and proc.get("_ucci_age_excluded")):
+            continue
+        code = str(proc.get("procedure_code") or "").upper()
+        target = "Coverage" if code == "D8080" else code
+        source = f"procedures.{code} (No Coverage Due to Age Limitation, 0%)"
+        if not str(proc.get("benefit_level") or "").strip() and has(target, "percentage"):
+            out.append({"code": target, "column": "percentage", "value": "0", "level": "plan",
+                        "source": source, "label": f"{target} · Percentage"})
+        if target != "Coverage" and not str(proc.get("frequency_limit") or "").strip() and has(code, "frequency"):
+            out.append({"code": code, "column": "frequency", "value": "Frequency not available", "level": "plan",
+                        "source": source, "label": f"{code} · Frequency"})
+    return out
+
+
+def _subscriber_ortho_age(export: dict) -> str | None:
+    """
+    Subscriber Age Limit? from D8080's "Canceled Enrollment Benefits Cease ~
+    Ortho Related" row that takes in subscribers: "All Members To Any Age" →
+    99 (NAL), "Student, Spouse, Selected Reserve & Irr Service Members ~ Age 23
+    And Older" → 23 (fill report, 12/16; the row the Dependent Age Limit
+    reads, team rule 11/17). A plan with only a "Dependent ~" row says nothing
+    of subscribers.
+    """
+    record = (export.get("procedures") or {}).get("D8080") or {}
+    for row in record.get("policy_details") or []:
+        if not isinstance(row, dict):
+            continue
+        kind, desc = str(row.get("type") or "").lower(), str(row.get("description") or "")
+        low = desc.lower()
+        if "canceled enrollment" not in kind or "ortho" not in low:
+            continue
+        if not re.search(r"\ball\s+members\b|\bspouse\b|service\s+members?\b|\bsubscriber", low):
+            continue
+        m = re.search(r"age\s+(\d{1,3})\s+and\s+older", low)
+        if m:
+            return m.group(1)
+        if re.search(r"to\s+any\s+age", low):
+            return "99"
+    return None
+
+
+def _initial_pay_percent(export: dict) -> str | None:
+    """D8080's Reimbursement Method "25% Initial Pay ~ Quarterly Payments …" → 25."""
+    record = (export.get("procedures") or {}).get("D8080") or {}
+    for row in record.get("policy_details") or []:
+        if not isinstance(row, dict) or "reimbursement method" not in str(row.get("type") or "").lower():
+            continue
+        m = re.search(r"(\d+(?:\.\d+)?)\s*%\s*initial\s+pay", str(row.get("description") or ""), re.IGNORECASE)
+        if m:
+            return f"{float(m.group(1)):g}"
+    return None
+
+
+def _fill_report_1216(view: dict, export: dict, meta: dict, values: dict) -> list[dict]:
+    """
+    Fields Pearl Street's 12/16 UCCI fill report found blank although the
+    export states them: age-excluded codes' 0 and Subscriber Age Limit.
+    """
+    from ...prefill import subscriber_age_cell
+
+    out = _age_excluded_cells(view)
+    if meta.get("ortho_covered") != "No":
+        age = _subscriber_ortho_age(export)
+        if age:
+            out += subscriber_age_cell(age, "procedures.D8080.policy_details (Canceled Enrollment)")
     return out

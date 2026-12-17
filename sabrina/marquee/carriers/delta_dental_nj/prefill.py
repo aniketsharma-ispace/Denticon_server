@@ -183,4 +183,35 @@ def form_only(view: dict, values: dict) -> list[dict]:
         out.append({"question": "AreMajorServicesPaidonPreporSeatdate?", "value": seat,
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
+    out += _no_ortho_deductible(values.get("_raw") or {})
     return out
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _ortho_row(raw: dict) -> dict | None:
+    """The Eligible Benefits table's Orthodontics row."""
+    for block in raw.get("eligible_benefits") or []:
+        for row in (block or {}).get("rows") or [] if isinstance(block, dict) else []:
+            if isinstance(row, dict) and str(row.get("benefit_class") or "").strip().lower() == "orthodontics":
+                return row
+    return None
+
+
+def _no_ortho_deductible(raw: dict) -> list[dict]:
+    """
+    ORTHODONTICS DED AMOUNT / ORTHO DED MET AMOUNT 0 where the Orthodontics
+    row covers ortho (plan pays above 0%) and says Deductible "No" (fill
+    report, 12/16: "orthodontics deductible 'No' -> 0").
+    """
+    row = _ortho_row(raw)
+    if not row or str(row.get("deductible") or "").strip().lower() != "no":
+        return []
+    m = re.search(r"\d+(?:\.\d+)?", str(row.get("plan_pays") or ""))
+    if not m or float(m.group()) <= 0:
+        return []
+    return [{"name": name, "value": "0", "level": "appointment",
+             "source": "eligible_benefits[Orthodontics].deductible (No)", "label": label}
+            for name, label in (("benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
+                                ("benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount"))]

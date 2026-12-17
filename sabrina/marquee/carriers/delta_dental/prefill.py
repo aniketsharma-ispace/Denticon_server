@@ -284,6 +284,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _fill_report_1216(raw, values)
     return out
 
 
@@ -339,3 +340,69 @@ def waiting_periods(view: dict) -> list[dict]:
 # covered keeps Frequency NC and Percentage 0, as every other code (AI
 # Extension Findings 12/03, Apps 363880 / 353217 / 351299; user 12/03). This
 # replaces 11/26's blank Percentage, so the 11/26 `adjust_grid` hook is gone.
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _subscriber(raw: dict) -> dict | None:
+    """The family list's member whose Member type is Subscriber."""
+    for member in (raw.get("tabs") or {}).get("family_members") or []:
+        if not isinstance(member, dict):
+            continue
+        kind = str((member.get("static_fields") or {}).get("Member type") or "")
+        if re.fullmatch(r"\s*subscriber\s*", kind, re.IGNORECASE):
+            return member
+    return None
+
+
+def _ortho_no_age_limit(raw: dict) -> bool:
+    """
+    The "Orthodontic Age Limit" provision says adults have ortho with no age
+    limit ("Click here for age limits.;Child and adult ;no age limit").
+    """
+    tab = (raw.get("tabs") or {}).get("plan_provisions") or []
+    rows = tab.get("rows") if isinstance(tab, dict) else tab
+    for row in rows or []:
+        if not isinstance(row, dict) or "orthodontic age limit" not in str(row.get("provision_name") or "").lower():
+            continue
+        text = str(row.get("description") or "").lower()
+        return bool(re.search(r"\badult", text) and re.search(r"no\s+age\s+limit", text))
+    return False
+
+
+def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
+    """
+    Fields Marquee's 12/16 DD INS fill report found blank although the export
+    states them: INS PLAN NAME, INSURED FIRST / LAST NAME and DOB (the family
+    list's Subscriber), and Subscriber Age Limit (NAL when the ortho age
+    provision covers adults with no age limit).
+    """
+    from ...prefill import subscriber_age_cell
+
+    out = []
+
+    def field(name, value, level, source, label):
+        if value:
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    field("insuranceDetails.planName", str((raw.get("primary_patient") or {}).get("plan") or "").strip(),
+          "plan", "primary_patient.plan", "INS Plan Name")
+
+    subscriber = _subscriber(raw)
+    if subscriber:
+        names = str(subscriber.get("name") or "").split()
+        if len(names) >= 2:
+            field("demographic.insuredFirstName", names[0], "appointment",
+                  "tabs.family_members[Subscriber].name", "Insured First Name")
+            field("demographic.insuredLastName", names[-1], "appointment",
+                  "tabs.family_members[Subscriber].name", "Insured Last Name")
+        dob = str((subscriber.get("static_fields") or {}).get("Date of birth") or "").strip()
+        if re.fullmatch(r"\d{2}/\d{2}/\d{4}", dob):
+            field("demographic.insuredDob", dob, "appointment",
+                  "tabs.family_members[Subscriber].Date of birth", "Insured Dob")
+
+    if _ortho_covered(values) and _ortho_no_age_limit(raw):
+        out += subscriber_age_cell("99", "plan_provisions (Orthodontic Age Limit: no age limit)")
+    return out

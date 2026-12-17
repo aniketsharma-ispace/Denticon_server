@@ -1054,3 +1054,70 @@ User 12/16, after a comparison of Smile with the eight other Fill Form clients o
 - **Delta only:** NH, Age 0, "$0 is met" and "0% is NC" are engine rules, switched on by `SMILE_DELTA_CARRIERS` (`prefill.py`) for `delta_dental`, `delta_toolkit` and `delta_mo`. Aetna, Cigna, MetLife, UCCI, Guardian, DD NJ and DD RI are unchanged.
 - **On hold (user):** DD INS waiting-period rows for Endo, Ortho, Perio and O.S, until the other forms' "Applies To" options are known.
 - **Smile's own, not ported:** default SRP Quads, default Seat Date, DD MO's payer ID and address, $0 for an ortho maximum the portal doesn't list, D4910 inheriting D1110's frequency.
+
+# Marquee (ClientID 12) and Pearl Street (ClientID 16): fill reports, fields left blank [12/16]
+
+Source: `Material/Sabrinaa Int/MARQUEE PREFILL UNFILLED FIELDS.zip` and `PEARL PREFILL UNFILLED FIELDS.zip` (12/16): the Aetna, Cigna, DD INS, DD MO, DD NJ, DD RI, Toolkit and UCCI reports for each client, with their exports. Marquee / Pearl Street only: `sabrina/{marquee,pearl_street}/prefill.py` and their `carriers/{delta_toolkit,ucci,delta_dental_nj,delta_dental_ri}/prefill.py`; Marquee's `carriers/{delta_dental,delta_mo}/prefill.py`; Pearl Street's `portals/delta_toolkit.py` and `portals/ucci.py`, which the audit reads too. Tests: `tests/test_marquee_pearl_1216.py` (synthetic). The 12/15 "two-code rows stay blank" checks in `test_marquee_1215.py` / `test_pearl_street_1215.py` now check the 12/16 rows below.
+
+Madhu's 12/15 decisions stand: every confirmative (C) question and Covered column stays blank, and the fill uses only what the export states. The exception is the three Delta carriers (DD INS, Toolkit, DD MO), which fill as Smile since the section above. A blank-list item with no column ("D0431", "Recement Crown D2920", "Perio Maintenance D4910 %") is the row's Covered column, so it stays blank.
+
+- **Both clients (engine):**
+  - **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?:** the individual answers. A carrier's own family answer (Cigna's) is kept.
+  - **ORTHODONTICS DED AMOUNT / ORTHO DED MET AMOUNT 0:** applies when the plan has no deductible at all (individual 0, family 0 or not stated) and the ortho Coverage is filled, whether covered or 0 (Toolkit / UCCI). Lifetime Maximum / Used 0 for ortho not covered stays with the carriers that say the plan has no ortho (DD INS 12/03, DD RI below). An ortho Coverage of 0 can be the patient's age (DD MO "Dependents through age 18" for a spouse), where the plan maximum is not 0.
+  - **PAs - D0220 and D0230 % ?:** read off D0220, else D0230. Marquee's row takes the % only; Pearl Street's row takes % and Frequency.
+- **Marquee:**
+  - **INS PLAN NAME** comes from each carrier's own field:
+    - Toolkit: the product ("Delta Dental PPO (Point-of-Service)");
+    - DD INS: `primary_patient.plan`;
+    - DD MO: `plan_name`;
+    - UCCI: the group, which is the only plan name UCCI prints ("FEDVIP HIGH OPTION").
+  - **ORTHO-PAYMENT TIMING:** it is on the form after all; the option list was empty, so Quarterly was dropped. The options and the carriers' "Semi Yearly" / "One Time" names are Pearl Street's, so DD INS's "paid within 12 months" → Yearly (section above) reaches this form too.
+  - **The ortho "$/%" and "Ortho Amount or Percent Paid on Initial Install":**
+    - Toolkit: initialPayType Percentage gives %, and initialPaymentPercent gives 30.
+    - UCCI: D8080's "25% Initial Pay" gives % and 25.
+    - The panel finds both fields by their labels.
+  - **INSURED FIRST NAME / LAST NAME / Insured Dob (DD INS):** taken from the family list's Subscriber.
+- **Pearl Street:**
+  - **Rows naming two codes:** D2930/D2931, D9910/D9911 and the six denture pairs are filled per column only when every code that states the column says the same. They stay blank when the codes differ (DD MO: D2930 1XLifetime, D2931 1X60Months).
+  - **Endodontics:** D3310's % and Frequency.
+  - **Periodontics:** the % that D4260, D4266 and D4341 share. It stays blank when they differ (DD RI: SRP 100%, surgery 80%).
+  - A carrier's own cell for one of the codes is that code's reading (DD RI's "Frequency not available").
+  - **D4910's Frequency / History** go on D4910_Shared_Freq_Prophy (Sabrina007). Until now they were dropped.
+  - **D4341 Perio Scaling LL / LR / UL / UR History:** NH when D4341's History is NH.
+  - **EMPLOYER NAME:** the group name (Pearl Street's Excel: "Need to confirm Group name").
+- **DD Toolkit:**
+  - **Relation to Insured and History NH (both clients):** these come from Smile's port (section above). The 12/16 reports' NO_HISTORY_ON_FILE codes are all among the cells its NH rule fills (179 stored Toolkit scrapes, no difference).
+  - **Subscriber Age Limit (both clients):** orthoAgeLimitConfig's subscriberMaxAge less one ("19" → 18). 99 and above gives NAL. 0 gives nothing (the subscriber has no ortho).
+  - **Denture sentence (Pearl Street's reader):** "Full and partial dentures are limited to once in a five year period" now governs D5120, D5130, D5140, D5211, D5225 and D5226 as it did D5110 and D5212 (1X5Years). The "Partials" row (D5120) changes from Frequency not available to 1X5Years.
+  - **D4910's Frequency (Pearl Street):** D1110's, only when D4910 states none and its service dates are exactly D1110's (the portal counts both under one limit). Otherwise Jefferson's 12/07 rule holds: D4910 keeps its own.
+- **UCCI:**
+  - **Age-excluded codes (both clients):** a code printed Covered No, "No Coverage Due to Age Limitation", 0% now gets Percentage 0, as the reports ask:
+    - Marquee D4346;
+    - Pearl Street D1351, D1354, D1510, D2991 and D2930/D2931;
+    - D8080 gives the ortho Coverage 0;
+    - "Frequency not available" where no limitation states one (D1510).
+    - Smile's BPO rule (11/25) leaves these blank. That rule is Smile's own.
+  - **Subscriber Age Limit (both clients):** read from D8080's "Canceled Enrollment … Ortho Related" row that takes in subscribers. "All Members To Any Age" gives NAL; "Student, Spouse, Selected Reserve & Irr Service Members ~ Age 23 And Older" gives 23. A plan with only a "Dependent ~" row gives nothing.
+  - **D2991 Age Limit (Pearl Street's reader):** "Ages 1 Thru 6 ~ … Ages 7 Thru 12" gives 12, the last age covered.
+- **DD INS (Marquee):** Subscriber Age Limit NAL when the Orthodontic Age Limit provision reads "Child and adult ;no age limit" and ortho is covered.
+- **DD NJ (both clients):** ortho Ded / Ded Met 0 when the Eligible Benefits Orthodontics row pays above 0% and reads Deductible "No".
+- **DD RI (both clients):**
+  - Jefferson's 12/15 readings carry over. A NOT COVERED code gets Frequency NC (D6058, which the scraper had written as "Frequency not available"). A LOOKUP UNAVAILABLE code whose frequency reads NC gets Percentage 0 (D9223, D9610, D3220).
+  - **Lifetime Maximum / Ortho Used 0:** applies when there is no orthodontic maximum row and every D80xx code is NOT COVERED.
+- **Stored scrapes** (2,588 in `data/scrapes.db`, before vs after, per client): no new errors (the same 4 Guardian answers without benefits fail as before). Every change adds a value; none changes a value already sent, except DD RI's 1 "No Frequency" → NC (D2160, NOT COVERED) and Toolkit's 166 Pearl Street "Partials" → 1X5Years-type readings.
+  - Both clients: the family flags on most scrapes; PAs % on about 2,500; ortho Ded/Met 0 (Aetna 128, DD INS 56, Toolkit 53, UCCI 36, DD NJ 20, MetLife 7); DD RI ortho Max/Used 0 on 3; Toolkit Subscriber Age on 113 (Relation on 176 and NH on 7 codes before Smile's port took them over); UCCI age-excluded 0s (D1510 65, D1351 66 on Pearl Street, Coverage 28), Subscriber Age on 51.
+  - Marquee: INS PLAN NAME (DD INS 376, Toolkit 168, UCCI 80, DD MO 40); ORTHO-PAYMENT TIMING on 451; insured name / DOB on 378 DD INS; ortho $/% and initial payment on 112 Toolkit and 59 UCCI.
+  - Pearl Street: EMPLOYER NAME on 2,564 (the group name as each portal states it); the paired rows, Endodontics and Periodontics on most scrapes; Sabrina007 on most; SRP quadrants NH where D4341 is NH (about 1,900).
+  - Odd-looking values traced to the portal, kept: DD INS D2930/D2931 1X3Months ("one crown procedure per tooth within a 3 month period"), DD MO PAs 13X1Year ("13 per Calendar Year"), DD INS PAs "Pre-D" (D0220 "Benefit is based on professional determination"). Aetna's unreadable D4910 frequency ("2 Units, for 1 Calendar Year PER FULL MOUTH.", 4 scrapes) and MetLife's "NOT AVAILABLE" relines (2) are the readers' output Marquee already sent.
+  - **DD INS D2930/D2931 Age Limit "16" (332 scrapes):** D2930 reads "Child up to and not including age 16" and D2931 "16 years and older". DD INS's reader records both as 16 (the sheet's convention), so the codes agree although one is a ceiling and the other a floor. Left as is for the user to decide.
+- **Left for the user:**
+  - **Pearl Street Aetna, 37.8% filled:** the server sends a full grid for this export. On the page, the four specialty tabs got nothing, and NH, 99 and a date were "not accepted" (Cigna on the same form took them). The panel fills as soon as IN OR OON is picked, and Sabrina resets the form after that change. This needs an extension change (wait, then fill); re-run the fill.
+  - DD INS dates outside the frequency window are not written (D0330 03/04/2019); NH on empty DD RI history (DD MO's now fills, Smile's port); D2991 "Not Covered" age (DD NJ). Madhu's "only what the export states" rule stands for these carriers.
+  - **Marquee DD MO Dependent Age Limit 0:** Smile's port writes 0 on the ortho age row when ortho Coverage is 0. On DD MO, Coverage 0 can be the patient's age, not the plan's: a spouse on a plan covering "Dependents through age 18" (12/16 report: 18 before, 0 now).
+  - Full Time Student and Timely Filing: the inputs are not known.
+  - Pearl Street's "$/%" offers only Mandatory / Suggested.
+  - COB "Carveout": the form has no such option.
+  - DD MO's "12 month wait Replacement Prosthetics" is a replacement-only wait, so the waiting-period rows are left blank.
+  - The DD INS ortho deductible $25 is the PPO row; the scrape is out-of-network, and its deductible lists no Orthodontics.
+  - DD RI D5130/D5140: the codes' frequency is N/A, so DD RI's rule gives "Frequency not available". The report reads 1X60Months from the dentures benefit text.
+  - Relation "Self" (Marquee DD MO) and "Dependent" (Pearl Street UCCI) were already on the form. The server sends Spouse, but the panel keeps a filled field.

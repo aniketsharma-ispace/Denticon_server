@@ -88,8 +88,18 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # 12/10) is D4910's own limit.
     "D4910": ("periodontal prophylaxes", "periodontal maintenance", "periodontal cleanings"),
     "D5110": ("full and partial dentures", "dentures"),
+    # Pearl Street's paired denture rows (D5110/D5120, D5130/D5140, D5211/D5212,
+    # D5225/D5226; Toolkit fill report 12/16): "Full and partial dentures are
+    # limited to once in a five year period" governs each code as it does
+    # D5110 / D5212.
+    "D5120": ("full and partial dentures", "dentures"),
+    "D5130": ("full and partial dentures", "dentures"),
+    "D5140": ("full and partial dentures", "dentures"),
+    "D5211": ("full and partial dentures", "partial dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
+    "D5225": ("full and partial dentures", "partial dentures"),
+    "D5226": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
     # eight-year period" is the bridges' limit too (12/15, appt 376168:
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).

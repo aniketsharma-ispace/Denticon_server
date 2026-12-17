@@ -102,8 +102,11 @@ check("D4910's % only on Sabrina007, its Frequency / History only on the D4910 s
 check("no C question and no Covered cell on any carrier (every C question blank)",
       {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
        for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
-check("PAs D0220 and D0230 (two codes) stays blank",
-      {c for c, r in results.items() if any(g["code"] == "D0230" for g in r["grid"])}, set())
+# 12/16 fill reports: the PAs row is read off D0220, else D0230 (it was blank
+# on every carrier); its % only, the row has no Frequency on Marquee's form.
+check("PAs D0220 and D0230 %: read off D0220, else D0230, its % only (12/16)",
+      {(g["column"], g["source"]) for r in results.values() for g in r["grid"] if g["code"] == "D0230"},
+      {("percentage", "pas_d0220_d0230")})
 check("no ORTHO MAXIMUM COVERED (C), PLAN TYPE or CALENDAR/FISCAL YEAR (not on the form)",
       {c for c, r in results.items() for f in r["fields"]
        if f["name"] in ("benefitsInfo.orthoMaximumCovered", "insuranceDetails.calendarorfiscal",

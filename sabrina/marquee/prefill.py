@@ -81,7 +81,24 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planType":                    ["PLAN TYPE"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
+    # On Marquee's form (12/16 Toolkit / UCCI / DD INS / DD MO fill reports).
+    "insuranceDetails.planName":                    ["INS PLAN NAME*"],
+    "insuranceDetails.orthoPaymentTiming":          ["ORTHO-PAYMENT TIMING*"],
 }
+# "Ortho-Amount-or-Percent Paid on Initial Install": its input name is not
+# known, so the panel finds it by its label.
+ORTHO_INITIAL_FIELD = "insuranceDetails.orthoInitialPayment"
+FIELD_LABELS[ORTHO_INITIAL_FIELD] = ["*Paid on Initial Install*"]
+# The ortho "$/%" beside it (Toolkit "initialPayType Percentage", UCCI "25%
+# Initial Pay" → %): as on Jefferson's and Riccobene's forms, the panel finds
+# it by its "$/%" label, a label of symbols only.
+ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
+FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
+# INSURED FIRST NAME / LAST NAME / Insured Dob (DD INS fill report, 12/16):
+# Sabrina's own input names (the extension reads them to tell Self).
+FIELD_LABELS["demographic.insuredFirstName"] = ["INSURED FIRST NAME*"]
+FIELD_LABELS["demographic.insuredLastName"] = ["INSURED LAST NAME*"]
+FIELD_LABELS["demographic.insuredDob"] = ["Insured Dob*", "INSURED DOB*"]
 
 # Read for the form only (the sheet doesn't print them).
 FORM_ONLY_SPEC: list[dict] = [
@@ -103,6 +120,11 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": "pct_basic"},
     {"key": "pct_major_class", "label": "Major class %",      "kind": "pct", "section": "Plan Provisions",
      "portal": "pct_major"},
+    # PAs - D0220 and D0230 % ?: the sheet row names two codes, so its spec row
+    # reads nothing (portal None, every carrier). Read here off D0220, else
+    # D0230, as Jefferson's row is (12/16 fill reports: blank on every carrier).
+    {"key": "pas_d0220_d0230", "label": "PAs - D0220 and D0230 % ?", "kind": "pct",
+     "section": "Coverage by CDT Code", "portal": ("code", "D0220", "D0230"), "form_row": "D0230"},
 ]
 
 
@@ -212,8 +234,11 @@ GRID_ROWS: dict[str, tuple[str, str]] = {
 }
 
 # ORTHO-PAYMENT TIMING: a carrier's reading, when it is one of the form's options.
-# No ORTHO-PAYMENT TIMING on Marquee's form.
-ORTHO_PAYMENT_OPTIONS: tuple = ()
+# Marquee's form has it after all (12/16 Toolkit / UCCI fill reports: blank,
+# "Quarterly"); the options are Pearl Street's (the same Sabrina dropdown).
+ORTHO_PAYMENT_OPTIONS = ("Bill", "Monthly", "Quarterly", "Semi", "Yearly", "OneTime", "STR")
+# The carriers' names for two of them, as on Pearl Street (12/16).
+_ORTHO_PAYMENT_NAMES = {"semi yearly": "Semi", "one time": "OneTime"}
 
 _ORTHO_COVERAGE_KEY = "ortho_coverage"
 ROW_LABELS: dict[str, list[str]] = {}
@@ -797,6 +822,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
+    fields = _family_mirrors(fields)
+    fields += _ortho_amounts(fields, grid, values)
+
     fields, grid, questions, dropped = _to_marquee(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
     for item in grid + questions:
@@ -1001,6 +1029,74 @@ def _met_flags(values: dict, zero_is_met: bool = False) -> list[dict]:
     return out
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORTS — readings every carrier shares
+# ══════════════════════════════════════════════════════════════════════════════
+
+_FAMILY_MIRRORS = (
+    ("insuranceDetails.individualDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesPrev",
+     "Family Preventative?"),
+    ("insuranceDetails.individualDeductibleAppliesDiag", "insuranceDetails.familyDeductibleAppliesDiag",
+     "Family Diagnostic?"),
+)
+
+
+def _family_mirrors(fields: list[dict]) -> list[dict]:
+    """
+    FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the portals state once whether
+    the deductible applies to preventive / diagnostic work, for the plan's
+    deductible, so the family answers are the individual ones (DD RI, Toolkit,
+    UCCI and Aetna fill reports, 12/16: "same as IND"; Riccobene's reading,
+    12/15). A carrier's own family answer (Cigna's, from the family
+    deductible's classes) is kept.
+    """
+    by_name = {f["name"]: f for f in fields}
+    out = list(fields)
+    for ind, fam, label in _FAMILY_MIRRORS:
+        src = by_name.get(ind)
+        if src and fam not in by_name and src.get("value") in ("Yes", "No"):
+            out.append({"name": fam, "value": src["value"], "level": src.get("level", "plan"),
+                        "source": f'{src.get("source")} (same as individual)', "label": label})
+    return out
+
+
+def _ortho_amounts(fields: list[dict], grid: list[dict], values: dict) -> list[dict]:
+    """
+    ORTHODONTICS DED AMOUNT / ORTHO DED MET AMOUNT 0 on a plan with no
+    deductible at all (individual deductible 0, family 0 or not stated), once
+    the export says anything of ortho (the ortho Coverage % is filled, covered
+    or 0): Toolkit / UCCI fill reports, 12/16: "no deductible on the plan
+    (IND / FAMILY already show 0)". Only where the carrier read nothing.
+
+    Lifetime Maximum / Used 0 for ortho not covered stays with the carriers
+    that say the plan has no ortho (DD INS 12/03, DD RI 12/16): an ortho
+    Coverage of 0 can also be this patient's age or relationship (DD MO
+    "Dependents through age 18" for a spouse), where the plan's maximum is
+    not 0.
+    """
+    have = {f["name"] for f in fields}
+    cover = next((g["value"] for g in grid if g["code"] == "Coverage" and g["column"] == "percentage"), None)
+    if _pct_state(cover) is None:
+        return []
+    ind, fam = _money(values.get("indiv_ded") or ""), _money(values.get("family_ded") or "")
+    if ind is None or float(ind) != 0 or (fam is not None and float(fam) != 0):
+        return []
+    return [{"name": name, "value": "0", "level": "appointment", "source": "plan has no deductible",
+             "label": label}
+            for name, label in (("benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
+                                ("benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount"))
+            if name not in have]
+
+
+def subscriber_age_cell(value, source: str) -> list[dict]:
+    """Subscriber Age Limit? as a carrier reads it: 99 / no ceiling → NAL, an age as stated."""
+    age = _row_age(value) if value not in (None, "") else None
+    if not age:
+        return []
+    return [{"code": "SubscriberAgeLimit?", "column": "ageLimit", "value": age, "level": "plan",
+             "source": source, "label": "Subscriber Age Limit?"}]
+
+
 def member_key(portal_raw: dict) -> tuple[str | None, str | None]:
     """(member ID, patient DOB) the portal states, for matching a stored scrape to a form."""
     from shared.scrape_store import norm_dob
@@ -1052,6 +1148,7 @@ def _to_marquee(fields: list, grid: list, questions: list) -> tuple[list, list, 
     for q in questions:
         if q["question"] == "OrthoPaymentTiming":
             v = str(q.get("value") or "").strip()
+            v = _ORTHO_PAYMENT_NAMES.get(v.lower(), v)
             hit = next((o for o in ORTHO_PAYMENT_OPTIONS if o.lower() == v.lower()), None)
             if hit and "insuranceDetails.orthoPaymentTiming" not in {f["name"] for f in out_fields}:
                 out_fields.append({"name": "insuranceDetails.orthoPaymentTiming", "value": hit, "level": "plan",
