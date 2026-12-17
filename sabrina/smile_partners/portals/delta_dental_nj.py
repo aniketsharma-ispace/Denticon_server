@@ -1090,12 +1090,19 @@ def _apply_dd_nj_output_rules(data, normalized):
     # deductible is three times the individual, and whatever has been used
     # against the individual counts for the family too.
     financials = ((normalized.get('metlife_data') or {}).get('financials') or {})
-    individual = str((financials.get('deductible_ind') or {}).get('total') or '').strip()
-    family = str((financials.get('deductible_fam') or {}).get('total') or '').strip()
+    individual_data = financials.get('deductible_ind') or {}
+    family_data = financials.get('deductible_fam') or {}
+    individual = str(individual_data.get('total') or '').strip()
+    family = str(family_data.get('total') or '').strip()
+    if not str(individual_data.get('used') or '').strip():
+        data['indiv_ded_paid'] = '\u2014'
+    if not str(family_data.get('used') or '').strip():
+        data['family_ded_paid'] = '\u2014'
+
     if individual and _nj_amount(individual) > 0 and not family:
         data['family_ded'] = f'{_nj_amount(individual) * 3:,.2f}'
-        data['family_ded_paid'] = data.get('indiv_ded_paid') or '0.00'
-    elif not individual:
+        data['family_ded_paid'] = data.get('indiv_ded_paid') or '\u2014'
+    elif not family:
         # Nothing stated: left unstated rather than invented.
         data['family_ded'] = '\u2014'
         data['family_ded_paid'] = '\u2014'

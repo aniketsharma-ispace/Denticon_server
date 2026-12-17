@@ -10,6 +10,22 @@ const waitUntil = async (predicate, timeoutMs, intervalMs = 25) => {
     }
     return Boolean(predicate());
 };
+const readNjDateRange = value => {
+    const dates = String(value || '').match(
+        /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},?\s+\d{4})\b/gi
+    ) || [];
+    return dates.length >= 2 ? `${dates[0]} through ${dates[1]}` : '';
+};
+const isNjPatientSummaryReady = () => {
+    const text = document.body?.innerText || '';
+    const effectiveDate = /\bEffective date\s*:?\s*(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},?\s+\d{4})/i.test(text);
+    const serviceYearPosition = text.toLowerCase().indexOf('service year');
+    const hasServiceYear = serviceYearPosition >= 0
+        && Boolean(readNjDateRange(text.slice(serviceYearPosition, serviceYearPosition + 300)));
+    const hasPlanMaximum = /\bPlan Maximum\s*:?\s*\$?\s*[\d,]+(?:\.\d{1,2})?\s+used\b/i.test(text);
+    const hasPlanDeductible = /\b(?:Individual|Family) deductible\s*\(Plan Deductible\b[^:]*\)\s*:?\s*\$?\s*\d/i.test(text);
+    return effectiveDate && (hasServiceYear || hasPlanMaximum || hasPlanDeductible);
+};
 
 // CDT codes — grouped into batches of 10
 // Portal only allows 5 codes per search, so each batch is further split below
@@ -86,7 +102,7 @@ console.log(`Delta Dental scraper running on state: ${STATE_CODE}`);
 
 function scrapePatientInfo() {
     const info = {};
-    const readSummaryValue = (labelText) => {
+    const readSummaryValue = (labelText, requireDateRange = false) => {
         const label = labelText.toLowerCase();
         const labelElement = Array.from(document.querySelectorAll(
             'label, span, strong, b, td, th, p, div'
@@ -102,7 +118,11 @@ function scrapePatientInfo() {
                 new RegExp(`^${labelText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:?\\s*`, 'i'),
                 ''
             ).trim();
-            if (value && value.length < rowText.length) return value;
+            if (value && value.length < rowText.length) {
+                if (!requireDateRange) return value;
+                const dateRange = readNjDateRange(value);
+                if (dateRange) return dateRange;
+            }
         }
 
         // Some portal summary rows render the label and value as adjacent
@@ -110,11 +130,34 @@ function scrapePatientInfo() {
         // text so those rows are still captured.
         const escapedLabel = labelText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const pageText = document.body?.innerText || '';
+        if (requireDateRange) {
+            const labelPosition = pageText.toLowerCase().indexOf(label);
+            return labelPosition < 0
+                ? ''
+                : readNjDateRange(pageText.slice(labelPosition, labelPosition + 300));
+        }
         const match = pageText.match(new RegExp(
             `(?:^|\\n)\\s*${escapedLabel}\\s*:?\\s*([^\\r\\n]+)`,
             'i'
         ));
         return match ? clean(match[1]) : '';
+    };
+    const rowLabel = (row, selector) => {
+        const labelText = clean(row.querySelector(selector)?.innerText || '');
+        if (labelText) return clean(labelText.split(':', 1)[0]).toLowerCase();
+        const rowText = clean(row.innerText || row.textContent || '');
+        return rowText.includes(':') ? clean(rowText.split(':', 1)[0]).toLowerCase() : '';
+    };
+    const rowValue = (row, label, valueElement) => {
+        const value = clean(valueElement?.innerText || '');
+        const rowText = clean(row.innerText || row.textContent || '');
+        if (!label || !rowText) return value;
+        const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const completeValue = rowText.replace(
+            new RegExp(`^${escapedLabel}\\s*:?\\s*`, 'i'),
+            ''
+        ).trim();
+        return completeValue.length > value.length ? completeValue : (value || completeValue);
     };
 
     // Page title: "Benefits for [Name]"
@@ -126,45 +169,47 @@ function scrapePatientInfo() {
     // ── Left panel: div[data-js="providerPatientSubscriptionDetails"] ──
     // Each row: .cpbResultsRow → .cpbDetailLabel1 (label) + .cpbDetailResult1 (value)
     const leftPanel = document.querySelector('[data-js="providerPatientSubscriptionDetails"]');
-    if (leftPanel) {
-        leftPanel.querySelectorAll('.cpbResultsRow').forEach(row => {
-            const label = clean(row.querySelector('.cpbDetailLabel1')?.innerText || '').replace(/:$/, '').toLowerCase();
-            const valueEl = row.querySelector('.cpbDetailResult1');
-            if (!label || !valueEl) return;
-            const value = clean(valueEl.innerText);
+    const leftRows = [
+        ...(leftPanel ? Array.from(leftPanel.querySelectorAll('.cpbResultsRow')) : []),
+        ...Array.from(document.querySelectorAll('.cpbResultsRow')),
+    ];
+    Array.from(new Set(leftRows)).forEach(row => {
+        const label = rowLabel(row, '.cpbDetailLabel1');
+        const valueEl = row.querySelector('.cpbDetailResult1');
+        if (!label) return;
+        const value = rowValue(row, label, valueEl);
 
-            if (label.includes('request date'))                             info.request_date = value;
-            else if (label.includes('subscriber name'))                     info.subscriber_name = value;
-            else if (label.includes('relationship'))                        info.relationship = value;
-            else if (
-                label.includes('member id') ||
-                label.includes('member #') ||
-                label === 'member number' ||
-                label.includes('subscriber #') ||
-                label === 'subscriber number'
-            ) info.subscriber_number = value;
-            else if (label.includes('date of birth')) {
-                // Value contains date + optional "Age: 58" span
-                const ageMatch = value.match(/Age:\s*(\d+)/);
-                if (ageMatch) {
-                    info.age = ageMatch[1];
-                    info.date_of_birth = value.replace(/\s*Age:\s*\d+/, '').trim();
-                } else {
-                    info.date_of_birth = value;
-                }
+        if (label.includes('request date'))                             info.request_date = value;
+        else if (label.includes('subscriber name'))                     info.subscriber_name = value;
+        else if (label.includes('relationship'))                        info.relationship = value;
+        else if (
+            label.includes('member id') ||
+            label.includes('member #') ||
+            label === 'member number' ||
+            label.includes('subscriber #') ||
+            label === 'subscriber number'
+        ) info.subscriber_number = value;
+        else if (label.includes('date of birth')) {
+            // Value contains date + optional "Age: 58" span
+            const ageMatch = value.match(/Age:\s*(\d+)/);
+            if (ageMatch) {
+                info.age = ageMatch[1];
+                info.date_of_birth = value.replace(/\s*Age:\s*\d+/, '').trim();
+            } else {
+                info.date_of_birth = value;
             }
-            else if (label.includes('coverage is'))                        info.coverage_status = value;
-            else if (label.includes('effective date'))                      info.effective_date = value;
-            else if (label.includes('eligible through'))                    info.eligible_through = value;
-            else if (label.includes('coverage level'))                      info.coverage_level = value;
-            else if (label.includes('payment level'))                       info.payment_level = value;
-            else if (label.includes('cob coverage type'))                   info.cob_coverage_type = value;
-            else if (label.includes('plan type'))                           info.plan_type = value;
-            else if (label.includes('group #') || label === 'group number') info.group_number = value;
-            else if (label.includes('group name'))                          info.group_name = value;
-            else if (label.includes('claim submit'))                        info.claim_submit_time_limit_days = value;
-        });
-    }
+        }
+        else if (label.includes('coverage is'))                        info.coverage_status = value;
+        else if (label.includes('effective date'))                      info.effective_date = value;
+        else if (label.includes('eligible through'))                    info.eligible_through = value;
+        else if (label.includes('coverage level'))                      info.coverage_level = value;
+        else if (label.includes('payment level'))                       info.payment_level = value;
+        else if (label.includes('cob coverage type'))                   info.cob_coverage_type = value;
+        else if (label.includes('plan type'))                           info.plan_type = value;
+        else if (label.includes('group #') || label === 'group number') info.group_number = value;
+        else if (label.includes('group name'))                          info.group_name = value;
+        else if (label.includes('claim submit'))                        info.claim_submit_time_limit_days = value;
+    });
     info.relationship = info.relationship ||
         readSummaryValue('Relationship to Subscriber') ||
         readSummaryValue('Relationship');
@@ -172,42 +217,66 @@ function scrapePatientInfo() {
     // ── Right panel: div[data-js="patientBenefitDeductibles"] ──
     // Rows: .cpbResultsRowRight3 → .cpbDetailLabel + .cpbDetailResult / .cpbDetailResultRight
     const rightPanel = document.querySelector('[data-js="patientBenefitDeductibles"]');
-    if (rightPanel) {
-        const planDeductibleFound = {
-            individual: false,
-            family: false,
-        };
-        rightPanel.querySelectorAll('.cpbResultsRowRight3').forEach(row => {
-            const labelEl = row.querySelector('.cpbDetailLabel');
-            const valueEl = row.querySelector('.cpbDetailResultRight, .cpbDetailResult');
-            if (!labelEl || !valueEl) return;
-            const label = clean(labelEl.innerText).replace(/:$/, '').toLowerCase();
-            const value = clean(valueEl.innerText);
+    const rightRows = [
+        ...(rightPanel ? Array.from(rightPanel.querySelectorAll('.cpbResultsRowRight3')) : []),
+        ...Array.from(document.querySelectorAll('.cpbResultsRowRight3')),
+    ];
+    const planDeductibleFound = {
+        individual: false,
+        family: false,
+    };
+    Array.from(new Set(rightRows)).forEach(row => {
+        const label = rowLabel(row, '.cpbDetailLabel');
+        const valueEl = row.querySelector('.cpbDetailResultRight, .cpbDetailResult');
+        if (!label) return;
+        const value = rowValue(row, label, valueEl);
 
-            if (label.includes('benefit period'))             info.benefit_period = value;
-            else if (label.includes('annual maximum'))        info.individual_annual_maximum = value;
-            else if (label.includes('deductible') && !label.includes('unique deductible')) {
-                const isFamily = label.includes('family');
-                const field = isFamily ? 'family_deductible' : 'individual_deductible';
-                const key = isFamily ? 'family' : 'individual';
-                const isPlanDeductible = label.includes('plan deductible');
-                if (!info[field] || (isPlanDeductible && !planDeductibleFound[key])) {
-                    info[field] = value;
-                    planDeductibleFound[key] = isPlanDeductible;
-                }
+        if (label.includes('benefit period') || label.includes('service year')) info.benefit_period = value;
+        else if (label.includes('orthodontic maximum') || label.includes('ortho maximum')) {
+            info.orthodontic_maximum = value;
+        }
+        else if (label.includes('annual maximum') || label.includes('plan maximum')) {
+            info.individual_annual_maximum = value;
+        }
+        else if (label.includes('deductible') && !label.includes('unique deductible')) {
+            const isFamily = label.includes('family');
+            const field = isFamily ? 'family_deductible' : 'individual_deductible';
+            const key = isFamily ? 'family' : 'individual';
+            const isPlanDeductible = label.includes('plan deductible');
+            if (!info[field] || (isPlanDeductible && !planDeductibleFound[key])) {
+                info[field] = value;
+                planDeductibleFound[key] = isPlanDeductible;
             }
-            else if (label.includes('dependent eligibility')) info.dependent_eligibility = value;
-            else if (label.includes('student eligibility'))   info.student_eligibility = value;
-        });
-    }
+        }
+        else if (label.includes('dependent eligibility')) info.dependent_eligibility = value;
+        else if (label.includes('student eligibility'))   info.student_eligibility = value;
+    });
+
+    const readFirstSummaryValue = (...labels) => {
+        for (const label of labels) {
+            const value = readSummaryValue(label);
+            if (value) return value;
+        }
+        return '';
+    };
 
     // The benefit-year range is printed above the maximums, outside the
     // deductible panel. Read it from its own result row rather than guessing
     // the plan year from the member's effective date.
-    info.service_year = readSummaryValue('Service year');
-    info.individual_annual_maximum = readSummaryValue('Plan Maximum')
+    info.service_year = readSummaryValue('Service year', true)
+        || readSummaryValue('Benefit period', true)
+        || readNjDateRange(info.benefit_period);
+    info.effective_date = info.effective_date
+        || readFirstSummaryValue('Effective Date', 'Patient Effective Date');
+    info.plan_type = info.plan_type || readFirstSummaryValue('Plan Type');
+    info.group_number = info.group_number || readFirstSummaryValue('Group Number', 'Group #');
+    info.group_name = info.group_name || readFirstSummaryValue('Group Name');
+    info.cob_coverage_type = info.cob_coverage_type
+        || readFirstSummaryValue('COB Coverage Type', 'Coordination of Benefits');
+    info.individual_annual_maximum = readFirstSummaryValue('Plan Maximum', 'Annual Maximum')
         || info.individual_annual_maximum;
-    info.orthodontic_maximum = readSummaryValue('Orthodontic Maximum');
+    info.orthodontic_maximum = info.orthodontic_maximum
+        || readFirstSummaryValue('Orthodontic Maximum', 'Ortho Maximum');
 
     return info;
 }
@@ -1218,6 +1287,11 @@ async function runAudit({ selectedPatient = null, client = null, clientCodes = n
     };
     auditData.scraped_for_client = picked.client;   // the client saved in the popup
 
+    const patientSummaryReady = await waitUntil(isNjPatientSummaryReady, 15000, 200);
+    if (!patientSummaryReady) {
+        console.warn("Delta Dental NJ patient summary did not finish loading before the crawl; capturing available details.");
+    }
+
     console.log("Scraping patient info...");
     const scrapedPatientInfo = scrapePatientInfo();
     auditData.patient_info = selectedPatient
@@ -1339,6 +1413,7 @@ if (STATE_CODE === "NJ" && window.top === window) {
 if (typeof globalThis.__DDNJ_TEST_HOOK__ === "function") {
     globalThis.__DDNJ_TEST_HOOK__({
         scrapePatientInfo,
+        isNjPatientSummaryReady,
         parseNjPatientRosterRows,
         mergeSelectedNjPatientInfo,
         prepareNjPatientSelection,
