@@ -1171,6 +1171,8 @@
     "INS Fee Schedule": ["feeschedulename"],
     "PMS Payer Name / INS E-Claim Payer ID": ["PMSPayerName", "insuranceDetails.payerId"],
     "Eligibility": ["noteInfo.eligibilityResult"],
+    // Jefferson (BPO 12/17): left blank on purpose; "Still blank" lists it.
+    "Relation to Insured": ["demographic.relationToInsured"],
     "Waiting period details (Period / Applies To)": null,
     "Mode of verification": null,
     "Eligibility notes": null,
@@ -1484,7 +1486,7 @@
     // listing what is still blank.
     await new Promise(res => setTimeout(res, 400));
     // Set last, together, and again while Sabrina clears them as the form settles.
-    const late = [relationFromForm(log), mode === "new" ? eligibilityNewPlan(log, wantEligibility) : null]
+    const late = [relationFromForm(log, prefill.keep_blank || []), mode === "new" ? eligibilityNewPlan(log, wantEligibility) : null]
       .filter(Boolean);
     // The waiting period row too (12/02, DD INS 333704 David Vogt): on a fill
     // that set IN OR OON itself, Sabrina emptied PERIOD / Months / APPLIES TO
@@ -1503,8 +1505,11 @@
   }
 
   // Relation to Insured the portal didn't give: Self when this form's patient
-  // is the insured (same first name, last name and DOB on the form).
-  function relationFromForm(log) {
+  // is the insured (same first name, last name and DOB on the form). Not when
+  // the server says the client leaves it blank (`keep_blank`: Jefferson, BPO
+  // 12/17).
+  function relationFromForm(log, keepBlank = []) {
+    if (keepBlank.includes("demographic.relationToInsured")) return null;
     const rel = byName("demographic.relationToInsured");
     if (!rel || !isEmpty(rel)) return null;
     const text = f => (f ? (f.isContentEditable ? f.innerText : f.value) : "").trim().toLowerCase();

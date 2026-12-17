@@ -655,6 +655,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
+# MetLife (user 12/17: "for percentage keep the same rule as we have in
+# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
+# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
+# percentage is 0%).
+ZERO_PERCENT_CARRIERS = ("metlife",)
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PUBLIC ENTRY POINT
@@ -768,6 +774,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         grid += _no_history(spec, by_key, grid)
         grid = _not_covered_ages(spec, by_key, grid)
         grid = _ortho_not_covered_age(by_key, grid)
+    # MetLife (user 12/17): a 0% code fills as on Smile's form, Frequency NC,
+    # History NH and Age Limit 0; MetLife's other codes still get only what
+    # the portal states.
+    elif carrier in ZERO_PERCENT_CARRIERS:
+        grid = _zero_percent_as_smile(spec, by_key, grid)
     fields += _met_flags(values, zero_is_met=smile_delta)
     grid_hook = _hook(hooks, "adjust_grid")
     if grid_hook:
@@ -849,6 +860,24 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+def _zero_percent_as_smile(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Smile's 0% rule on one carrier's codes, and only on its 0% codes: the
+    Frequency is NC, a History the portal gave no date for is NH, and the Age
+    Limit is 0 (Ortho Coverage, a row with no Frequency, by its 0% alone).
+    Every other code keeps only what the portal states.
+    """
+    zero = {g["code"] for g in grid
+            if g["column"] == "percentage" and str(g["value"]).strip() == "0"}
+    if not zero:
+        return grid
+    grid = _zero_percent_not_covered(spec, by_key, grid)
+    grid += [g for g in _no_history(spec, by_key, grid) if g["code"] in zero]
+    aged = _not_covered_ages(spec, by_key, grid)
+    return ([g for g in aged if g["column"] != "ageLimit" or g["code"] in zero]
+            + [g for g in grid if g["column"] == "ageLimit" and g["code"] not in zero])
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:

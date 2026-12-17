@@ -183,7 +183,9 @@ check("D9932–D9935 Not Covered: 0 / NC / Covered No",
       [[G.get((c, k)) for k in ("percentage", "frequency", "covered")] for c in ("D9932", "D9933", "D9934", "D9935")],
       [["0", "NC", "No"]] * 4)
 check("Inlay D2520 % 0, Frequency NC", [G.get(("D2520", "percentage")), G.get(("D2520", "frequency"))], ["0", "NC"])
-check("D2391 (amalgam applied) keeps the amalgam's 80%, not 0", G.get(("D2391", "percentage")), "80%")
+# BPO 12/17: the D2391 – D2394 row is left blank on Jefferson's form.
+check("D2391 row left blank (BPO 12/17)", [G.get(("D2391", c)) for c in ("percentage", "frequency", "history")],
+      [None, None, None])
 check("INS PLAN NAME: the member's plan", F.get("insuranceDetails.planName"), "Delta Dental PPO")
 check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers (No / No)",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],
@@ -361,10 +363,12 @@ print()
 print("Toolkit")
 r, F, G, Q = fill(tk_export())
 check("carrier", r["carrier"], "delta_toolkit")
-check("RELATION TO INSURED Spouse", F.get("demographic.relationToInsured"), "Spouse")
-check("…Subscriber → Self, Dependent → Dependent",
+# BPO 12/17: RELATION TO INSURED is left blank on Jefferson's form, every relationship.
+check("RELATION TO INSURED left blank (BPO 12/17), and kept blank by the panel",
+      (F.get("demographic.relationToInsured"), r["keep_blank"]), (None, ["demographic.relationToInsured"]))
+check("…Subscriber / Dependent: blank too",
       [fill(tk_export(relationship=rel))[1].get("demographic.relationToInsured") for rel in ("Subscriber", "Dependent")],
-      ["Self", "Dependent"])
+      [None, None])
 check("INS PLAN NAME: the product", F.get("insuranceDetails.planName"), "Delta Dental PPO (Point-of-Service)")
 check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],
@@ -422,7 +426,8 @@ check("D4910 / D8040 covered? Yes", [G.get(("D4910", "covered")), G.get(("D8040"
 check("Is Oral Surgery a Covered Benefit? Yes", Q.get("IsOralSurgeryaCoveredBenefit?"), "Yes")
 check("nothing the report asked for is dropped as 'not on Jefferson's form'",
       [d["item"] for d in r["not_on_jefferson_form"]
-       if any(w in d["item"] for w in ("relation", "planName", "familyDeductible", "orthoMaximumUnit", "D7960",
+       if "BPO 12/17" not in d["why"]
+       and any(w in d["item"] for w in ("relation", "planName", "familyDeductible", "orthoMaximumUnit", "D7960",
                                        "share", "Molars", "Partial", "Major", "WaitingPeriod", "AdultOrtho",
                                        "Subscriber", "D8090", "D8040 age"))], [])
 

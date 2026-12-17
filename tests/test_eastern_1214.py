@@ -133,6 +133,10 @@ check("NH only from the portal's own no-history, but on Delta (Smile's rule for 
       sorted(c for c, (f, q, g) in sent.items() if c not in DELTA
              and any(k[1] == "history" and v == "NH" for k, v in g.items())),
       ["aetna", "cigna", "delta_dental_nj", "delta_dental_ri", "ucci"])
+# MetLife (user 12/17): Smile's 0% rule, so NH only on a 0% code.
+check("MetLife: NH only on its 0% codes (Smile's rule, 12/17)",
+      sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"
+             and sent["metlife"][2].get((k[0], "percentage")) != "0"), [])
 check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})

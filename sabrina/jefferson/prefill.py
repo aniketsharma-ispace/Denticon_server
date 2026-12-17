@@ -838,6 +838,48 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # DD MO review, so the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
+# MetLife (user 12/17: "for percentage keep the same rule as we have in
+# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
+# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
+# percentage is 0%).
+ZERO_PERCENT_CARRIERS = ("metlife",)
+
+# BPO, 12/17 (Jefferson only): left blank by default, every carrier.
+#   * RELATION TO INSURED: not sent, and listed in `keep_blank` so the panel
+#     doesn't put its own "Self" there either (patient = insured on the form).
+#   * D2391 – D2394 – Composite / Resin Fillings: no cell of that row is sent
+#     ("Fillings" stays D2160's row). "Are Composite Fillings Covered on
+#     Posterior Teeth?" is still answered from D2391's %, before the row goes.
+#   * Scaling Root Planing Quads: only a same-day quad limit the page states
+#     (the Toolkit's "two quadrants per day"). Every other carrier's 4 is a
+#     standard (Cigna / Aetna / UCCI team rules, MetLife "covered", Guardian /
+#     DD NJ "per quadrant", the DD RI scraper's fixed "4"), not the portal's.
+KEEP_BLANK_FIELDS = ("demographic.relationToInsured",)
+_BLANK_ROWS = ("D2391", "D2392", "D2393", "D2394")
+_STATED_QUADS = {"delta_toolkit": "d4341__quads"}      # carrier → the source that reads the page
+
+
+def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, list]:
+    """Drop what the BPO leaves blank on Jefferson's form (12/17); (fields, grid, dropped)."""
+    dropped = []
+    out_fields = []
+    for f in fields:
+        if f["name"] in KEEP_BLANK_FIELDS:
+            dropped.append({"item": f["name"], "value": f.get("value"), "why": "left blank (BPO 12/17)"})
+        else:
+            out_fields.append(f)
+    out_grid = []
+    for g in grid:
+        if g["code"] in _BLANK_ROWS:
+            why = "left blank (BPO 12/17)"
+        elif (g["code"], g["column"]) == ("D4341", "quads") and g.get("source") != _STATED_QUADS.get(carrier):
+            why = "a standard quad count, not the portal's (BPO 12/17: blank)"
+        else:
+            out_grid.append(g)
+            continue
+        dropped.append({"item": f'{g["code"]} {g["column"]}', "value": g.get("value"), "why": why})
+    return out_fields, out_grid, dropped
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PUBLIC ENTRY POINT
@@ -952,7 +994,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "source": key, "label": field["label"]})
 
     smile_delta = carrier in SMILE_DELTA_CARRIERS
-    if smile_delta:
+    if smile_delta or carrier in ZERO_PERCENT_CARRIERS:
         grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
@@ -985,6 +1027,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     grid += _question_row_cells(values, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
     dropped += not_sent
+    fields, grid, blanked = _bpo_blanks(fields, grid, carrier)
+    dropped += blanked
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1033,7 +1077,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         "hints": hints,
         # What a carrier read that Jefferson's form has no row for (not sent).
         "not_on_jefferson_form": dropped,
+        # Fields the panel must not fill on its own either (BPO 12/17).
+        "keep_blank": list(KEEP_BLANK_FIELDS),
         "left_for_user": [
+            "Relation to Insured",
             *([] if scraped else ["IN OR OON"]), "INS Fee Schedule",
             *([] if payer_hinted else ["Dental Exchange Payer Name / INS E-Claim Payer ID"]),
             *([] if wait_done else ["Waiting period details (Period / Applies To)"]),
