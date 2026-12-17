@@ -208,6 +208,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _fill_report_1216(raw, values)
     return out
 
 
@@ -230,4 +231,133 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
             continue
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+
+# The selected member's Relationship → the form's Relation to Insured
+# (Self / Spouse / Dependent, as for this client's other carriers).
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter|dependent|student", "Dependent"),
+)
+
+
+def _results(raw: dict) -> dict:
+    search = (raw.get("coverages") or {}).get("procedure_code_search") or {}
+    return {str(r.get("procedureCode") or "").upper(): r for r in search.get("results") or []
+            if isinstance(r, dict)}
+
+
+def _pct_covered(value) -> bool | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if re.search(r"not\s*covered", text, re.IGNORECASE):
+        return False
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group()) > 0 if m else None
+
+
+def _no_history_on_file(raw: dict) -> list[dict]:
+    """
+    History "NH" where the Toolkit's lookup for the code answered with an
+    empty service history (`history_status: NO_HISTORY_ON_FILE`: the
+    portal's utilizationBenefits list was there and empty), on the rows of
+    this client's form that have a History cell (fill report, 12/16: D0330,
+    D1351, D4341, D9310, D2740, D2950, D2160 "NO_HISTORY_ON_FILE -> NH").
+    A code the portal returned no history for at all (NOT_RETURNED_BY_PORTAL)
+    stays blank, and a History the audit already read (a routine row's NH,
+    service dates) wins: the engine keeps the first reading of a cell.
+    """
+    from ... import prefill as engine
+
+    out = []
+    for code, result in _results(raw).items():
+        if str(result.get("history_status") or "").strip().upper() != "NO_HISTORY_ON_FILE":
+            continue
+        if [d for d in result.get("utilization_history") or [] if d]:
+            continue
+        row = getattr(engine, "CELL_TO_ROW", {}).get((code, "history")) or engine.CODE_TO_ROW.get(code, code)
+        if "history" not in (engine.FORM_GRID.get(row) or ("", set()))[1]:
+            continue
+        out.append({"code": code, "column": "history", "value": "NH", "level": "appointment",
+                    "source": f"procedure_code_search[{code}].history_status (NO_HISTORY_ON_FILE)",
+                    "label": f"{code} · History"})
+    return out
+
+
+def _subscriber_ortho_age(raw: dict) -> str | None:
+    """
+    The subscriber's ortho age limit: orthoAgeLimitConfig's subscriberMaxAge
+    for the export's network, less one ("subscriberMaxAge 19, Birth Day" is
+    the page's "covered for age 18 and under"), as Jefferson and Riccobene
+    read it. 99 and above is no ceiling (NAL). 0 or 1 (the subscriber has no
+    ortho) sends nothing: no age for what is not covered.
+    """
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    try:
+        top = int(str((config or {}).get("subscriberMaxAge")).strip())
+    except (TypeError, ValueError):
+        return None
+    if top >= 99:
+        return "99"
+    return str(top - 1) if top > 1 else None
+
+
+def _shared_perio_frequency(raw: dict, values: dict) -> list[dict]:
+    """
+    D4910_Shared_Freq_Prophy · Frequency: D1110's, where D4910 states no
+    frequency of its own and the Toolkit's service history for D4910 is
+    exactly D1110's (fill report, 12/16: "D4910 used up by the same two D1110
+    dates -> 2X1Year"), the portal's sign that one limit counts both. Any
+    other case keeps D4910's own reading (Jefferson's rule, 12/07: D4910
+    does not take D1110's frequency by default).
+    """
+    results = _results(raw)
+    perio, prophy = results.get("D4910") or {}, results.get("D1110") or {}
+    if [x for x in perio.get("frequency") or [] if x] or not _pct_covered(values.get("d4910")):
+        return []
+    perio_dates = {d for d in perio.get("utilization_history") or [] if d}
+    prophy_dates = {d for d in prophy.get("utilization_history") or [] if d}
+    if not perio_dates or perio_dates != prophy_dates:
+        return []
+    from ...prefill import _frequency
+    donor = _frequency(values.get("d1110__freq"))
+    if not donor or not re.match(r"\d+X", donor):
+        return []
+    return [{"code": "D4910", "column": "frequency", "value": donor, "level": "plan", "replace": True,
+             "source": "d1110__freq (D4910 history = D1110 history)", "label": "D4910_Shared_Freq_Prophy · Frequency"}]
+
+
+def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
+    """
+    Fields Pearl Street's 12/16 Toolkit fill report found blank although the
+    export states them: Relation to Insured, NH History, Subscriber Age Limit
+    and D4910_Shared_Freq_Prophy's Frequency.
+    """
+    from ...prefill import subscriber_age_cell
+
+    out = []
+    member = (raw.get("member_details") or {}).get("selectedMember") or {}
+    relationship = str(member.get("relationship") or "").strip()
+    relation = next((o for p, o in _RELATIONS if re.search(p, relationship, re.IGNORECASE)), None) \
+        if relationship else None
+    if relation:
+        out.append({"name": "demographic.relationToInsured", "value": relation, "level": "appointment",
+                    "source": "member_details.selectedMember.relationship", "label": "Relation to Insured"})
+    out += _no_history_on_file(raw)
+    if _pct_covered(values.get("ortho_coverage")):
+        age = _subscriber_ortho_age(raw)
+        if age:
+            out += subscriber_age_cell(age, "ortho_information.orthoAgeLimitConfig.subscriberMaxAge")
+    out += _shared_perio_frequency(raw, values)
     return out

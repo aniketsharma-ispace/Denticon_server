@@ -96,9 +96,14 @@ check("Aetna: D0120 Frequency / % / History on its own row",
 check("no C question and no Covered cell on any carrier (every C question blank)",
       {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
        for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
-check("rows with two codes stay blank (D2930/D2931, D9910/D9911, PAs D0220/D0230, the denture pairs)",
-      {c: sorted({g["code"] for g in r["grid"] if g["code"] in ("D2930", "D9910", "D0220")})
-       for c, r in results.items() if any(g["code"] in ("D2930", "D9910", "D0220") for g in r["grid"])}, {})
+# 12/16 fill reports: rows naming two codes are filled from what their codes
+# state alike (D2930/D2931, D9910/D9911, the denture pairs; blank when they
+# differ), and the PAs row off D0220, else D0230. Not from anything else.
+check("rows with two codes: only from their own codes (pair_<code>, PAs off D0220 / D0230) (12/16)",
+      sorted({str(g["source"]) for r in results.values() for g in r["grid"]
+              if (g["code"] in ("D2930", "D9910", "D0220") or "/" in g["code"])
+              and not str(g["source"]).startswith(("pair_", "pas_d0220_d0230"))}),
+      [])
 check("no IS ORTHO A COVERED BENEFIT? and no CALENDAR/FISCAL YEAR (C / not on the form)",
       {c for c, r in results.items() for f in r["fields"]
        if f["name"] in ("benefitsInfo.orthoMaximumCovered", "insuranceDetails.calendarorfiscal")}, set())

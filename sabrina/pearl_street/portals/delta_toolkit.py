@@ -86,8 +86,18 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D4341": ("root planing and scaling", "scaling and root planing"),
     "D4910": ("periodontal prophylaxes", "periodontal maintenance"),
     "D5110": ("full and partial dentures", "dentures"),
+    # Pearl Street's paired denture rows (D5110/D5120, D5130/D5140, D5211/D5212,
+    # D5225/D5226; Toolkit fill report 12/16): "Full and partial dentures are
+    # limited to once in a five year period" governs each code as it does
+    # D5110 / D5212.
+    "D5120": ("full and partial dentures", "dentures"),
+    "D5130": ("full and partial dentures", "dentures"),
+    "D5140": ("full and partial dentures", "dentures"),
+    "D5211": ("full and partial dentures", "partial dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
+    "D5225": ("full and partial dentures", "partial dentures"),
+    "D5226": ("full and partial dentures", "partial dentures"),
     "D6750": ("bridgework",),
     "D6245": ("bridgework",),
     "D6010": ("implants",),

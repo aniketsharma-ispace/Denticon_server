@@ -82,6 +82,10 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
 }
+# EMPLOYER NAME: its input name is not known, so the panel finds it by its
+# label. Pearl Street's Excel row: "Employer Name — Need to confirm Group name".
+EMPLOYER_FIELD = "insuranceDetails.employerName"
+FIELD_LABELS[EMPLOYER_FIELD] = ["EMPLOYER NAME*"]
 
 # Read for the form only (the sheet doesn't print them).
 FORM_ONLY_SPEC: list[dict] = [
@@ -103,7 +107,45 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": "pct_basic"},
     {"key": "pct_major_class", "label": "Major class %",      "kind": "pct", "section": "Plan Provisions",
      "portal": "pct_major"},
+    # PAs - D0220 and D0230 % ?: the sheet row names two codes, so its spec row
+    # reads nothing (portal None, every carrier). Read here off D0220, else
+    # D0230, with its Frequency (12/16 fill reports: blank on every carrier).
+    {"key": "pas_d0220_d0230", "label": "PAs - D0220 and D0230 % ?", "kind": "pct",
+     "section": "Coverage by CDT Code", "portal": ("code", "D0220", "D0230"), "form_row": "D0220"},
+    {"key": "pas_d0220_d0230__freq", "label": "PAs - D0220 and D0230 % ? · Frequency", "kind": "frequency",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", "D0220", "D0230"),
+     "derived": True, "row_key": "pas_d0220_d0230", "aspect": "freq"},
 ]
+
+# Rows naming two codes (or a service on a SPECIALITIES tab), which the sheet's
+# spec rows read nothing for (portal None): form row → (its codes, columns).
+# Each code is read on its own (the "pair_<code>" rows below, never on the
+# grid themselves); a cell is filled when every code that states it says the
+# same, and left blank when they differ (12/16 DD MO: D2930 1XLifetime, D2931
+# 1X60Months). Endodontics is D3310's; Periodontics the periodontal surgery
+# and SRP codes' common % (DD RI: 100% SRP, 80% surgery → blank).
+_PAIR_ROWS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("D9910",        ("D9910", "D9911"), ("percentage", "frequency")),
+    ("D2930",        ("D2930", "D2931"), ("percentage", "frequency", "ageLimit")),
+    ("D5110/D5120",  ("D5110", "D5120"), ("percentage", "frequency")),
+    ("D5130/D5140",  ("D5130", "D5140"), ("percentage", "frequency")),
+    ("D5211/D5212",  ("D5211", "D5212"), ("percentage", "frequency")),
+    ("D5225/D5226",  ("D5225", "D5226"), ("percentage", "frequency")),
+    ("D5730/D5731",  ("D5730", "D5731"), ("percentage", "frequency")),
+    ("D5750/D5751",  ("D5750", "D5751"), ("percentage", "frequency")),
+    ("Endodontics",  ("D3310",),         ("percentage", "frequency")),
+    ("Periodontics", ("D4260", "D4266", "D4341"), ("percentage",)),
+)
+_PAIR_SUFFIX = {"percentage": "", "frequency": "__freq", "ageLimit": "__age"}
+for _code in sorted({c for _row, _codes, _cols in _PAIR_ROWS for c in _codes}):
+    _key = f"pair_{_code.lower()}"
+    FORM_ONLY_SPEC.append({"key": _key, "label": f"{_code} (paired row)", "kind": "pct",
+                           "section": "Paired rows", "portal": ("code", _code)})
+    for _suffix, _source, _kind in (("freq", "frequency_limit", "frequency"), ("age", "age_limit", "agelimit")):
+        FORM_ONLY_SPEC.append({"key": f"{_key}__{_suffix}", "label": f"{_code} (paired row) · {_suffix}",
+                               "kind": _kind, "section": "Paired rows",
+                               "portal": ("codefield", _source, _code),
+                               "derived": True, "row_key": _key, "aspect": _suffix})
 
 
 def _squash(label: str) -> str:
@@ -186,11 +228,35 @@ FORM_GRID: dict[str, tuple[str, set[str]]] = {
     "D7240"               : ("D7240", {"percentage"}),
     "D7953"               : ("D7953", {"percentage"}),
     "D7111"               : ("D7111", {"percentage"}),
+    # The ENDODONTICS / PERIODONTICS tabs' service and denture rows (Excel
+    # rows 82-87, 96-97; 12/16 DD RI / DD MO / Toolkit / UCCI fill reports).
+    # Their input names are not known: no input ends in these names, so the
+    # panel finds each row by its label.
+    "Endodontics"         : ("Endodontics", {"frequency", "percentage"}),
+    "Periodontics"        : ("Periodontics", {"percentage"}),
+    "D5110/D5120"         : ("D5110/D5120", {"frequency", "percentage"}),
+    "D5130/D5140"         : ("D5130/D5140", {"frequency", "percentage"}),
+    "D5211/D5212"         : ("D5211/D5212", {"frequency", "percentage"}),
+    "D5225/D5226"         : ("D5225/D5226", {"frequency", "percentage"}),
+    "D5730/D5731"         : ("D5730/D5731", {"frequency", "percentage"}),
+    "D5750/D5751"         : ("D5750/D5751", {"frequency", "percentage"}),
     "Coverage"            : ("Coverage", {"percentage"}),
     "SubscriberAgeLimit?" : ("Subscriber Age Limit?", {"ageLimit"}),
     "DependentAgeLimit?"  : ("Dependent Age Limit?", {"ageLimit"}),
 }
 CODE_TO_ROW: dict[str, str] = {}
+# One column of a code on a row of its own: D4910's Frequency and History sit
+# on the D4910_Shared_Freq_Prophy row (Sabrina007), its % on "Perio
+# Maintenance D4910 %" (the Excel's one D4910 row has all three; 12/16 Toolkit
+# / UCCI / DD INS fill reports: Sabrina007 blank). Marquee's form does the same.
+CELL_TO_ROW: dict[tuple[str, str], str] = {
+    ("D4910", "frequency"): "Sabrina007",
+    ("D4910", "history"):   "Sabrina007",
+}
+# The four SRP quadrant History rows (Sabrina039-042): NH on each when D4341's
+# History is NH (12/16 DD RI / DD MO / Toolkit / UCCI fill reports). A dated
+# D4341 History names no quadrant, so they are left blank then.
+SRP_QUADRANT_ROWS = ("Sabrina039", "Sabrina040", "Sabrina041", "Sabrina042")
 
 # No Yes/No question is filled on Pearl Street's form (every C question blank).
 FORM_QUESTIONS: dict[str, tuple[str, str]] = {}
@@ -761,6 +827,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     if grid_hook:
         grid = grid_hook(grid)
     reader = _hook(hooks, "form_only")
+    carrier_cells = []
     if reader:
         try:
             extras = reader(values.get("_view") or {}, values) or []
@@ -770,6 +837,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             if item.get("question"):
                 questions.append(item)
             elif item.get("code") and item.get("column"):
+                carrier_cells.append(item)
                 # The carrier's own reading wins over the spec's for this cell
                 # (no value: the spec's reading is dropped, the cell left blank).
                 if item.pop("replace", False):
@@ -779,6 +847,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+
+    grid += _pair_cells(values, freq_reader, vocab, carrier_cells)
+    grid += _srp_quadrants(grid)
+    fields = _family_mirrors(fields)
+    fields += _ortho_amounts(fields, grid, values)
+    fields += _employer_name(fields)
 
     fields, grid, questions, dropped = _to_pearl_street(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
@@ -927,6 +1001,142 @@ def _met_flags(values: dict) -> list[dict]:
     return out
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/16 FILL REPORTS — readings every carrier shares
+# ══════════════════════════════════════════════════════════════════════════════
+
+_FAMILY_MIRRORS = (
+    ("insuranceDetails.individualDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesPrev",
+     "Family Preventative?"),
+    ("insuranceDetails.individualDeductibleAppliesDiag", "insuranceDetails.familyDeductibleAppliesDiag",
+     "Family Diagnostic?"),
+)
+
+
+def _family_mirrors(fields: list[dict]) -> list[dict]:
+    """
+    FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the portals state once whether
+    the deductible applies to preventive / diagnostic work, for the plan's
+    deductible, so the family answers are the individual ones (DD RI, Toolkit
+    and UCCI fill reports, 12/16: "same as IND"; Riccobene's reading, 12/15).
+    A carrier's own family answer (Cigna's, from the family deductible's
+    classes) is kept.
+    """
+    by_name = {f["name"]: f for f in fields}
+    out = list(fields)
+    for ind, fam, label in _FAMILY_MIRRORS:
+        src = by_name.get(ind)
+        if src and fam not in by_name and src.get("value") in ("Yes", "No"):
+            out.append({"name": fam, "value": src["value"], "level": src.get("level", "plan"),
+                        "source": f'{src.get("source")} (same as individual)', "label": label})
+    return out
+
+
+def _ortho_amounts(fields: list[dict], grid: list[dict], values: dict) -> list[dict]:
+    """
+    ORTHODONTICS DED AMOUNT / ORTHO DED MET AMOUNT 0 on a plan with no
+    deductible at all (individual deductible 0, family 0 or not stated), once
+    the export says anything of ortho (the ortho Coverage % is filled, covered
+    or 0): Toolkit / UCCI fill reports, 12/16: "no deductible on the plan
+    (IND / FAMILY already show 0)". Only where the carrier read nothing.
+
+    Lifetime Maximum / Used 0 for ortho not covered stays with the carriers
+    that say the plan has no ortho (DD INS 12/03, DD RI 12/16): an ortho
+    Coverage of 0 can also be this patient's age or relationship (DD MO
+    "Dependents through age 18" for a spouse), where the plan's maximum is
+    not 0.
+    """
+    have = {f["name"] for f in fields}
+    cover = next((g["value"] for g in grid if g["code"] == "Coverage" and g["column"] == "percentage"), None)
+    if _pct_state(cover) is None:
+        return []
+    ind, fam = _money(values.get("indiv_ded") or ""), _money(values.get("family_ded") or "")
+    if ind is None or float(ind) != 0 or (fam is not None and float(fam) != 0):
+        return []
+    return [{"name": name, "value": "0", "level": "appointment", "source": "plan has no deductible",
+             "label": label}
+            for name, label in (("benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
+                                ("benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount"))
+            if name not in have]
+
+
+def _employer_name(fields: list[dict]) -> list[dict]:
+    """EMPLOYER NAME: the group name (Pearl Street's Excel: "Need to confirm Group name")."""
+    group = next((f for f in fields if f["name"] == "insuranceDetails.groupName"), None)
+    if not group or EMPLOYER_FIELD in {f["name"] for f in fields}:
+        return []
+    return [{"name": EMPLOYER_FIELD, "value": group["value"], "level": "plan",
+             "source": f'{group.get("source")} (Employer Name = Group Name)', "label": "Employer Name",
+             "field_labels": FIELD_LABELS[EMPLOYER_FIELD]}]
+
+
+def _pair_cells(values: dict, freq_reader=None, vocab=None, carrier_cells=()) -> list[dict]:
+    """
+    The _PAIR_ROWS cells: what every code of the row that states it says alike.
+
+    A carrier's own cell for one of the codes (DD RI's "Frequency not available",
+    keyed by the code; a blank one leaves the code unread) is that code's
+    reading; otherwise the spec's.
+    """
+    own_cells = {}
+    for g in carrier_cells:
+        own_cells[(g.get("code"), g.get("column"))] = g
+    out = []
+    for row, codes, columns in _PAIR_ROWS:
+        for column in columns:
+            got, sources = [], []
+            for code in codes:
+                key = f"pair_{code.lower()}{_PAIR_SUFFIX[column]}"
+                own = own_cells.get((code, column))
+                if own is not None:
+                    if own.get("value") not in (None, ""):
+                        got.append(own["value"])
+                        sources.append(str(own.get("source") or key))
+                    continue
+                raw = values.get(key)
+                if raw in (None, ""):
+                    continue
+                if column == "percentage":
+                    value = _pct_option(raw)
+                elif column == "frequency":
+                    value = None
+                    if freq_reader:
+                        try:
+                            value = freq_reader(raw)
+                        except Exception:  # the shared reading below still applies
+                            value = None
+                    if value is None:
+                        value = _frequency(raw, vocab)
+                else:
+                    value = _age_limit(raw)
+                if value:
+                    got.append(value)
+                    sources.append(key)
+            if got and all(v == got[0] for v in got):
+                out.append({"code": row, "column": column, "value": got[0], "level": "plan",
+                            "source": " = ".join(sources), "label": f"{FORM_GRID[row][0]} · {column}"})
+    return out
+
+
+def _srp_quadrants(grid: list[dict]) -> list[dict]:
+    """D4341 Perio Scaling LL / LR / UL / UR History: NH when D4341's History is NH."""
+    hist = next((g["value"] for g in grid if g["code"] == "D4341" and g["column"] == "history"), None)
+    if str(hist or "").strip().upper() != "NH":
+        return []
+    return [{"code": row, "column": "history", "value": "NH", "level": "appointment",
+             "source": "d4341__hist (NH)", "label": f"{FORM_GRID[row][0]} · History"}
+            for row in SRP_QUADRANT_ROWS]
+
+
+def subscriber_age_cell(value, source: str) -> list[dict]:
+    """Subscriber Age Limit? as a carrier reads it: 99 / no ceiling → NAL, an age as stated."""
+    age = _row_age(value) if value not in (None, "") else None
+    if not age:
+        return []
+    return [{"code": "SubscriberAgeLimit?", "column": "ageLimit", "value": age, "level": "plan",
+             "source": source, "label": "Subscriber Age Limit?"}]
+
+
 def member_key(portal_raw: dict) -> tuple[str | None, str | None]:
     """(member ID, patient DOB) the portal states, for matching a stored scrape to a form."""
     from shared.scrape_store import norm_dob
@@ -1002,7 +1212,7 @@ def _to_pearl_street(fields: list, grid: list, questions: list) -> tuple[list, l
 
     out_g, seen = [], set()
     for g in grid:
-        row = CODE_TO_ROW.get(g["code"], g["code"])
+        row = CELL_TO_ROW.get((g["code"], g.get("column")), CODE_TO_ROW.get(g["code"], g["code"]))
         g = dict(g, code=row)
         if g.get("column") == "quads" and not re.fullmatch(r"\d", str(g.get("value") or "").strip()):
             drop(g, "not a quad count")

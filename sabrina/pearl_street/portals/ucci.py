@@ -128,6 +128,13 @@ def _age_limit(lines):
             highest = age if highest is None else max(highest, age)
     if highest is not None:
         return str(max(highest - 1, 0))
+    # "2 Per Tooth ~ Ages 1 Thru 6 ~ 1 Per Tooth ~ Ages 7 Thru 12 ~ Per 12
+    # Months" (D2991): bands that run through an age, the last one covered;
+    # the highest is the code's (Pearl Street UCCI fill report, 12/16: 12).
+    thru = [int(m.group(1)) for line in lines
+            for m in re.finditer(r'\bages?\s+\d{1,3}\s+(?:thru|through)\s+(\d{1,3})\b', clean(line), re.IGNORECASE)]
+    if thru:
+        return str(max(thru))
     for line in lines:
         band = _age_band(line)
         if band:
