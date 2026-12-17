@@ -215,6 +215,93 @@ test("patient info uses plan deductibles and ignores unique deductible rows", ()
     assert.strictEqual(info.family_deductible, "$150 per year");
 });
 
+test("patient info reads complete row text when result cells are partial", () => {
+    const makeLeftRow = (label, value, rowText = `${label}: ${value}`) => ({
+        innerText: rowText,
+        querySelector(selector) {
+            if (selector === ".cpbDetailLabel1") return { innerText: label };
+            if (selector === ".cpbDetailResult1") return { innerText: value };
+            return null;
+        },
+    });
+    const makeRightRow = (label, value, rowText = `${label}: ${value}`) => ({
+        innerText: rowText,
+        querySelector(selector) {
+            if (selector === ".cpbDetailLabel") return { innerText: label };
+            if (selector === ".cpbDetailResultRight, .cpbDetailResult") return { innerText: value };
+            return null;
+        },
+    });
+    const leftRows = [
+        makeLeftRow("Effective Date", "", "Effective Date: Jan 1, 2026"),
+        makeLeftRow("Plan Type", "PPO Plus Premier"),
+        makeLeftRow("Group Number", "GP-42"),
+        makeLeftRow("Group Name", "Smile Partners"),
+        makeLeftRow("COB Coverage Type", "Primary"),
+    ];
+    const rightRows = [
+        makeRightRow("Service year", "through", "Service year: Jan 1, 2026 through Dec 31, 2026"),
+        makeRightRow("Plan Maximum", "$125 used - $2,000 max"),
+        makeRightRow("Orthodontic Maximum", "$100 used - $1,500 max"),
+        makeRightRow("Individual deductible (Unique Deductible)", "$999 per year"),
+        makeRightRow("Individual deductible (Plan Deductible - Delta Dental PPO)", "$100 per year, $50 remains"),
+        makeRightRow("Family deductible (Unique Deductible)", "$9999 per year"),
+        makeRightRow("Family deductible (Plan Deductible - Delta Dental PPO)", "$300 per year, $250 remains"),
+    ];
+    const { scrapePatientInfo } = load({
+        document: {
+            body: { innerText: "" },
+            querySelector() { return null; },
+            querySelectorAll(selector) {
+                if (selector === ".cpbResultsRow") return leftRows;
+                if (selector === ".cpbResultsRowRight3") return rightRows;
+                return [];
+            },
+        },
+    });
+
+    const info = scrapePatientInfo();
+
+    assert.strictEqual(info.effective_date, "Jan 1, 2026");
+    assert.strictEqual(info.plan_type, "PPO Plus Premier");
+    assert.strictEqual(info.group_number, "GP-42");
+    assert.strictEqual(info.group_name, "Smile Partners");
+    assert.strictEqual(info.cob_coverage_type, "Primary");
+    assert.strictEqual(info.service_year, "Jan 1, 2026 through Dec 31, 2026");
+    assert.strictEqual(info.individual_annual_maximum, "$125 used - $2,000 max");
+    assert.strictEqual(info.orthodontic_maximum, "$100 used - $1,500 max");
+    assert.strictEqual(info.individual_deductible, "$100 per year, $50 remains");
+    assert.strictEqual(info.family_deductible, "$300 per year, $250 remains");
+});
+
+test("summary readiness requires populated plan data before scraping", () => {
+    const { isNjPatientSummaryReady } = load({
+        document: {
+            body: {
+                innerText: [
+                    "Member ID: 2835120547",
+                    "Effective date: Jan 1, 2026",
+                    "Service year: Jan 1, 2026 through Dec 31, 2026",
+                    "Plan Maximum: $246.00 used - $1,500.00 max",
+                ].join("\n"),
+            },
+            querySelector() { return null; },
+            querySelectorAll() { return []; },
+        },
+    });
+
+    assert.strictEqual(isNjPatientSummaryReady(), true);
+
+    const { isNjPatientSummaryReady: isIncompleteSummaryReady } = load({
+        document: {
+            body: { innerText: "Member ID: 2835120547\nEffective date:\nService year: through" },
+            querySelector() { return null; },
+            querySelectorAll() { return []; },
+        },
+    });
+    assert.strictEqual(isIncompleteSummaryReady(), false);
+});
+
 test("selected roster relationship is carried into patient info and mismatched patients are rejected", () => {
     const { mergeSelectedNjPatientInfo } = load();
     const selected = {
