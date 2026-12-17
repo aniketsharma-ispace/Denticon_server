@@ -205,6 +205,18 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     # "-" when it is not stated; the sheet always answers Yes or No.)
     remarks = " ".join(str(r or "") for r in (_aetna_export(portal_norm) or {}).get("plan_level_remarks") or []).lower()
     bd["missing_tooth"] = "Yes" if "missing tooth clause applies" in remarks else "No"
+    # D0120 Preventative / D2160 Basic / D2740 Major %: the percentage on that
+    # code's own row ("20% / 80%" -> 80%), Not Covered -> 0%. The Co-Insurance
+    # table's class row is used only when the code is not on the page.
+    from shared.portals.aetna import _aetna_code_pct
+    for key, code in (("pct_prev", "D0120"), ("pct_basic", "D2160"), ("pct_major", "D2740")):
+        row = _aetna_row(portal_norm, code)
+        pct = _aetna_code_pct(row)
+        if pct:
+            bd[key] = pct
+        elif row and "not covered" in " ".join(
+                str(row.get(k) or "") for k in ("message", "percentage_copay")).lower():
+            bd[key] = "0%"
     return bd
 
 
