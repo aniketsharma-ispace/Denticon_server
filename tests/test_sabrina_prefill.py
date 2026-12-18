@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 """
 Sabrina Fill Form prefill (sabrina/smile_partners/prefill.py) and the scrape
 store behind /api/scrapes and /api/prefill.
@@ -1186,6 +1188,47 @@ check("Star Cigna: no predetermination in the scrape → PRE-AUTHORIZE OVER blan
 check("Star Cigna: FAMILY MAX / USED 0 when Cigna lists no family maximum",
       [field(_r18, "insuranceDetails.familyMaxAmount"), field(_r18, "benefitsInfo.familyMaxUsed")], ["0", "0"])
 check("Star Cigna: D9944 covered → D9944 Bruxism only? Yes", _qv(_r18, "D9944Bruxismonly?"), "Yes")
+# OON 12/18 (Thomas Chen, Out-of-Network scrape): D1351 / D1206 / D1208 are
+# "not covered" on the lookup (past the age limits); their % is D0120's (user
+# 12/18). It used the in-network Preventive row, which an OON scrape doesn't have.
+_oon = json.load(open(Path(__file__).parent / "fixtures" / "cigna_oon_star_1218.json"))
+_roon = star_prefill(_oon, "Out")
+check("Star Cigna OON: not-covered D1351 / D1206 / D1208 take D0120's % (100%)",
+      [cell(_roon, c, "percentage") for c in ("D0120", "D1351", "D1206", "D1208")], ["100%"] * 4)
+_oon80 = _c25.deepcopy(_oon)
+next(r for r in _oon80["procedures"]["results"] if r["procedure_code"] == "D0120")["coinsurance_member_pct"] = "20%"
+check("Star Cigna OON: D1351 / D1206 / D1208 follow D0120 (80%), not the Preventive row (100%)",
+      [cell(star_prefill(_oon80, "Out"), c, "percentage") for c in ("D1351", "D1206", "D1208")], ["80%"] * 3)
+check("Star Cigna OON: Family Preventative / Diagnostic from the Deductible box (2,3,4,9 → No)",
+      [field(_roon, "insuranceDetails.familyDeductibleAppliesPrev"),
+       field(_roon, "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
+check("Star Cigna OON: Preventative / Basic / Major % sent (100 / 80 / 50)",
+      [field(_roon, f"insuranceDetails.{n}") for n in ("preventive", "basic", "major")], ["100", "80", "50"])
+# OON 12/18 (Thomas Chen): the only family deductible covers 2,3,4,9 (Basic,
+# Major, Orthodontics, Implants); it was skipped as "ortho" and both questions went blank.
+_cgo = _c25.deepcopy(cg_total)
+_cgo["financials"]["deductible_records"] = [
+    {"desc": "Family Calendar Year Deductible", "amount": "$300.00", "met": "$100.00", "remaining": "$200.00",
+     "covers": "FAM", "networkId": "P0010", "networkName": "TOTAL", "classCode": "2,3,4,9",
+     "classDesc": "Basic Restorative,Major Restorative,Orthodontics,Implants"}]
+_ro = star_prefill(_cgo, "")
+check("Star Cigna: family deductible that also lists Orthodontics → Family Preventative / Diagnostic No",
+      [field(_ro, "insuranceDetails.familyDeductibleAppliesPrev"),
+       field(_ro, "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
+_cgo["financials"]["deductible_records"] = [
+    dict(r, classCode="4", classDesc="Orthodontics") for r in _cgo["financials"]["deductible_records"]]
+check("Star Cigna: only an ortho-only deductible → Family Preventative / Diagnostic blank (no default)",
+      [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], [None, None])
+_cgo["financials"]["deductible_records"] = [
+    {"desc": "Individual Calendar Year Deductible", "amount": "$50.00", "covers": "IND", "networkId": "P0010",
+     "networkName": "TOTAL", "classCode": "1,2,3", "classDesc": "Diagnostic and Preventive,Basic Restorative,Major Restorative"}]
+check("Star Cigna: no family deductible → the Deductible box's classes from the individual one (1 listed → Yes)",
+      [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["Yes", "Yes"])
+_cgo["financials"]["deductible_records"] = []
+check("Star Cigna: no deductible at all → Family Preventative / Diagnostic blank",
+      field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"), None)
 _cg18["procedures"]["results"][-1] = _ns["_cigna_proc"]("D9944", False, "", "")
 for _rel, _dob, _want in (("Dependent", "04/08/2013", "Child"), ("Dependent", "10/13/2005", None),
                           ("Child", "01/01/2010", "Child"), ("Spouse", "01/01/1980", "Spouse")):
