@@ -405,7 +405,7 @@ The BPO reports (Toolkit, Cigna, DD RI) shared three causes: the scraper never a
 - **Coordination of Benefits (all carriers' prefill):** the portal wording is mapped to the dropdown: non-dup → Non-Duplicate, carve-out → Carve-Out Clause, maintenance of benefits / MOB → Maintenance of Benefits, allowable → Upto the Allowable, traditional → Traditional, standard or "always considered the primary plan" → Standard. Anything else stays blank.
 - **Not Covered Add codes (Delta INS only):** ~~D8090, D5995, D6057, D6058, D9310 not covered keep Frequency NC with a **blank** Percentage, not 0.~~ **Superseded 12/03:** Percentage 0, as every other code (see the last section). Main-grid codes (D4381, D5899, D9230, D9243) keep 0.
 - **Star (ported 12/02):** Star's DD INS fill now reads the Waiting Periods tab the same way (`star_dental/carriers/delta_dental/prefill.py`, `waiting_periods`). It used to answer "Is there a waiting period" No with no rows on plans with a Basic or Major waiting period (David Vogt: Basic 6 Months; Morgan Averitte: Major 12 Months). Plan Type, Calendar/Fiscal Year and Coordination of Benefits were already on Star. **Not ported (user decision 12/02):** the blank Percentage for not-covered Add codes. Star keeps 0%, which its "Is D8090 … a covered benefit?" row reads as No.
-- **Star, "Is D8090 … a covered benefit?" (12/02, Tracie Domino):** the Yes/No beside D8090's Percentage now follows that %, as on Star's Toolkit and DD MO (12/01): above 0% Yes, 0% / Not Covered No. Star's DD INS fill used to leave it blank.
+- **Star, "Is D8090 … a covered benefit?" (12/02, Tracie Domino):** the Yes/No beside D8090's Percentage now follows that %, as on Star's Toolkit and DD MO (12/01): above 0% Yes, 0% / Not Covered No. Star's DD INS fill used to leave it blank. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
 
 # Delta Dental of Missouri: provider network picked before the crawl [11/27]
 
@@ -682,21 +682,21 @@ Source: `Material/Sabrinaa Int/jefferson_ddins_prefill_unfilled_fields.txt` (app
 
 - **Already fixed by the DD MO round (same day):** the ORAL SURGERY tab (1.90), D4910 / D8040 covered?, D6100 Frequency. DD INS already sends D7960 0 (it is on the portal's "not in portal" list).
 - **Both carriers:**
-  - **INS PLAN NAME:** DD INS `primary_patient.plan` ("Delta Dental PPO"); Toolkit Client Benefit Information's product ("Delta Dental PPO (Point-of-Service)").
+  - **INS PLAN NAME:** DD INS `primary_patient.plan` ("Delta Dental PPO"); Toolkit Client Benefit Information's product ("Delta Dental PPO (Point-of-Service)"). **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
   - **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?:** the individual answers, where a family deductible is listed (as DD MO).
-  - **$/% (ortho):** "$" where the plan states an ortho maximum in dollars. The input's name is not known: the panel finds the field by its label "$/%", and only when one field on the page has that label (1.91).
+  - **$/% (ortho):** "$" where the plan states an ortho maximum in dollars. The input's name is not known: the panel finds the field by its label "$/%", and only when one field on the page has that label (1.91). **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
   - **Adult Ortho Coverage:** DD INS from D8090's % (covered → Yes, Not Covered → No). Toolkit from D8090 and the subscriber's ortho age (`orthoAgeLimitConfig.subscriberMaxAge`, less one: 99 → 98): D8090 covered and the subscriber covered to 19 or more → Yes; D8090 Not Covered, or the subscriber's ortho ends before 19 → No. The Toolkit also fills the Subscriber Age Limit? row (Yes/No, and the age when Yes) and the D8090 / D8040 Age Limit (the subscriber's age, when Yes). D8040's Age Limit is a new cell; only the Toolkit fills it.
 - **DD INS:**
   - **"N/A" codes never paid on their own → Not Covered** (0, NC, NH, Covered No): "included in the fee for the completed service" (D0171), "included in overall patient management" (D9311), "not separately payable" (D9932–D9935), and "it is not a benefit of the member's plan" with another code's benefit applied, where the reader knows no substitute (D2520). Not D2391–D2394 (paid at their amalgam's %), not a row that states a limit ("limited to …"), and not a conditional "included in the fee" (D1354 on the same tooth and date as a restoration, D7410, D0601).
   - **Does D0140 share Freq with Routine Exams?:** D0140's limit counts "any oral evaluation" → Yes; its own "problem focused evaluations" → No.
   - **D4910 shared freq with Prophy?:** the prophylaxis limit's code list ("for codes D1110, D1120, D4346, and D4355") names D4910 → Yes, does not → No; with no list on D1110, D4910's own code list naming D1110.
-  - **Pre-Molars Covered?:** a covered D1351 whose limitation names premolars / bicuspids, or no tooth at all ("once per tooth … for teeth without caries") → Yes; molars only → No.
+  - **Pre-Molars Covered?:** a covered D1351 whose limitation names premolars / bicuspids, or no tooth at all ("once per tooth … for teeth without caries") → Yes; molars only → No. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
   - **D4266 / D4267 same day as extractions?:** "not a benefit in conjunction with extractions" → No.
   - **Medical EOB required?** (ORAL SURGERY): the "Removal of Impacted Teeth" provision. Claims go to the dental plan first → No, to the medical plan → Yes. The input name `MedicalEOBrequired?` is a guess; it is also found by its label.
 - **Toolkit:**
   - **RELATION TO INSURED:** the selected member's relationship (Subscriber → Self, Spouse, Dependent).
   - **D7960:** a retired CDT code, never in the Toolkit's list. It is read off D7961 / D7962 as on Jefferson's other carriers, and 0 when neither is stated (the report: both Not Covered → 0). On 30 stored Toolkit fills D7961 / D7962 are covered, so D7960 fills their % there.
-  - **Does D0140 share Freq with Routine Exams?:** D0140 under D0120's own limitation ("Oral examinations … payable twice per calendar year") → Yes; one granting problem-focused exams of their own ("Two additional problem-focused exams …") → No.
+  - **Does D0140 share Freq with Routine Exams?:** D0140 under D0120's own limitation ("Oral examinations … payable twice per calendar year") → Yes; one granting problem-focused exams of their own ("Two additional problem-focused exams …") → No. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
   - **Pre-Molars Covered?:** the sealant limitation names bicuspids / premolars → Yes; molars only → No; no limitation → blank.
   - **Do Partial Dentures share frequency with Dentures?:** one limit for both on the complete and partial denture codes ("Full and partial dentures are limited to once in a five year period") → Yes.
   - **If Yes Covered as Major?:** covered periodontal surgery at the Major % (D2740) and not the Basic % (D2160) → Yes; at the Basic % and not the Major % → No; Basic and Major the same → blank (DD INS, 80 / 80, is left blank too).
@@ -918,6 +918,13 @@ Source: Akber's "Observations - 10 December.xlsx" (AI Web Findings), Toolkit exp
 - **"Every twelve consecutive months" (user 12/16, appt 376445, New Plan; every Toolkit client)** (`portals/delta_toolkit.py` `_WORD_SPANS`; audit and Fill Form): "Bitewing x-rays are payable twice per twelve consecutive months age 17 and under and once every twelve consecutive months age 18 and over" gives D0272 / D0274 1X12Months, by the higher age band rule (11/11). It read Frequency not available, because number words stopped at ten. Twelve, eighteen, twenty-four, thirty-six, forty-eight and sixty are now read as a period, never as a count.
 - **Star and Park Dental also read "per N months" right after the count** ("twice per twelve consecutive months"), which the other clients already did (11/10). Only right after the count, so a later sentence's span is never taken. D1206 / D1208 "once per six consecutive months" (366317) becomes 1X6Months there.
 - **Park Dental takes the higher age band too**, as every other client does (11/11): without it the sentence above would read 2X12Months, the children's limit. 366401's D0274 becomes 1X1Year (it was 2X1Year).
+
+# DD Toolkit: crowns "replaced within 60 months", and Prep or Seat when major is not covered [12/17]
+
+- **D2740 / D2950 (user 12/17, appt 379416, New Plan; every Toolkit client)** (`portals/delta_toolkit.py` `_replacement_frequency`; audit and Fill Form): "Cast restorations (including crowns and onlays) and associated procedures (such as cores and substructures) replaced within 60 months are subject to review" is 1X60Months. It read Frequency not available, because the sentence states no count. Tried only when none of the code's limitations states a frequency, so "once per tooth in any seven-year period" still wins.
+- **"Are Major Services Paid on Prep or Seat date?" with major not covered (user 12/17, appt 384256, New Plan; Smile Toolkit)** (`smile_partners/prefill.py`): fills what the website states (Seat Date) even when D2740 is 0% / NC. This replaces the 12/08 blank for the Toolkit only; Smile's other carriers keep it.
+
+Tests: `tests/test_toolkit_1217_review.py` (synthetic).
 
 # DD MO and DD INS (Smile Partners): Observations - 10 December
 
@@ -1145,9 +1152,9 @@ BPO, MetLife New Plan, on Star's form. App 431369 is stored scrape 4972 (12/16, 
 
 BPO list, "Client : Jefferson Dental only": "RELATION TO INSURED * Default Blank / Diagnostic Default Blank / D2391 – D2394 – Composite / Resin Fillings Default Blank / Fillings 2160 / Scaling Root Planing Quards – Default Blank / Full time student required (if yes, specify age up to) General". Every Jefferson carrier, Fill Form only (`sabrina/jefferson/prefill.py` `_bpo_blanks`); the audit is unchanged.
 - **RELATION TO INSURED:** never sent, and listed in the answer's new `keep_blank`, so the panel no longer fills its own "Self" when the form's patient is the insured (`relationFromForm`, extension 1.97). Listed under Details as "Left for you: Relation to Insured".
-- **D2391 – D2394 – Composite / Resin Fillings:** no cell of the row is sent (%, Frequency, History). "Are Composite Fillings Covered on Posterior Teeth?" is still answered from D2391's %, before the row is dropped. **Fillings** stays D2160's row, as before (D2140 when D2160 isn't listed).
-- **Scaling Root Planing Quads:** only a same-day quad limit the page states, which only the Toolkit reads ("two quadrants per day"). The 4 every other carrier filled is a standard, not the portal's: Cigna / Aetna / UCCI team rules, MetLife "4 when covered", Guardian and DD NJ "per quadrant", and the DD RI scraper's fixed `d4341_quadrants: "4"`.
-- **Not changed (user 12/17):** "Diagnostic" is the plan Diagnostic % box, which the live form doesn't have and Jefferson never filled. "Full time student required … General" says where the field sits; it stays blank.
+- **D2391 – D2394 – Composite / Resin Fillings:** no cell of the row is sent (%, Frequency, History). "Are Composite Fillings Covered on Posterior Teeth?" is still answered from D2391's %, before the row is dropped. **Fillings** stays D2160's row, as before (D2140 when D2160 isn't listed). **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
+- **Scaling Root Planing Quads:** only a same-day quad limit the page states, which only the Toolkit reads ("two quadrants per day"). The 4 every other carrier filled is a standard, not the portal's: Cigna / Aetna / UCCI team rules, MetLife "4 when covered", Guardian and DD NJ "per quadrant", and the DD RI scraper's fixed `d4341_quadrants: "4"`. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
+- **Not changed (user 12/17):** "Diagnostic" is the plan Diagnostic % box, which the live form doesn't have and Jefferson never filled. "Full time student required … General" says where the field sits; it stays blank. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
 - **Stored scrapes:** about 2,600 Jefferson fills (all 10 carriers, master against this change). Relation dropped on 2,332 (Cigna 1,115, Aetna 256, DD INS 384, MetLife 246, Toolkit 179, UCCI 71, DD MO 35, DD NJ 31, Guardian 15); the D2391 row on about 2,578; Quads 4 on 1,976 (Cigna 1,106, Aetna 484, MetLife 240, UCCI 71, DD NJ 31, DD RI 28, Guardian 16). The Toolkit's stated "2" stays on 12. The composite-covered question and every other cell are unchanged.
 
 # MetLife, every client: Smile's 0% rule [12/17]
@@ -1159,3 +1166,134 @@ User: "in metlife for percentage keep the same rule as we have in smile partners
 - **Not carried over (ask):** Smile's "D2740 0% / NC → Are Major Services Paid on Prep or Seat? blank" (every Smile carrier, 12/08) is in no other client.
 - **Stored scrapes:** 247 MetLife scrapes, all nine clients, master against this change; no new errors, only MetLife fills change. Smile unchanged. Star and Riccobene: No Frequency → NC on 2 cells each (the 0% "NA" rows). Jefferson: none (its MetLife already reads 0% + NA as Not Covered, 12/16). Eastern: NH 42, Age 0 12, NC 2 (24 fills). Pearl Street: Age 0 on 251 cells, 218 of them D9230 (nitrous, 0% on most MetLife plans; Pearl Street's form has its age cell), NH 59 (217 fills). Marquee: NH 50, Age 0 19 (16 fills). Willis: Age 0 57 (D6057 38), NH 11, NC 2 (43 fills). Affinity: NH 20, Age 0 12 (11 fills). Every new Age 0 / NH sits on a 0% code.
 - Tests: `tests/test_metlife_zero_pct_1217.py` (synthetic, all nine clients); the five "only what the portal states" tests now also check that MetLife's NH sits on 0% codes only.
+
+# MetLife, every client: all of Smile's MetLife rules [12/17]
+
+User, the afternoon of 12/17: "make every metlife of every client as smile partners. Made all rules to other clients for metlife as we have for smile partner". This extends the morning's 0% rule (section above) to every Smile MetLife rule, wherever the client's form has the item. Fill Form only; the MetLife audit is unchanged except where noted below. Smile itself is unchanged.
+- **Engines** (`sabrina/<client>/prefill.py`, all eight other clients): `ZERO_PERCENT_CARRIERS` is replaced by `SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)`. MetLife runs Smile's Not Covered rules on every code (NH where MetLife gives no date, Age 0, 0% → NC), and a $0 deductible is met (Yes). Before, the later five clients ran them on 0% codes only; `_zero_percent_as_smile` is removed. Cigna, Aetna, UCCI and Guardian are unchanged.
+- **D2740 0% / NC drops "Are Major Services Paid on Prep or Seat?"** (Smile's 12/08 rule) on Star, Jefferson, Riccobene and Eastern. The other four leave that question blank anyway (see below).
+- **MetLife folders:** `carriers/metlife/prefill.py` of Riccobene, Eastern, Pearl Street, Marquee, Willis and Affinity is now Smile's file, replacing Madhu's 12/07 copy of Jefferson's. `carriers/metlife/portal.py` is Smile's, plus each client's own value-transform tail. This brings:
+  - no deductible card → $0 deductible;
+  - no annual maximum → Yearly Max 99999 and Used 0;
+  - "1 per quadrant in any 60 month period" → 1X60Months;
+  - Ortho Used Amount above the maximum → the maximum;
+  - D1110 / D4910 share History above a combined limit of 0;
+  - "We cannot currently provide coverage information" → NC.
+- **Their `breakdown.py`:** on MetLife only, Ortho Deductible / Met is 0.00, and a missing family deductible card is 3 × the individual one (`_family_deductible_v2(derive_missing=is_metlife)`). These feed their MetLife audit too, as on Smile. Other carriers keep Madhu's blank.
+- **Star:** `carriers/metlife/` portal, prefill and vocabulary are now Smile's, with Star's own items kept: FORM_ONLY_SPEC, Plan Day, IND/FAMILY Prev/Diag from the footnote, OON default Yes, FAMILY MAX 0, and Dependent Age Limit? from the ortho child age. Changes:
+  - Frequencies in years are now plural (1X7Years; the panel matches Year and Years alike).
+  - SRP Quads is 4 when covered.
+  - D1110 / D4910 share History above limit 0.
+  - "Prophy and Perio maintenance share freq?" is No at limit 0 or "does not combine", and Yes otherwise.
+  - Star still sends no Ortho Payment Timing: its form has no such row.
+- **Jefferson:** MetLife's no-coverage-info rows now read NC instead of being dropped, and a plan with no annual maximum fills 99999 / Used 0.
+- **Kept per client (their own decisions):**
+  - Jefferson: Relation blank (BPO 12/17); Basic = D2160; D0274 "PER 1 PERIOD" → 1X1Year; child age bands; class waiting periods; copay %.
+  - Jefferson, Riccobene, Eastern, Pearl Street, Marquee: Ortho Maximum Covered is Yes / No on their forms, so Smile's "Lifetime" is not sent. Only Jefferson answers it, from its ortho codes.
+  - Riccobene: Age "Not Covered", NH on covered codes only (12/15).
+  - Pearl Street, Marquee, Willis, Affinity: confirmative (C) questions stay blank (Madhu 12/15): missing tooth, Prep / Seat, downgrades, preventive in maximum, ortho payment timing.
+  - Affinity: CALENDAR/FISCAL carries the month.
+  - Form words stay ("Seat" against Smile's "Seat Date").
+- **Stored scrapes** (247 MetLife, master against this change, all nine clients): no error changes, and Smile is unchanged.
+  - Fills changed: 247 on every client except Jefferson (41).
+  - NH: Pearl Street 2,460, Marquee 2,087, Eastern 1,321, Affinity 1,038, Willis 579.
+  - Age 0: 51 each on Eastern, Pearl Street, Marquee and Willis.
+  - On each of the six later clients:
+    - Ortho Deductible / Met 0 on 247 (240 on Pearl Street and Marquee).
+    - Family deductible on 39 (0 ×21, 150 ×14, 225 ×3, 300 ×1).
+    - Individual $0 deductible on 21, Met Yes on 28.
+    - 99999 / Used 0 on 17; per-quadrant / per-tooth frequencies on 4–10 cells; ortho used cap on 2 (Star too).
+  - Prep / Seat blank on 10 for Star, Jefferson, Riccobene and Eastern.
+  - Star: years plural on 1,488 cells; Quads 4 on 241; D4910 / D1110 history shared on 196; Prophy/Perio Yes → No on 31.
+  - Jefferson: Met Yes 28 + 28; 99999 / Used 0 on 17.
+
+# Star Dental (ClientID 19): Relation to Insured is Self or Spouse only, every carrier [12/17]
+
+User: "star dental - RELATION TO INSURED * if its self in web capture self, its its spouse capture spouse - if does not match leave blank". In `sabrina/star_dental/prefill.py`, `_relation_self_or_spouse` drops `demographic.relationToInsured` unless the carrier's reading is Self or Spouse, on every carrier. Child, Dependent, Student and Other are left blank. Star's MetLife already left Dependent blank (12/16); this extends that to the other carriers.
+- **Stored scrapes** (2,357 non-MetLife, master against this change): the only change is Relation Child → blank on 258 fills (Cigna 209, Toolkit 20, Aetna 14, DD NJ 8, DD MO 4, DD RI 3). Every other client and field is unchanged.
+- The panel fills Self only when the form's patient is the insured (`relationFromForm`). It never fills Child, so no extension change is needed.
+- Tests: `tests/test_metlife_all_smile_1217.py` (synthetic, 91 checks: every rule on all nine clients, Star's relation, and only MetLife joining Smile's rules). The client tests, `test_star_metlife_1216`, `test_ddmo_prefill_1130`, `test_star_ddnj` and `test_sabrina_prefill` are updated to match.
+
+# Jefferson and Star: DD INS and Toolkit, Web Extension Tracker [12/17]
+
+Source: the "DD INS" and "Toolkit" tabs of the Jefferson and Star Web Extension Trackers (Apps 442126, 444401, 527432, 529010) and the user's answers: fill Jefferson's D2391 row, SRP Quads 2, leave Star's DD INS downgrades for now, keep "Is D8090 … a covered benefit?" blank. These two carriers only; every other carrier keeps its rules. Fill Form only, except where marked "reader". Tests: `tests/test_jefferson_star_dd_1217.py` (synthetic), `tests/js/jefferson_percent_option_1217.test.js`.
+
+- **Both clients, both carriers** (`tracker_1217` in each client's `prefill.py`):
+  - **Standard values:** FAMILY MAX 0, FAMILY MAX USED 0, PRE-AUTHORIZE OVER 300. Neither portal states them (no family maximum on any of 55 local exports).
+  - **Is D8090 … a covered benefit?:** Yes/No left blank; its Percentage and Age Limit still fill. Jefferson's Toolkit leaves D8040's Yes/No blank too.
+- **Jefferson, both carriers:**
+  - **INS PLAN NAME** left blank. **PRE-AUTH REQUIRED?** Suggested.
+  - **D2391 – D2394** filled (%, Frequency, History).
+  - **Scaling Root Planing:** Quads 2 when D4341 is covered (a same-day limit the Toolkit page states wins). Age Limit as the portal states it, 99 for none, 0 when Not Covered.
+- **Jefferson DD INS:** $/% is "%" always. Pre-Molars Covered? left blank. D6010 Age Limit read as D1354's ("None" → 99).
+- **Jefferson Toolkit:**
+  - **Frequencies (reader):** D1526 / D1527 take D1510's space-maintainer sentence, D4342 D4341's, D6250 the bridgework sentence, D5211 "Full and partial dentures …".
+  - **Dependent Age Limit? (reader):** "covered for age 18 and under" with a plan cap of 19 is 19. "Age 98 and under" (cap 99) stays 98.
+  - **Subscriber Age Limit?:** the cap itself (19; 99 → 98), also where the covered answer is No. Adult Ortho Coverage is decided as before.
+  - **Full time student required (age up to):** Age Limitations' `studentMaxAgeLimit`. The input is named `BOT-CDQ-024` on Marquee's live form; also found by its label.
+  - **Does it share Freq with Routine Exams?:** left blank until operations confirm.
+- **Star, both carriers:** SRP Quads per day? 4 when D4341 is covered and no count is stated.
+- **Star DD INS:**
+  - D0230 "limited by other services performed on same date" → 1X1Day.
+  - D0150 freq per provider? left blank.
+  - Subscriber / Dependent Age Limit? 99 when D8090 / D8080 is covered with age limits "None" and no other age is stated.
+- **Star Toolkit:**
+  - D0220, D0230 and D0240 with no stated frequency → "No Frequency". D0150 freq per provider? → "Frequency not available".
+  - Missing Tooth Clause → No when the plan covers no tooth replacement: the website then prints no such sentence, which read Yes (Smile's 12/04 finding).
+  - D2610 "Optional" → Frequency Pre-D, unless a frequency is stated. D2740 and D6245 can be Optional too; not reported, not changed.
+  - Crown Downgrade based on material? left blank.
+- **Panel (extension 1.98):** "%" as a dropdown answer matched the empty "--Select--" when the option's value isn't "%" itself.
+- **Local exports** (95 through both clients, master against this change): no errors, only the cells above change, and no other carrier changes.
+
+# Sabrina Fill Form: Star Cigna BPO observations (UAT 506642, Prod 567542) [12/18]
+
+Fill Form only, Star Dental (`sabrina/star_dental/carriers/cigna/prefill.py`); the audit is unchanged.
+
+- **Frequencies stay in Cigna's months** (user: "don't convert months to years"): "Once Per 12 Consecutive Months" → 1X12Months (was 1X1Year), 24 → 1X24Months, 60 → 1X60Months, 36 → 1X36Months (D2391, D2140, D4341, D2740, D1351). "Once Per Life time" (with a space) → 1XLifetime; it matched no option before (D4355). "Twice Per Policy Year" → 2X1Year. Calendar years and NC read as before (`form_frequency`).
+- **PRE-AUTHORIZE OVER:** from Predetermination of Benefits ("when charges exceed $200" → 200), or the procedure lookup's "Pretreatment review … in excess of $200". The text is on the page only while that section is open (checked 12/18), so the extension (manifest 1.99 on) opens it, reads the amount, closes it again, and saves it as `notes.predetermination_amount`; older scrapes leave it blank.
+- **FAMILY MAX / FAMILY MAX USED:** Cigna's family maximum where listed, else 0 / 0.
+- **D9944 Bruxism only?:** Yes when D9944 is covered, No when not, blank when not looked up.
+- **Prophy and Perio maintenance share freq?** (user 12/18): left blank for Cigna. It read No on every plan, because Cigna names no frequency group for D1110 / D4910.
+- **Ortho age rows** (user), from "Ortho Age Limitation": None / NAL / 99 → Dependent Age Limit? 99, Subscriber Age Limit? 99, "Is D8090 … covered?" Yes. A number → Dependent = that age, Subscriber 0, D8090 question No. No ortho age row → all three blank.
+- **SRP Quads per day?:** left blank for Cigna (it was 4 from D4341).
+- **Relation to Insured (user 12/18):** Child / Son / Daughter / Dependent / Student fills **Child only when the patient is under 18** (DOB against the scrape's as-of date); 18 or over stays blank, as Star's 12/17 Self / Spouse-only rule. Self and Spouse unchanged. Cigna only.
+- **Panel (Star):** every SPECIALITIES tab is now opened and its blank cells are listed under Details ("Still blank (ORTHODONTICS tab): …"); before, only the open tab's blanks were listed, so Subscriber Age Limit? and the D8090 question went unflagged.
+- **Not changed:** D1110 / D1120 Not Covered on UAT 506642 (the BPO marked it a website glitch: the fill follows what Cigna returned). Plan Type PPO comes from Cigna's own plan type, "DENTAL PPO", in the coverage data.
+
+# Sabrina Fill Form: Jefferson Cigna, Star's BPO 12/18 fixes [12/18]
+
+Fill Form only, Jefferson (`sabrina/jefferson/carriers/cigna/prefill.py`); the audit is unchanged. Star's Cigna fixes of 12/18 (UAT 506642, Prod 567542), on the rows Jefferson's form has (user 12/18).
+
+- **Frequencies:** already kept in Cigna's months on Jefferson (1X12Months, 1X60Months, 1XLifetime); no change.
+- **Pre-Authorize Over:** from `notes.predetermination_amount` (extension 1.99 on); older scrapes leave it blank.
+- **Family Max / Family Max Used:** Cigna's family maximum where listed, else 0 / 0.
+- **D4910 shared freq with Prophy?:** left blank for Cigna.
+- **Ortho age** (Ortho Age Limitation, Star's rule): None / NAL / 99 → Dependent Age Limit 99, Subscriber Age Limit 99, Subscriber Age Limit? Yes/No Yes (was Dependent "NAL"). A number → Dependent = that age, Subscriber 0, Yes/No No. No ortho age row → all three blank.
+- **Not changed:** Relation to Insured and SRP Quads stay blank (Jefferson's BPO 12/17 rule).
+
+# Sabrina Fill Form: Jefferson Cigna BPO list [12/18]
+
+Fill Form only, Jefferson (`bpo_blanks` in `sabrina/jefferson/carriers/cigna/prefill.py`, called last in `build_prefill`).
+
+- **IND DIAGNOSTIC?** (user 12/18): filled as before, No when Diagnostic isn't listed under Cigna's Deductible card.
+- **Left blank:** Does it share Freq with Routine Exams?; D0351; Pre-Molars Covered?; D2391–D2394; both Arestin questions; D9310 same day; D4910's and D8040's Yes/No; D4266 / D4267 same day as extractions; the D2740 → D2791 downgrade, Ceramic / Porcelain Crowns Covered? and downgraded?; Partial Dentures share frequency; Is this for Bruxism Only?; the six bone graft questions (D6104, D7953); Endo / Perio / If Yes Covered as Major? / Oral Surgery covered; Medical EOB; ortho Waiting Period (and Months); Full time student; Adult Ortho Coverage; D8080 and D8090 covered.
+- **Are Major Services Paid on Prep? / Seat:** blank when D2740 is Not Covered.
+- **Posterior composites (covered D2391):** "Alternate benefit may apply" → Covered on Posterior Teeth? No, downgraded to Amalgam on Bicuspids Yes, on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not Covered or not looked up → all three blank. Replaces the 12/11 reading of Covered on Posterior Teeth? / Ceramic Crowns Covered? from the %.
+
+# Cigna extension: codes needing a tooth / arch [12/18, extension 1.100]
+
+`Extension/content_cigna.js`, every client.
+
+- **Codes never searched:** Jefferson's D0171, D0270, D0351, D1526, D1527, D5213, D5214, D5760, D5761, D6066, D6067, D6250, D9933, D9934, D9935 were not in the Cigna code list, so they came back empty. Added (list 223 → 238).
+- **Arch / tooth per code** (checked on the Cigna site 12/18): D9932 / D9934 / D5760 / D5213 / D1526 UA; D9933 / D9935 / D5761 / D5214 / D1527 LA; D6066 / D6067 / D6069 / D6250 tooth 1.
+- **Rejected value:** when Cigna answers "INVALID OR MISSING ARCH / TOOTH / QUADRANT" for a value that was sent, the next one is tried: arch UA → LA; tooth 1 → 8 → 3 → 19 → A → K; quadrant LR → LL → UR → UL. Each value is tried once; when all are refused the code stays a failed lookup. Before, a rejected UA was never retried.
+
+# Sabrina Fill Form: Jefferson, Missing Tooth and Ortho Maximum Covered [12/18]
+
+`sabrina/jefferson/prefill.py`, every carrier on Jefferson.
+
+- **DOES MISSING TOOTH CLAUSE APPLY?** is the dropdown `insuranceDetails.missingTooth` (console on the live form, 12/18). The question's Yes / No is now also sent to it by that name; it stayed blank when looked up by its label (Cigna "Applies").
+- **ORTHO MAXIMUM COVERED** (Lifetime / Yearly dropdown): the carrier's Lifetime / Yearly is sent again, under `benefitsInfo.orthoMaximumCoveredLifetimeOrYearly` (no input has that name) with the label "Ortho Maximum Covered", so the panel finds it by its label. `benefitsInfo.orthoMaximumCovered` keeps the Yes / No of "Is Orthodontics a Covered Benefit?" (12/15 rule).
+- **D0140 on the ORAL SURGERY tab** (12/18): that copy of the row is named `<GUID>_CDQ601_<column>`; CDQ601 is now one of D0140's names, so its Percentage fills there too (only its Covered did, by label).
+- **D6069** (12/18, Jefferson Cigna): a row on Jefferson's Fill Form but in neither Jefferson's code list nor the Cigna list, so never searched. Added to Jefferson's form codes (`tools/client_pdf_codes.json`, then Jefferson's line of `client_codes.js` only; the generator also added D9450 from Jefferson's own fill) and to the Cigna list (239 codes), tooth 1.
+- **Age Limit, Jefferson Cigna** (user 12/18): D1354, Scaling Root Planing (D4341), D4921 Gingival Irrigation, D2991 and D6010 — covered with an age stated ("Exclude after age 18") → that age; covered with none → 99; Not Covered or a failed lookup → blank. D4921's Age Limit cell added to Jefferson's cells.

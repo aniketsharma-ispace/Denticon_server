@@ -44,8 +44,7 @@ GRID = [cell("D2391", "percentage", "80%", "d2391"), cell("D2391", "frequency", 
         cell("D4341", "quads", "4", "d4341__quads")]
 
 print("── RELATION TO INSURED / D2391 row / SRP Quads ──")
-for carrier in ("cigna", "aetna", "metlife", "ucci", "guardian", "delta_dental", "delta_dental_nj",
-                "delta_dental_ri", "delta_mo"):
+for carrier in ("cigna", "aetna", "metlife", "ucci", "guardian", "delta_dental_nj", "delta_dental_ri", "delta_mo"):
     f, g, dropped = J._bpo_blanks(FIELDS, GRID, carrier)
     check(f"{carrier}: Relation, D2391 cells and the standard Quads 4 dropped; Fillings (D2160) kept",
           ([x["name"] for x in f], sorted((x["code"], x["column"]) for x in g)),
@@ -53,10 +52,11 @@ for carrier in ("cigna", "aetna", "metlife", "ucci", "guardian", "delta_dental",
            [("D2160", "frequency"), ("D2160", "percentage"), ("D4341", "percentage")]))
     check(f"{carrier}: each listed with its reason", len(dropped), 5)
 
-f, g, _ = J._bpo_blanks(FIELDS, GRID, "delta_toolkit")
-check("Toolkit: the page-stated same-day quad limit stays", [x["value"] for x in g if x["column"] == "quads"], ["4"])
-f, g, _ = J._bpo_blanks(FIELDS, [cell("D4341", "quads", "4", "default (D4341 covered)")], "delta_toolkit")
-check("Toolkit: a quad count from anything else is dropped", g, [])
+# DD INS and the Toolkit fill the D2391 row and SRP Quads since the tracker of
+# 12/17 (user: "Yes", "Use 2"; tests/test_jefferson_star_dd_1217.py).
+for carrier in ("delta_dental", "delta_toolkit"):
+    f, g, _ = J._bpo_blanks(FIELDS, GRID, carrier)
+    check(f"{carrier}: only Relation dropped", ([x["name"] for x in f], g), (["insuranceDetails.groupName"], GRID))
 check("the panel is told to keep Relation blank", J.KEEP_BLANK_FIELDS, ("demographic.relationToInsured",))
 
 print()

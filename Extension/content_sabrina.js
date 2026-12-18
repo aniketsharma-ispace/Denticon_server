@@ -402,7 +402,9 @@
   }
 
   const pickOption = (sel, want) => {
-    const norm = s => String(s).toLowerCase().replace(/[\s%]/g, "");
+    // "%" itself (the ortho "$/%" dropdown) stays "%", never the empty value
+    // of "--Select--".
+    const norm = s => { const t = String(s).toLowerCase().replace(/\s/g, ""); return t.replace(/%/g, "") || t; };
     const opts = [...sel.options];
     const exact = opts.find(o => o.value === String(want))
                || opts.find(o => norm(o.value) === norm(want))
@@ -577,6 +579,7 @@
     const wanted = x => existing ? x.level === "appointment" : !x.existing_only;
     const log = [];
     offPage = [];
+    tabBlanks = [];
     filledCells = [];
     labelIndex = null;
     fieldIndex = null;
@@ -738,9 +741,13 @@
     return again;
   }
 
-  async function fillOnTabs(log, copies = false) {
+  // Blank cells seen on the other SPECIALITIES tabs (Star, BPO 12/18: Subscriber
+  // Age Limit? and "Is D8090 …" on ORTHODONTICS were blank but not listed,
+  // since only the open tab's rows are on the page): { name, label, tab }.
+  let tabBlanks = [];
+  async function fillOnTabs(log, copies = false, scanBlanks = false) {
     const opened = [], seen = [];
-    const tabs = offPage.length || (copies && filledCells.length) ? specialityTabs() : [];
+    const tabs = offPage.length || (copies && filledCells.length) || scanBlanks ? specialityTabs() : [];
     if (!tabs.length) return { opened, seen };
     // The open tab's cells were tried in the first pass: General Breakdown
     // when no tab says which is open.
@@ -750,7 +757,7 @@
     let clicked = false;
     for (const tab of tabs) {
       // Jefferson goes through every tab for copies of filled rows (12/14).
-      if (!offPage.length && !copies) break;
+      if (!offPage.length && !copies && !scanBlanks) break;
       if (tab === start) continue;
       const before = gridOnPage().map(el => el.name).join("|");
       tab.scrollIntoView({ block: "center" });
@@ -775,6 +782,10 @@
       const filled = offPage.length - still.length;
       offPage = still;
       const again = copies ? fillCopies(log, tabText(tab)) : 0;
+      if (scanBlanks) {
+        stillBlank().filter(el => GRID_NAME.test(el.name) && !tabBlanks.some(b => b.name === el.name))
+          .forEach(el => tabBlanks.push({ name: el.name, label: labelOf(el), tab }));
+      }
       seen.push(`${tabText(tab)} (${gridOnPage().length} cells, ${filled} filled` +
                 (again ? `, ${again} again from another tab` : "") + ")");
       if (filled || again) opened.push(tabText(tab));
@@ -1261,6 +1272,28 @@
     blank.forEach((label, i) => blankLine(label, blankEls[i]));
     let extraBlank = 0;
     if (!options.onlyMismatches) {
+      // Blank on another tab (Star): listed until filled; a click opens the tab.
+      const listed = new Set(blankEls.map(el => el.name));
+      tabBlanks.forEach(b => {
+        if (listed.has(b.name)) return;
+        const here = byName(b.name);
+        if (here && visible(here) && !isEmpty(here)) return;     // filled since
+        const li = document.createElement("li");
+        li.textContent = `Still blank (${tabText(b.tab)} tab): ${b.label}`;
+        li.title = "Click to open the tab and go to this field";
+        li.style.cursor = "pointer";
+        li.onclick = async () => {
+          b.tab.scrollIntoView({ block: "center" });
+          realClick(b.tab);
+          await sleep(400);
+          const el = byName(b.name);
+          if (el) goTo(el)();
+        };
+        list.appendChild(li);
+        extraBlank++;
+      });
+    }
+    if (!options.onlyMismatches) {
       Object.entries(BLANK_BY_LABEL).forEach(([label, re]) => {
         const box = fieldByLabel(re);
         if (box && boxEmpty(box)) { blankLine(label, box); extraBlank++; }
@@ -1433,10 +1466,12 @@
     let tabsNote = "";
     // Jefferson: every tab, for a copy of a filled row too (12/14).
     const copies = String(prefill.sabrina_client_id) === "11";
-    if (["19", "11", "17", "23", "16", "12", "24", "7"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length))) {
+    // Star: every tab, to list its blank cells under Details too (BPO 12/18).
+    const scanBlanks = String(prefill.sabrina_client_id) === "19";
+    if (["19", "11", "17", "23", "16", "12", "24", "7"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length) || scanBlanks)) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
-      const { opened, seen } = await fillOnTabs(log, copies);
+      const { opened, seen } = await fillOnTabs(log, copies, scanBlanks);
       setButtons(true);
       if (opened.length) tabsNote = ` Also filled on the ${opened.join(", ")} tab${opened.length > 1 ? "s" : ""}.`;
       // Cells still not found: which tabs were opened and what was on them,

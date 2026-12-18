@@ -238,17 +238,60 @@ def form_only(view: dict, values: dict) -> list[dict]:
             answer = {"yes": "Yes", "no": "No"}.get(answer)
             add(f"insuranceDetails.{name}", answer, "plan", key, label)
 
-    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
-    # covered benefit?" — its Percentage is filled from D8090's %; the Yes/No
-    # beside it follows that % (12/01, as Star's DD MO): above 0% Yes,
-    # 0% / Not Covered No.
-    pct = str(values.get("d8090") or "").strip()
-    if re.search(r"not\s*covered", pct, re.I):
-        covered = "No"
-    else:
-        m = re.search(r"(\d+(?:\.\d+)?)", pct)
-        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
-    if covered:
-        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
-                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
+    # "Is D8090 … a covered benefit?": only its Percentage is filled. The
+    # Yes/No is left blank (tracker 12/17, user: "Keep it blank").
+    out += _tracker_rows(raw, values)
+    return out
+
+
+# What replaces a missing tooth: complete and partial dentures, implants, pontics.
+_TOOTH_REPLACEMENT = ("d5110", "d5120", "d5130", "d5140", "d5211", "d5212", "d5213", "d5214",
+                      "d5225", "d5226", "d5282", "d5283", "d6010", "d6240", "d6245")
+
+
+def _pays_nothing(value) -> bool:
+    return bool(re.fullmatch(r"not\s*covered|nc|0+(?:\.0+)?\s*%?", str(value or "").strip(), re.I))
+
+
+def _tracker_rows(raw: dict, values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17 (App 529010), besides the engine's defaults:
+
+      * D0220 / D0230 / D0240 with no frequency on the website: "No Frequency"
+        ("as per team"); every other code keeps "Frequency not available".
+      * D0150 freq per provider? with none stated: "Frequency not available".
+      * Does Missing Tooth Clause Apply?: No where the plan covers no tooth
+        replacement. The website prints the sentence that answers it only for a
+        plan that does, so its absence read Yes (Smile's 12/04 finding).
+      * D2610 the website calls "Optional": Pre-D, unless it states a frequency.
+      * Crown Downgrade based on material?: left blank.
+    """
+    from ...prefill import GRID_QUESTIONS, tracker_1217
+    out = tracker_1217(values)
+
+    def unstated(key):
+        return str(values.get(key) or "").strip().lower() == "frequency not available"
+
+    def cell(code, value, source, label):
+        out.append({"code": code, "column": "frequency", "value": value, "replace": True,
+                    "level": "plan", "source": source, "label": label})
+
+    for code in ("D0220", "D0230", "D0240"):
+        if unstated(f"{code.lower()}__freq"):
+            cell(code, "No Frequency", f"{code.lower()}__freq", f"{code} Frequency")
+    if unstated("d0150_fee_per_provider"):
+        cell("D0150freqperprovider?", "Frequency not available", "d0150_fee_per_provider", "D0150 freq per provider?")
+
+    results = ((raw.get("coverages") or {}).get("procedure_code_search") or {}).get("results") or []
+    inlay = next((r for r in results if isinstance(r, dict) and r.get("procedureCode") == "D2610"), {})
+    if str(inlay.get("percentCovered") or "").strip().lower() == "optional" and (
+            _pays_nothing(values.get("d2610")) or unstated("d2610__freq")):
+        cell("D2610", "Pre-D", "D2610 Optional", "D2610 Frequency")
+
+    replacement = [values[c] for c in _TOOTH_REPLACEMENT if c in values]
+    if replacement and all(_pays_nothing(v) for v in replacement) and (
+            str(values.get("missing_tooth") or "").strip().lower() == "yes"):
+        out.append({"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "replace": True, "level": "plan",
+                    "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"})
+    out.append({"question": GRID_QUESTIONS["porcelain_posterior_downgrade"], "value": None, "replace": True})
     return out

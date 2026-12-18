@@ -183,16 +183,15 @@ check("D9932–D9935 Not Covered: 0 / NC / Covered No",
       [[G.get((c, k)) for k in ("percentage", "frequency", "covered")] for c in ("D9932", "D9933", "D9934", "D9935")],
       [["0", "NC", "No"]] * 4)
 check("Inlay D2520 % 0, Frequency NC", [G.get(("D2520", "percentage")), G.get(("D2520", "frequency"))], ["0", "NC"])
-# BPO 12/17: the D2391 – D2394 row is left blank on Jefferson's form.
-check("D2391 row left blank (BPO 12/17)", [G.get(("D2391", c)) for c in ("percentage", "frequency", "history")],
-      [None, None, None])
-check("INS PLAN NAME: the member's plan", F.get("insuranceDetails.planName"), "Delta Dental PPO")
+# Tracker 12/17 (user): the D2391 – D2394 row is filled again, at D2160's amalgam level.
+check("D2391 row filled", [G.get(("D2391", c)) for c in ("percentage", "history")], ["80%", "NH"])
+check("INS PLAN NAME left blank (tracker 12/17)", F.get("insuranceDetails.planName"), None)
 check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers (No / No)",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],
       [F.get("insuranceDetails.individualDeductibleAppliesPrev"),
        F.get("insuranceDetails.individualDeductibleAppliesDiag")])
 check("…and they are answered", F.get("insuranceDetails.familyDeductibleAppliesPrev") in ("Yes", "No"), True)
-check("$/% (ortho) $: an ortho lifetime maximum of $2,000", F.get("benefitsInfo.orthoMaximumUnit"), "$")
+check("$/% (ortho) %: the default (tracker 12/17)", F.get("benefitsInfo.orthoMaximumUnit"), "%")
 check("D0140 'two problem focused evaluations' → share Freq with Routine Exams? No",
       Q.get("DoesitshareFreqwithRoutineExams?"), "No")
 check("…D0140 'two of any oral evaluation procedure' → Yes",
@@ -202,10 +201,7 @@ check("D4910 shared freq with Prophy? No (prophy codes D1110, D1120, D4346, D435
 check("…D4910 in the prophy code list → Yes",
       fill(ins_with("D1110", limitation=PROPHY.replace("and D4355.", "D4355, and D4910.")))[3]
       .get("D4910_Shared_Freq_Prophy"), "Yes")
-check("Pre-Molars Covered? Yes: D1351 limited per tooth, no molars-only rule", Q.get("Pre-MolarsCovered?"), "Yes")
-check("…'first and second permanent molars' → No",
-      fill(ins_with("D1351", limitation="Benefit is limited to once per tooth within a 3 year period on first and "
-                                        "second permanent molars"))[3].get("Pre-MolarsCovered?"), "No")
+check("Pre-Molars Covered? left blank (tracker 12/17)", Q.get("Pre-MolarsCovered?"), None)
 check("D4266 / D4267 same day as extractions? No",
       [Q.get("D4266bedoneonthesamedayasextractions"), Q.get("D4267bedoneonthesamedayasextractions")], ["No", "No"])
 check("Medical EOB required? No: impacted-teeth claims go to the dental plan first",
@@ -369,7 +365,7 @@ check("RELATION TO INSURED left blank (BPO 12/17), and kept blank by the panel",
 check("…Subscriber / Dependent: blank too",
       [fill(tk_export(relationship=rel))[1].get("demographic.relationToInsured") for rel in ("Subscriber", "Dependent")],
       [None, None])
-check("INS PLAN NAME: the product", F.get("insuranceDetails.planName"), "Delta Dental PPO (Point-of-Service)")
+check("INS PLAN NAME left blank (tracker 12/17)", F.get("insuranceDetails.planName"), None)
 check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],
       [F.get("insuranceDetails.individualDeductibleAppliesPrev"),
@@ -390,12 +386,8 @@ check("…no deductible at all: left blank",
 check("$/% (ortho) $", F.get("benefitsInfo.orthoMaximumUnit"), "$")
 check("D7960 0: retired, not in the Toolkit; D7961 / D7962 Not Covered", G.get(("D7960", "percentage")), "0")
 check("…D7961 covered 80% → D7960 80%", fill(tk_with("D7961", pct="80%"))[2].get(("D7960", "percentage")), "80%")
-check("D0140 under D0120's limitation → share Freq with Routine Exams? Yes",
-      Q.get("DoesitshareFreqwithRoutineExams?"), "Yes")
-two_more = "Oral examinations are payable twice per calendar year. Two additional problem-focused exams are payable."
-check("…'two additional problem-focused exams' → No",
-      fill(tk_export(codes=[(c, p, cat, [two_more] if c in ("D0120", "D0140") else lim)
-                            for c, p, cat, lim in _TK_CODES]))[3].get("DoesitshareFreqwithRoutineExams?"), "No")
+check("share Freq with Routine Exams? left blank until operations confirm (tracker 12/17)",
+      Q.get("DoesitshareFreqwithRoutineExams?"), None)
 check("Pre-Molars Covered? No: sealants on first / second permanent molars", Q.get("Pre-MolarsCovered?"), "No")
 check("…bicuspids named → Yes",
       fill(tk_with("D1351", limits=["Sealants are payable for permanent bicuspids and molars for age 13 and under."]))[3]
@@ -420,9 +412,10 @@ check("Subscriber Age Limit? 98; D8090 / D8040 Age Limit 98",
 _, _, g18, q18 = fill(tk_export(subscriber_max=19))
 check("…subscriber's ortho ends at 18 → Adult No, Subscriber row No, no adult ages",
       [q18.get("AdultOrthoCoverage"), g18.get(("SubscriberAgeLimit?", "covered")),
-       g18.get(("SubscriberAgeLimit?", "ageLimit")), g18.get(("D8090", "ageLimit"))], ["No", "No", None, None])
+       g18.get(("SubscriberAgeLimit?", "ageLimit")), g18.get(("D8090", "ageLimit"))], ["No", "No", "19", None])
 check("…D8090 Not Covered → Adult No", fill(tk_with("D8090", pct="Not Covered"))[3].get("AdultOrthoCoverage"), "No")
-check("D4910 / D8040 covered? Yes", [G.get(("D4910", "covered")), G.get(("D8040", "covered"))], ["Yes", "Yes"])
+check("D4910 covered? Yes; D8040's left blank (tracker 12/17)",
+      [G.get(("D4910", "covered")), G.get(("D8040", "covered"))], ["Yes", None])
 check("Is Oral Surgery a Covered Benefit? Yes", Q.get("IsOralSurgeryaCoveredBenefit?"), "Yes")
 check("nothing the report asked for is dropped as 'not on Jefferson's form'",
       [d["item"] for d in r["not_on_jefferson_form"]
@@ -433,4 +426,5 @@ check("nothing the report asked for is dropped as 'not on Jefferson's form'",
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")
-sys.exit(1 if FAILED else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAILED else 0)

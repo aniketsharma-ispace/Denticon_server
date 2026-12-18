@@ -214,20 +214,46 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "Lifetime" if any("lifetime" in k for k in kinds)
         else "Yearly" if any(re.search(r"calendar|contract|benefit|plan", k) for k in kinds) else None,
         "appointment", "overview.maximums[Orthodontics].type", "Ortho Maximum Covered")
-    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
-    # covered benefit?" — the Yes/No beside D8090's Percentage follows that %,
-    # as on Star's Toolkit and DD MO (12/01; DD INS 12/02, Tracie Domino: 50%
-    # filled, Yes/No left blank): above 0% Yes, 0% / Not Covered No.
-    pct = str(values.get("d8090") or "").strip()
-    if re.search(r"not\s*covered", pct, re.I):
-        covered = "No"
-    else:
-        m = re.search(r"(\d+(?:\.\d+)?)", pct)
-        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
-    if covered:
-        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
-                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
-    out += _frequency_not_available(values)
+    # "Is D8090 … a covered benefit?": only its Percentage is filled. The
+    # Yes/No is left blank (tracker 12/17, user: "Keep it blank").
+    out += _tracker_rows(raw, values)
+    return out
+
+
+_SAME_DATE_RE = re.compile(r"limited\s+by\s+other\s+services\s+performed\s+on\s+(?:the\s+)?same\s+date", re.I)
+
+
+def _tracker_rows(raw: dict, values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17 (App 527432), besides the engine's defaults:
+
+      * D0230 "Benefit is limited by other services performed on same date":
+        1X1Day, not "Frequency not available".
+      * D0150 freq per provider?: left blank.
+      * Subscriber / Dependent Age Limit?: 99 where that class's ortho code
+        (D8090 / D8080) is covered, the website gives it age limits "None" and
+        the reader found no other age.
+    """
+    from ...prefill import tracker_1217
+    entries = {str(e.get("code") or "").upper().strip(): e
+               for e in (raw.get("tabs") or {}).get("benefits_search") or [] if isinstance(e, dict)}
+
+    def text(code, key):
+        return " ".join(str(r.get(key) or "") for r in (entries.get(code) or {}).get("rows") or []
+                        if isinstance(r, dict)).strip()
+
+    out = tracker_1217(values)
+    missing = _frequency_not_available(values)
+    for item in missing:
+        if item["code"] == "D0230" and _SAME_DATE_RE.search(text("D0230", "limitation")):
+            item["value"] = "1X1Day"
+    out += missing
+    out.append({"code": "D0150freqperprovider?", "column": "frequency", "value": None, "replace": True})
+    for key, row, code, pct in (("subscriber_age_limit", "SubscriberAgeLimit?", "D8090", "d8090"),
+                                ("dep_age_limit", "DependentAgeLimit?", "D8080", "ortho_coverage")):
+        if key not in values and _covered(values.get(pct)) and text(code, "age_limits").lower() == "none":
+            out.append({"code": row, "column": "ageLimit", "value": "99", "level": "plan",
+                        "source": f"{code} age limits None", "label": "Ortho " + row.replace("AgeLimit?", " Age Limit?")})
     return out
 
 

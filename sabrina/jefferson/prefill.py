@@ -164,6 +164,13 @@ FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
 ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
 FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Orthodontics a Covered Benefit*"]
+# The form also has an "ORTHO MAXIMUM COVERED" dropdown (Lifetime / Yearly;
+# Cigna fill, 12/18: left blank). Its input name isn't known, so the
+# carrier's Lifetime / Yearly goes under this name, which no input has, and
+# the panel finds the dropdown by its label.
+ORTHO_LIFETIME_YEARLY_FIELD = "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"
+MISSING_TOOTH_FIELD = "insuranceDetails.missingTooth"     # the live form's input (console, 12/18)
+FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -357,12 +364,20 @@ for _key, _f in _SHEET_ROWS.items():
     ROW_LABELS[_code] = [_form, f"*{_code}"] if _form.upper() != _code else [f"*{_code}"]
     if _form.upper() != _code:
         GRID_ALIASES[_code] = [_squash(_form)]
+# "Full time student required (if yes, specify age up to)", ORTHODONTICS tab
+# (Toolkit, tracker 12/17). The input's name as Marquee's live form has it.
+STUDENT_AGE_ROW = "BOT-CDQ-024"
+ROW_LABELS[STUDENT_AGE_ROW] = ["Full time student required*"]
 ROW_LABELS["D8090"] = ["Is D8090*", "*D8090"]
 ROW_LABELS["D8080"] = ["Is D8080*", "D8080*", "*D8080"]
 # Star's form, whose rows Jefferson's shares, names these by the bare number
 # ("Implant Crown 6104", "Implant 6190"; BPO, 30-Nov-2026).
 for _code, _names in (("D6104", ["6104", "ImplantCrown6104"]), ("D6190", ["6190", "Implant6190"])):
     GRID_ALIASES[_code] = GRID_ALIASES.get(_code, []) + _names
+# D0140's copy on the ORAL SURGERY tab is named <GUID>_CDQ601_<column>
+# (console on the live form, 12/18: its Covered filled by label, its
+# Percentage stayed blank).
+GRID_ALIASES["D0140"] = GRID_ALIASES.get("D0140", []) + ["CDQ601"]
 
 # Question rows with a code's cell beside their Yes/No (DD RI and UCCI fill
 # reports, 12/15: "Is Arestin Covered Same Day as SRPs? · History",
@@ -838,11 +853,12 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
 # DD MO review, so the other carriers keep their own behaviour.
 SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 
-# MetLife (user 12/17: "for percentage keep the same rule as we have in
-# Smile Partners for all the other clients"): a 0% code is Not Covered, as on
-# Smile's form (BPO appointment 360592, 12/09: frequency NC whenever the
-# percentage is 0%).
-ZERO_PERCENT_CARRIERS = ("metlife",)
+# MetLife fills by all of Smile's rules too (user 12/17: "make every MetLife of
+# every client as Smile Partners"; that morning only its 0% codes did): 0% is
+# NC, History NH where the portal gives no date, Age Limit 0 for a Not Covered
+# code, a $0 deductible is met. On MetLife only, Smile's 12/08 Prep or Seat
+# rule too (_major_not_covered).
+SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 
 # BPO, 12/17 (Jefferson only): left blank by default, every carrier.
 #   * RELATION TO INSURED: not sent, and listed in `keep_blank` so the panel
@@ -854,9 +870,47 @@ ZERO_PERCENT_CARRIERS = ("metlife",)
 #     (the Toolkit's "two quadrants per day"). Every other carrier's 4 is a
 #     standard (Cigna / Aetna / UCCI team rules, MetLife "covered", Guardian /
 #     DD NJ "per quadrant", the DD RI scraper's fixed "4"), not the portal's.
+#
+# Web Extension Tracker, 12/17 (user: "Yes", "Use 2"): on DD INS and the
+# Toolkit the composite row is filled and SRP Quads is 2 (tracker_1217). The
+# two blanks stay for every other carrier.
 KEEP_BLANK_FIELDS = ("demographic.relationToInsured",)
 _BLANK_ROWS = ("D2391", "D2392", "D2393", "D2394")
-_STATED_QUADS = {"delta_toolkit": "d4341__quads"}      # carrier → the source that reads the page
+_TRACKER_CARRIERS = ("delta_dental", "delta_toolkit")
+# The covered Yes/No of these rows is left blank until operations confirm it
+# (tracker 12/17; user: "Keep it blank"); the Percentage still fills.
+_COVERED_BLANK = {"delta_dental": ("D8090",), "delta_toolkit": ("D8090", "D8040")}
+
+
+def tracker_1217(values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17: what DD INS and the Toolkit fill alike. Their
+    form_only adds it. Neither portal states a family maximum or a
+    pre-authorization rule, so those four are the BPO's standard values.
+
+      * FAMILY MAX 0, FAMILY MAX USED 0, PRE-AUTH REQUIRED? Suggested,
+        PRE-AUTHORIZE OVER 300.
+      * Scaling Root Planing: Age Limit as the portal states it, 99 where it
+        states none, 0 when Not Covered; Quads 2 when covered, unless the
+        Toolkit page states its own count.
+    """
+    out = [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
+           for name, value, level, label in (
+               ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
+               ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
+               ("insuranceDetails.preAuthRequired", "Suggested", "plan", "Pre-Auth Required?"),
+               ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
+    covered = _pct_state(values.get("d4341"))
+    if covered is None:
+        return out
+    age = _age_limit(values.get("qrow__d4341_age") or "") or "99"
+    out.append({"code": "D4341", "column": "ageLimit", "value": age if covered else "0", "level": "plan",
+                "source": "d4341 age limit", "label": "Scaling Root Planing · Age Limit"})
+    stated = values.get("_toolkit_stated_quads")
+    if not stated:
+        out.append({"code": "D4341", "column": "quads", "value": "2" if covered else None, "replace": True,
+                    "level": "plan", "source": "default (tracker 12/17)", "label": "Scaling Root Planing · Quads"})
+    return out
 
 _METLIFE_BLANK_QUESTION_KEYS = {
     "crowns_downgraded_molars",
@@ -886,9 +940,12 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
             out_fields.append(f)
     out_grid = []
     for g in grid:
+        if carrier in _TRACKER_CARRIERS:
+            out_grid.append(g)
+            continue
         if g["code"] in _BLANK_ROWS:
             why = "left blank (BPO 12/17)"
-        elif (g["code"], g["column"]) == ("D4341", "quads") and g.get("source") != _STATED_QUADS.get(carrier):
+        elif (g["code"], g["column"]) == ("D4341", "quads"):
             why = "a standard quad count, not the portal's (BPO 12/17: blank)"
         else:
             out_grid.append(g)
@@ -1034,12 +1091,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                              "level": "appointment" if column == "history" else "plan",
                              "source": key, "label": field["label"]})
 
-    smile_delta = carrier in SMILE_DELTA_CARRIERS
-    if smile_delta or carrier in ZERO_PERCENT_CARRIERS:
+    smile_rules = carrier in SMILE_RULE_CARRIERS
+    if smile_rules:
         grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
-    fields += _met_flags(values, zero_is_met=smile_delta)
+    fields += _met_flags(values, zero_is_met=smile_rules)
     grid_hook = _hook(hooks, "adjust_grid")
     if grid_hook:
         grid = grid_hook(grid)
@@ -1063,13 +1120,29 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
+    # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
+    if carrier == "metlife" and _major_not_covered(grid):
+        questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
-    questions, grid = _covered_answers(questions, grid)
+    questions, grid = _covered_answers(questions, grid, _COVERED_BLANK.get(carrier, ()))
     grid += _question_row_cells(values, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
+    # DOES MISSING TOOTH CLAUSE APPLY? is the plain dropdown
+    # insuranceDetails.missingTooth (Cigna fill, 12/18: blank when looked
+    # up by its label): the question's answer goes to it by name too.
+    missing = next((q for q in questions if q["question"] == "DoesMissingToothClauseApply?"
+                    and q.get("value") in ("Yes", "No")), None)
+    if missing and not any(f["name"] == MISSING_TOOTH_FIELD for f in fields):
+        fields.append({"name": MISSING_TOOTH_FIELD, "value": missing["value"], "level": "plan",
+                       "source": missing.get("source"), "label": "Does Missing Tooth Clause Apply?"})
     dropped += not_sent
     fields, grid, blanked = _bpo_blanks(fields, grid, carrier)
     dropped += blanked
+    # A carrier's own BPO blanks (Cigna, 12/18).
+    blank_hook = _hook(hooks, "bpo_blanks")
+    if blank_hook:
+        fields, grid, questions, blanked = blank_hook(fields, grid, questions, values)
+        dropped += blanked
     if carrier == "metlife":
         grid, questions, blanked = _metlife_jefferson_blanks(grid, questions)
         dropped += blanked
@@ -1131,6 +1204,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             "Eligibility", "Mode of verification", "Eligibility notes",
         ],
     }
+
+
+# "Are Major Services Paid on Prep or Seat date?" and the client's own Prep /
+# Seat rows, by the spec key that reads them.
+_PREP_SEAT_KEYS = ("major_paid_on", "major_paid_prep", "major_paid_seat")
+
+
+def _major_not_covered(grid: list) -> bool:
+    """
+    D2740 filled as NC / 0%: Major is not covered, so Prep or Seat is left blank
+    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17).
+    """
+    return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+               (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+               for g in grid)
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
@@ -1298,6 +1386,11 @@ def _jefferson_cells() -> set[tuple[str, str]]:
     # D8040's Age Limit (Toolkit fill report, 12/14: "D8040 covered? / age
     # limit  Yes / 98"); only a carrier's form_only fills it.
     cells.add(("D8040", "ageLimit"))
+    # Age Limits the Excel doesn't list (tracker 12/17): Scaling Root Planing's,
+    # beside its Quads, D6010's and the full-time student row's.
+    cells |= {("D4341", "ageLimit"), ("D6010", "ageLimit"), (STUDENT_AGE_ROW, "ageLimit")}
+    # D4921 Gingival Irrigation's Age Limit (user 12/18).
+    cells.add(("D4921", "ageLimit"))
     # The question rows' code cells and the PAs row's Percentage (fill
     # reports, 12/15; `_question_row_cells`).
     cells |= {(question, column) for question, column, _codes in QUESTION_ROW_CELLS}
@@ -1383,14 +1476,14 @@ def _pct_state(value) -> bool | None:
     return None if n is None else float(n) > 0
 
 
-def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
+def _covered_answers(questions: list, grid: list, blank: tuple = ()) -> tuple[list, list]:
     """
     Yes/No rows Jefferson's form asks that the portal answers through
     coverage: "Is Orthodontics / Endodontic Treatment / Periodontic Treatment
     / Oral Surgery a Covered Benefit?", and the covered column of the D8080
     and D8090 rows. Yes when any of the codes is covered above 0%, No when
     every code the portal states is Not Covered / 0. A carrier's own answer
-    is kept.
+    is kept. The covered column of the codes in `blank` is left empty.
     """
     pct = {g["code"]: g["value"] for g in grid if g["column"] == "percentage"}
     asked = {q["question"] for q in questions}
@@ -1407,13 +1500,13 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
     have = {(g["code"], g["column"]) for g in grid}
     for code in COVERED_ROWS:
         state = _pct_state(pct.get(code))
-        if state is None or (code, "covered") in have:
+        if state is None or (code, "covered") in have or code in blank:
             continue
         grid.append({"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
                      "source": f"{code.lower()} coverage", "label": f"{code} covered benefit?"})
     for code, labels in COVERAGE_CELLS.items():
         state = _pct_state(pct.get(code))
-        if state is None or (code, "covered") in have:
+        if state is None or (code, "covered") in have or code in blank:
             continue
         item = {"code": code, "column": "covered", "value": "Yes" if state else "No", "level": "plan",
                 "source": f"{code.lower()} coverage", "label": f"{code} Coverage"}
@@ -1472,8 +1565,8 @@ def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
     """
     ORTHO_COVERED_FIELD gets the answer to "Is Orthodontics a Covered
     Benefit?" (its label on Jefferson's form). A carrier's Lifetime / Yearly
-    for it is not sent and is listed instead; with no answer, the field is
-    left blank.
+    goes to the ORTHO MAXIMUM COVERED dropdown, found by its label (12/18);
+    with no answer, the field is left blank.
     """
     answer = next((q["value"] for q in questions
                    if q["question"] == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
@@ -1483,7 +1576,10 @@ def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
             out.append(f)
             continue
         level = f.get("level") or level
-        if f.get("value") not in ("Yes", "No"):
+        if f.get("value") in ("Lifetime", "Yearly"):
+            # The ORTHO MAXIMUM COVERED dropdown, by its label (12/18).
+            out.append(dict(f, name=ORTHO_LIFETIME_YEARLY_FIELD, label="Ortho Maximum Covered"))
+        elif f.get("value") not in ("Yes", "No"):
             dropped.append({"item": f["name"], "value": f.get("value"),
                             "why": "this field asks 'Is Orthodontics a Covered Benefit?' on Jefferson's form"})
     if answer:

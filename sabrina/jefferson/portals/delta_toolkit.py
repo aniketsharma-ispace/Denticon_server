@@ -74,6 +74,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D1208": ("fluoride treatments",),
     "D1351": ("sealants",),
     "D1510": ("space maintainers",),
+    # The same sentence is D1526 / D1527's, D4342 takes D4341's, and the
+    # bridges' and dentures' limits are D6250's and D5211's too (tracker 12/17,
+    # App 444401: all four "Frequency not available").
+    "D1526": ("space maintainers",),
+    "D1527": ("space maintainers",),
     "D2140": ("amalgam and composite resin restorations",),
     "D2160": ("amalgam and composite resin restorations",),
     "D2331": ("amalgam and composite resin restorations",),
@@ -84,10 +89,12 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # Plans word it either way: "Root planing and scaling is payable …" or
     # "Scaling and root planing procedures are payable …" (Bri'Onna Williams, 11/10).
     "D4341": ("root planing and scaling", "scaling and root planing"),
+    "D4342": ("root planing and scaling", "scaling and root planing"),
     # "Periodontal cleanings are limited to 4 per calendar year" (App 366401,
     # 12/10) is D4910's own limit.
     "D4910": ("periodontal prophylaxes", "periodontal maintenance", "periodontal cleanings"),
     "D5110": ("full and partial dentures", "dentures"),
+    "D5211": ("full and partial dentures", "partial dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
@@ -95,6 +102,7 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
     "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    "D6250": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own
@@ -391,6 +399,31 @@ def _age_phrase_applies(code: str, sentence: str) -> bool:
     return any(phrase in text for phrase in _AGE_PHRASES.get(code, ()))
 
 
+_REPLACED_WITHIN_RE = re.compile(
+    r"\breplaced\s+within\s+(?:a\s+|an\s+|any\s+)?(?:period\s+of\s+)?"
+    r"(\d{1,3}|[a-z]+(?:[-\s](?:four|six|eight))?)[-\s]+(?:consecutive\s+)?(?:calendar\s+)?(month|year)s?\b",
+    re.IGNORECASE)
+
+
+def _replacement_frequency(text: str) -> str | None:
+    """
+    "Cast restorations (including crowns and onlays) and associated procedures
+    (such as cores and substructures) replaced within 60 months are subject to
+    review" states no count; one per that span is the limit, 1X60Months
+    (App 379416, 12/17: D2740 / D2950 read "Frequency not available"). Tried
+    only for a code none of whose limitations states a frequency.
+    """
+    m = _REPLACED_WITHIN_RE.search(text)
+    if not m:
+        return None
+    raw = re.sub(r"\s", "-", m.group(1).lower())
+    span = int(raw) if raw.isdigit() else _WORD_SPANS.get(raw)
+    if not span:
+        return None
+    unit = "Months" if m.group(2).lower() == "month" else ("Year" if span == 1 else "Years")
+    return f"1X{span}{unit}"
+
+
 def _frequency_from_text(text: str) -> str | None:
     """Convert explicit Toolkit prose into the canonical frequency string."""
     text = _text(text)
@@ -642,6 +675,10 @@ def _derive_frequency(
         frequency = _frequency_from_text(_age_clause(sentence, age))
         if frequency:
             return frequency, sentence, _frequency_scope(sentence)
+    for limitation in limitations:
+        for sentence in _split_sentences(limitation):
+            if _phrase_applies(code, sentence) and (frequency := _replacement_frequency(sentence)):
+                return frequency, sentence, _frequency_scope(sentence)
     return "Frequency not available", None, None
 
 
@@ -836,6 +873,12 @@ def _toolkit_pdf_frequency(code: str, section: str, limitations: list[str], cove
             # Reuse the deterministic Toolkit prose converter, which is based
             # on the sentence itself rather than a neighboring CDT code.
             frequency = _frequency_from_text(sentence)
+            if frequency:
+                return frequency, sentence
+
+    for sentence in limitations:
+        if any(phrase in sentence.lower() for phrase in phrases):
+            frequency = _replacement_frequency(sentence)
             if frequency:
                 return frequency, sentence
 
@@ -1855,14 +1898,20 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
         ortho_covered = True
 
     ortho_age = _ortho_age_from_sentence(raw)
-    if not ortho_age:
+    # "Covered for age 18 and under" is a cap of 19 ("minorMaxAge": 19, Birth
+    # Day), which Jefferson records (tracker 12/17, App 444401: 18, "should be
+    # 19"). "Age 98 and under" (no limit, 99) stays 98.
+    if not ortho_age or int(ortho_age) < 98:
+        sentence_age = ortho_age
         for config in ortho_info.get("orthoAgeLimitConfig") or []:
             if not isinstance(config, dict):
                 continue
             networks = {str(x).strip().lower() for x in (config.get("networks") or [])}
             # A 1.53+ export lists only its own network's configuration.
             if (export_network or "PPO Dentist").lower() in networks:
-                ortho_age = _plan_ortho_age_cap(config)
+                cap = _plan_ortho_age_cap(config)
+                if not sentence_age or cap == str(int(sentence_age) + 1):
+                    ortho_age = cap
                 break
     if not ortho_age and re.fullmatch(r"\d{1,3}", _text(ortho_info.get("ortho_age_limit_under"))):
         ortho_age = _text(ortho_info.get("ortho_age_limit_under"))

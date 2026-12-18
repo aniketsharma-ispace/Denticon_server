@@ -352,11 +352,11 @@ for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_m
     check(f"{_name} DD MO blank frequency -> No Frequency",
           [_mod.form_frequency(v) for v in ("No Frequency", "Frequency not available", "2X1Year", "NC")],
           ["No Frequency", "No Frequency", None, None])
-# 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
-check("Star Toolkit D8090 covered follows its %",
+# 12/01: "Is D8090 … a covered benefit?" followed D8090's % on Star's Toolkit; left blank since 12/17.
+check("Star Toolkit D8090 covered left blank",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
         if i.get("code") == "D8090"] for v in ("50%", "0%", "Not Covered", "")],
-      [[("D8090", "covered", "Yes")], [("D8090", "covered", "No")], [("D8090", "covered", "No")], []])
+      [[], [], [], []])
 
 print("── BPO FEEDBACK 11/25 ──")
 import copy as _c25                                                       # noqa: E402
@@ -1029,8 +1029,8 @@ check("Star: insurance phone offered as a hint", r_star["hints"].get("Insurance 
 r_star_cg = star_prefill(cg_total, "")
 check("Star Cigna: network from the scrape",
       (r_star_cg["carrier"], r_star_cg["network"], r_star_cg["network_from_scrape"]), ("cigna", "In", True))
-check("Star Cigna: D4341 quads go to SRP Quads per day?",
-      next((q["value"] for q in r_star_cg["questions"] if q["question"] == "SRPQuadsperday?"), None), "4")
+check("Star Cigna: SRP Quads per day? left blank (BPO 12/18)",
+      next((q["value"] for q in r_star_cg["questions"] if q["question"] == "SRPQuadsperday?"), None), None)
 check("Star Delta Dental: network from the pop-up pick",
       [star_network(_dd(s)) for s in ("ppo", "premier", "oon", "")], ["In", "In", "Out", None])
 check("Star Toolkit: network from the export",
@@ -1070,9 +1070,10 @@ def _tk_rel(rel):
     return field(star_prefill(export, ""), "demographic.relationToInsured")
 
 
-check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
+# Since 12/17 (BPO, every Star carrier): Self / Spouse only; a child is left blank.
+check("Star Toolkit: Relation to Insured Self / Spouse only (a child is left blank, 12/17)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
-      ["Self", "Spouse", "Child", "Child", None, None])
+      ["Self", "Spouse", None, None, None, None])
 check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
        ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
@@ -1134,7 +1135,7 @@ def _grouped(code, group):
 st_cg["procedures"]["results"] = [r for r in st_cg["procedures"]["results"] if r["procedure_code"] != "D0120"] + [
     _grouped("D0120", ["D0150", "D0140", "D0120"]), _grouped("D0140", ["D0150", "D0140", "D0120"]),
     _grouped("D0210", ["D0330", "D0210"]), _grouped("D0330", ["D0330", "D0210"]),
-    _grouped("D1110", []), _grouped("D4910", [])]
+    _grouped("D1110", []), dict(_grouped("D4910", []), alternate_benefit=True)]
 _qv = lambda r, name: next((q["value"] for q in r["questions"] if q["question"] == name), None)
 r_st_cg = star_prefill(st_cg, "")
 check("Star Cigna: Plan Type / Calendar-Fiscal / Day / Ortho Maximum Covered / Relation",
@@ -1144,18 +1145,57 @@ check("Star Cigna: Plan Type / Calendar-Fiscal / Day / Ortho Maximum Covered / R
       ["PPO", "Calendar", "1", "Lifetime", "Self"])
 check("Star Cigna: Family Preventative / Diagnostic? from the family deductible's classes (2,3 → No)",
       [field(r_st_cg, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")], ["No", "No"])
-check("Star Cigna: share questions from Cigna's frequency groups",
+check("Star Cigna: share questions from Cigna's frequency groups; Prophy / Perio left blank (user 12/18)",
       [_qv(r_st_cg, q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?",
-                                "ProphyandPeriomaintenancesharefreq?")], ["Yes", "Yes", "No"])
+                                "ProphyandPeriomaintenancesharefreq?")], ["Yes", "Yes", None])
 check("Star Cigna: no frequency groups in the export → no share answers",
       [_qv(star_prefill(cg_total, ""), q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?")],
       [None, None])
 check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
       [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
-check("Star Cigna: Ortho Age Limitation 'None' → Dependent Age Limit? blank, not the plan's 26",
-      cell(star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
-                                                     "age": "None"}]}, ""), "DependentAgeLimit?", "ageLimit"),
-      None)
+check("Star Cigna: ortho age 19 → Subscriber Age Limit? 0, Is D8090 … No (user 12/18)",
+      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], ["0", "No"])
+for _age in ("None", "NAL", "99"):
+    _r = star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
+                                                  "age": _age}]}, "")
+    check(f"Star Cigna: Ortho Age Limitation {_age!r} → Dependent 99, Subscriber 99, Is D8090 … Yes (user 12/18)",
+          [cell(_r, "DependentAgeLimit?", "ageLimit"), cell(_r, "SubscriberAgeLimit?", "ageLimit"),
+           cell(_r, "D8090", "covered")], ["99", "99", "Yes"])
+check("Star Cigna: no Ortho Age Limitation row → ortho age rows and D8090 question blank",
+      [cell(star_prefill(cg_total | {"age_limits": []}, ""), *k)
+       for k in (("DependentAgeLimit?", "ageLimit"), ("SubscriberAgeLimit?", "ageLimit"), ("D8090", "covered"))],
+      [None, None, None])
+
+print("── STAR DENTAL: CIGNA BPO 12/18 ──")
+_sf = __import__("importlib").import_module("sabrina.star_dental.carriers.cigna.prefill").form_frequency
+check("Star Cigna: frequencies keep Cigna's months (1X12Months, not 1X1Year); Life time → 1XLifetime",
+      [_sf(t) for t in ("Once Per 12 Consecutive Months", "Once Per 24 Consecutive Months",
+                        "Once Per 60 Consecutive Months", "Once Per 36 Consecutive Months",
+                        "Once Per Life time", "Once Per Lifetime", "Twice Per Policy Year",
+                        "Twice Per Calendar Year", "No benefits for this service")],
+      ["1X12Months", "1X24Months", "1X60Months", "1X36Months", "1XLifetime", "1XLifetime", "2X1Year",
+       None, None])
+_cg18 = _c25.deepcopy(cg_total)
+_cg18["notes"] = dict(_cg18.get("notes") or {}, predetermination_amount="200")
+_cg18["procedures"]["results"] += [_ns["_cigna_proc"]("D9944", True, "50%", "Once Per Calendar Year")]
+_r18 = star_prefill(_cg18, "")
+check("Star Cigna: PRE-AUTHORIZE OVER from Predetermination of Benefits ($200)",
+      field(_r18, "insuranceDetails.preAuthRequiredAmount"), "200")
+check("Star Cigna: no predetermination in the scrape → PRE-AUTHORIZE OVER blank",
+      field(r_star_cg, "insuranceDetails.preAuthRequiredAmount"), None)
+check("Star Cigna: FAMILY MAX / USED 0 when Cigna lists no family maximum",
+      [field(_r18, "insuranceDetails.familyMaxAmount"), field(_r18, "benefitsInfo.familyMaxUsed")], ["0", "0"])
+check("Star Cigna: D9944 covered → D9944 Bruxism only? Yes", _qv(_r18, "D9944Bruxismonly?"), "Yes")
+_cg18["procedures"]["results"][-1] = _ns["_cigna_proc"]("D9944", False, "", "")
+for _rel, _dob, _want in (("Dependent", "04/08/2013", "Child"), ("Dependent", "10/13/2005", None),
+                          ("Child", "01/01/2010", "Child"), ("Spouse", "01/01/1980", "Spouse")):
+    _cgr = _c25.deepcopy(cg_total)
+    _cgr["patient"] = dict(_cgr.get("patient") or {}, relationship=_rel, dob=_dob)
+    _cgr["summary"] = dict(_cgr.get("summary") or {}, as_of_date="12/18/2026")
+    check(f"Star Cigna: Relation {_rel}, born {_dob} → {_want} (Child only under 18, user 12/18)",
+          field(star_prefill(_cgr, ""), "demographic.relationToInsured"), _want)
+check("Star Cigna: D9944 not covered → D9944 Bruxism only? No",
+      _qv(star_prefill(_cg18, ""), "D9944Bruxismonly?"), "No")
 check("Star: no D1208 History cell (Star's form has none)", cell(r_st_cg, "D1208", "history"), None)
 check("Star: rows carry the label the panel can match when the name differs",
       (next(q.get("form_labels") for q in r_st_cg["questions"] if q["question"] == "DoesMissingToothClauseApply?"),
@@ -1255,9 +1295,9 @@ check("Star Aetna: with a family deductible, the family answers are the individu
       [field(_r_fam, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
 check("Star Aetna: ... and they are answered", field(_r_fam, "insuranceDetails.familyDeductibleAppliesPrev") is not None,
       True)
-check("Star Aetna: a child is Child in Star's options, not Dependent",
+check("Star Aetna: a child is left blank (Self / Spouse only, BPO 12/17)",
       field(star_prefill(dict(st_ae, selected_member={"name": "TEST PATIENT", "relationship": "Child"}), "In"),
-            "demographic.relationToInsured"), "Child")
+            "demographic.relationToInsured"), None)
 check("Star Aetna: an export stating no shared frequency answers none of them",
       [_q(r_star, q) for q in ("FMXandPanosharefreq?", "D0120andD0140sharefreq?")], [None, None])
 check("Star: COB wording mapped to the dropdown", star_pf._cob_option("Non-duplicating COB"), "Non-Duplicate")

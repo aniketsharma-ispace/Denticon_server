@@ -112,6 +112,95 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "plan", "financials.deductible_records[FAM].classCode", label)
 
     out += _d1510_not_covered(raw)
+    out += _star_bpo_1218(raw, records)
+    out += _age_limits_1218(raw, values)
+    return out
+
+
+# Age Limit cells filled from the code lookup (user 12/18): D1354, Scaling
+# Root Planing (D4341), D4921 Gingival Irrigation, D2991, D6010.
+_AGE_ROWS = ("D1354", "D4341", "D4921", "D2991", "D6010")
+
+
+def _age_limits_1218(raw: dict, values: dict) -> list[dict]:
+    """
+    Covered with an age stated ("Exclude after age 18") → that age; covered
+    with no age → 99; Not Covered, or a failed / missing lookup → blank.
+    """
+    from ...prefill import _age_limit
+    results = {str(r.get("procedure_code") or "").upper(): r
+               for r in (raw.get("procedures") or {}).get("results") or [] if isinstance(r, dict)}
+    out = []
+    for code in _AGE_ROWS:
+        rec = results.get(code)
+        status = str((rec or {}).get("benefit_status") or "").lower()
+        covered = rec.get("covered") is True and "failed" not in status if rec else False
+        value = (_age_limit(values.get(f"{code.lower()}__age") or "") or "99") if covered else None
+        out.append({"code": code, "column": "ageLimit", "value": value, "replace": True, "level": "plan",
+                    "source": f"procedures[{code}] age (none stated: 99)" if covered else f"procedures[{code}] not covered",
+                    "label": f"{code} · Age Limit"})
+    return out
+
+
+def _star_bpo_1218(raw: dict, max_records: list) -> list[dict]:
+    """
+    Star's Cigna BPO fixes of 12/18 (UAT 506642, Prod 567542), on the rows
+    Jefferson's form has (user 12/18: "Both"):
+
+      * PRE-AUTHORIZE OVER: Predetermination of Benefits ("when charges
+        exceed $200" → 200), saved by the extension (1.99 on) as
+        notes.predetermination_amount; older scrapes leave it blank.
+      * FAMILY MAX / FAMILY MAX USED: Cigna's family maximum where listed,
+        else 0 / 0.
+      * D4910 shared freq with Prophy?: left blank (Cigna names no frequency
+        group for D1110 / D4910; `bpo_blanks`).
+      * Ortho age, from "Ortho Age Limitation":
+          None / NAL / 99 / No limit -> Dependent 99, Subscriber 99, Subscriber Yes/No Yes
+          a number (19)              -> Dependent 19, Subscriber 0,  Subscriber Yes/No No
+          no ortho age row           -> all three left blank
+        (Star's D8090 Yes/No, Adult Ortho Coverage and Bruxism: blank on
+        Jefferson, BPO 12/18 below.)
+    Frequencies already stay in Cigna's months on Jefferson (1X12Months,
+    1X60Months, 1XLifetime); Relation to Insured and SRP Quads stay blank by
+    Jefferson's own BPO 12/17 rule.
+    """
+    from ...prefill import _money
+    from ...portals.cigna import _cigna_class_codes
+    out = []
+
+    pre = _money((raw.get("notes") or {}).get("predetermination_amount") or "")
+    if pre:
+        out.append({"name": "insuranceDetails.preAuthRequiredAmount", "value": pre, "level": "plan",
+                    "source": "notes.predetermination_amount", "label": "Pre-Authorize Over"})
+
+    fam = next((r for r in max_records if isinstance(r, dict)
+                and str(r.get("covers") or "").upper() == "FAM"
+                and "4" not in _cigna_class_codes(r)
+                and "ortho" not in str(r.get("classDesc") or "").lower()), None)
+    total = _money(fam.get("amount")) if fam else None
+    used = _money(fam.get("met")) if fam and total is not None else None
+    out.append({"name": "insuranceDetails.familyMaxAmount", "value": total or "0", "level": "plan",
+                "source": "maximum_records[FAM]" if total else "default 0", "label": "Family Max"})
+    out.append({"name": "benefitsInfo.familyMaxUsed", "value": used or "0", "level": "appointment",
+                "source": "maximum_records[FAM].met" if used else "default 0", "label": "Family Max Used"})
+
+    ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
+                      if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
+    if re.sub(r"[^a-z0-9]", "", ortho_age.lower()) in ("none", "nal", "99", "nolimit", "nolimitations"):
+        dep, sub, adult = "99", "99", "Yes"
+    elif re.fullmatch(r"\d{1,3}", ortho_age):
+        dep, sub, adult = ortho_age, "0", "No"
+    else:
+        dep = sub = adult = None
+    source = "age_limits[Ortho Age Limitation]"
+    for row, value, label in (("DependentAgeLimit?", dep, "Dependent Age Limit"),
+                              ("SubscriberAgeLimit?", sub, "Subscriber Age Limit")):
+        out.append({"code": row, "column": "ageLimit", "value": value, "level": "plan",
+                    "source": source, "label": label, "replace": True})
+    # Star's "Is D8090 … covered?" answer, on the Subscriber Age Limit? row's
+    # Yes/No (user 12/18: "copy these rules from Star").
+    out.append({"code": "SubscriberAgeLimit?", "column": "covered", "value": adult, "level": "plan",
+                "source": source, "label": "Subscriber Age Limit?", "replace": True})
     return out
 
 
@@ -141,3 +230,106 @@ def _d1510_not_covered(raw: dict) -> list[dict]:
              "source": "procedures.results[D1510] (Not a covered service)", "label": f"{label} · {name}"}
             for column, value, name in (("percentage", "0", "Percentage"), ("frequency", "NC", "Frequency"),
                                         ("history", history, "History"))]
+
+# ── Jefferson BPO, 12/18 (user's list): Yes/No questions left blank ─────────
+# Question rows (their squashed names) and grid cells the BPO wants blank on
+# Jefferson's Cigna form. The three posterior composite questions are the one
+# exception: answered only when D2391 says "Alternate benefit may apply".
+_BLANK_QUESTIONS = (
+    "DoesitshareFreqwithRoutineExams?", "Pre-MolarsCovered?",
+    "IsArestinCoveredSameDayasD4910?", "IsArestinCoveredSameDayasSRPs?",
+    "IsD9310CoveredtheSameDayAsOtherService",
+    "D4267bedoneonthesamedayasextractions", "D4266bedoneonthesamedayasextractions",
+    "IsD2740(AllCeramic/PorcelainCrown)DowngradedToD2791(BaseMetalCrown)orsimilar?",
+    "Ceramic/PorcelainCrownsCovered?", "Ceramic/PorcelainCrownsdowngraded?",
+    "DoPartialDenturessharefrequencywithDentures?", "IsthisforBruxismOnly?",
+    "AreBonegraftcoveredonteeth1,16,17,32(D6104)",
+    "Doesthepatienthavetohaveanimplanttreatmentplanned?(D6104)",
+    "IsBonegraftcoveredonsamedayasextraction(D6104)",
+    "AreBonegraftcoveredonteeth1,16,17,32(D7953)",
+    "Doesthepatienthavetohaveanimplanttreatmentplanned?(D7953)",
+    "IsBonegraftcoveredonsamedayasextraction(D7953)",
+    "IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
+    "IfYesCoveredasMajor?", "IsOralSurgeryaCoveredBenefit?", "MedicalEOBrequired?",
+    "WaitingPeriod:", "AdultOrthoCoverage", "D4910_Shared_Freq_Prophy",
+)
+# (with "Alternate benefit may apply", without it)
+_COMPOSITE_QUESTIONS = {
+    "AreCompositeFillingsCoveredonPosteriorTeeth?": ("No", "Yes"),
+    "Composite/WhitefillingsdowngradedtoAmalgamonBicuspids": ("Yes", "No"),
+    "Composite/WhitefillingsdowngradedtoAmalgamonMolars": ("Yes", "No"),
+}
+_PREP_SEAT = ("AreMajorServicesPaidonPrep?", "-or-Seat?")
+# IND DIAGNOSTIC? is filled (user 12/18: Diagnostic not listed under the
+# Deductible card → No), as IND PREVENTATIVE?.
+_BLANK_FIELDS: tuple = ()
+_BLANK_CELLS = {
+    ("D4910", "covered"), ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
+    ("IsArestinCoveredSameDayasSRPs?", "history"),
+    ("DoPartialDenturessharefrequencywithDentures?", "percentage"),
+}
+_BLANK_ROWS = ("D0351", "D2391", "D2392", "D2393", "D2394", "BOT-CDQ-024", "WaitingPeriod:")
+
+
+def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple[list, list, list, list]:
+    """
+    Jefferson's Cigna BPO list of 12/18: what stays blank. (fields, grid,
+    questions, dropped).
+
+      * Blank: Does it share
+        Freq with Routine Exams?; D0351; Pre-Molars Covered?; D2391-D2394;
+        both Arestin questions; D9310 same day; D4910's and D8040's Yes/No;
+        D4266 / D4267 same day as extractions; the D2740 downgrade and both
+        Ceramic / Porcelain crown questions; Partial Dentures share
+        frequency; Bruxism Only; the six bone graft questions (D6104, D7953);
+        Endo / Perio / If Yes Covered as Major / Oral Surgery covered;
+        Medical EOB; ortho Waiting Period (and Months); Full time student;
+        Adult Ortho Coverage; D8080 and D8090 covered.
+      * Are Major Services Paid on Prep? / Seat: blank when D2740 is Not
+        Covered ("2740 NC - blank").
+      * Posterior composites, from a covered D2391: "Alternate benefit may
+        apply" → Covered on Posterior Teeth? No, downgraded on Bicuspids Yes,
+        on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not
+        Covered or not looked up: all three blank.
+    """
+    dropped = []
+
+    def drop(item, value, why="left blank (Jefferson Cigna BPO 12/18)"):
+        dropped.append({"item": item, "value": value, "why": why})
+
+    out_fields = []
+    for f in fields:
+        if f["name"] in _BLANK_FIELDS:
+            drop(f["name"], f.get("value"))
+        else:
+            out_fields.append(f)
+
+    out_grid = []
+    for g in grid:
+        if g["code"] in _BLANK_ROWS or (g["code"], g["column"]) in _BLANK_CELLS:
+            drop(f'{g["code"]} {g["column"]}', g.get("value"))
+        else:
+            out_grid.append(g)
+
+    d2740_nc = any(g["code"] == "D2740" and g["column"] == "frequency" and g.get("value") == "NC" for g in grid) \
+        or any(g["code"] == "D2740" and g["column"] == "percentage" and str(g.get("value")) in ("0", "0%")
+               for g in grid)
+    # "Yes" / "No" when D2391 is covered (with / without the phrase); "-" or
+    # nothing when it's Not Covered or wasn't looked up: all three blank.
+    said = str(values.get("posterior_composite_downgrade") or "").strip().lower()
+    alt = {"yes": 0, "no": 1}.get(said)
+    out_q = []
+    for q in questions:
+        name = q["question"]
+        if name in _BLANK_QUESTIONS or (name in _PREP_SEAT and d2740_nc) \
+                or (name in _COMPOSITE_QUESTIONS and alt is None):
+            drop(name, q.get("value"))
+        elif name in _COMPOSITE_QUESTIONS:
+            out_q.append(dict(q, value=_COMPOSITE_QUESTIONS[name][alt], source="D2391 alternate benefit"))
+        else:
+            out_q.append(q)
+    if alt is not None:
+        have = {q["question"] for q in out_q}
+        out_q += [{"question": name, "value": answers[alt], "level": "plan", "source": "D2391 alternate benefit",
+                   "label": name} for name, answers in _COMPOSITE_QUESTIONS.items() if name not in have]
+    return out_fields, out_grid, out_q, dropped

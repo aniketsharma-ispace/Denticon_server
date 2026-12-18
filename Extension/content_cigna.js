@@ -301,7 +301,11 @@ const CIGNA_ALL_PROCEDURE_CODES = [
     "D5225", "D5226", "D5731", "D7111", "D6061", "D0350", "D8670", "D0160", "D6110", "D6190",
     "D3120", "D2610", "D2642", "D2750", "D5650", "D5821", "D5912", "D9630", "D9946", "D9947",
     "D4921", "D8220", "D8680", "D2520", "D2194", "D5940", "D9311", "D8040", "D9932", "D5510",
-    "D7950", "D7971", "D2959", "D2332", "D9245", "D9246"
+    "D7950", "D7971", "D2959", "D2332", "D9245", "D9246",
+    // Added 12/18: Jefferson's codes that were never searched (they came
+    // back empty on the Fill Form); D6069, a row on Jefferson's form.
+    "D0171", "D0270", "D0351", "D1526", "D1527", "D5213", "D5214", "D5760", "D5761",
+    "D6066", "D6067", "D6250", "D9933", "D9934", "D9935", "D6069"
 ];
 
 const CIGNA_VALID_CONTEXT_VALUES = {
@@ -364,7 +368,32 @@ const CIGNA_CONTEXT_BY_CODE = {
     D5511: { arch: "LA" },
     D5731: { arch: "LA" },
     D5751: { arch: "LA" },
-    D5821: { arch: "LA" }
+    D5821: { arch: "LA" },
+    // 12/18 (checked on the Cigna site): removable-appliance cleaning and
+    // relines take the arch they are for; implant crowns / pontic tooth 1.
+    D1526: { arch: "UA" },
+    D1527: { arch: "LA" },
+    D5213: { arch: "UA" },
+    D5214: { arch: "LA" },
+    D5760: { arch: "UA" },
+    D5761: { arch: "LA" },
+    D9932: { arch: "UA" },
+    D9933: { arch: "LA" },
+    D9934: { arch: "UA" },
+    D9935: { arch: "LA" },
+    D6066: { tooth: "1" },
+    D6067: { tooth: "1" },
+    D6069: { tooth: "1" },
+    D6250: { tooth: "1" }
+};
+// When Cigna still answers "INVALID OR MISSING <field>" for a value we sent
+// (D9933 with UA: "INVALID OR MISSING ARCH"), the next value is tried once:
+// arch UA -> LA, tooth 1 -> 8 -> 3 -> 19 -> A -> K, quadrant LR -> LL -> UR -> UL.
+// A value already tried is never sent twice, so this ends.
+const CIGNA_CONTEXT_FALLBACKS = {
+    arch: ["UA", "LA"],
+    tooth: ["1", "8", "3", "19", "A", "K"],
+    quadrant: ["LR", "LL", "UR", "UL"]
 };
 const CIGNA_CONTEXT_VARIANTS_BY_CODE = {
     D1351: [
@@ -1718,6 +1747,19 @@ function expandContextTask(task, requiredFields) {
         return CIGNA_VALID_CONTEXT_VALUES.quadrant.map(quadrant =>
             applyDefaultContext({ ...normalized, quadrant }, [...requiredFields, "quadrant"]));
     }
+    // A field Cigna rejects although we sent it: try its next value (12/18).
+    const rejected = [...requiredFields].filter(field => normalized[field] && CIGNA_CONTEXT_FALLBACKS[field]);
+    if (rejected.length) {
+        const next = { ...normalized };
+        for (const field of rejected) {
+            const order = CIGNA_CONTEXT_FALLBACKS[field];
+            const at = order.indexOf(normalized[field]);
+            const value = order[at + 1];
+            if (!value) return [];          // every value tried: a lookup failure
+            next[field] = value;
+        }
+        return [applyDefaultContext({ ...next, _context_fallback: rejected.join(",") }, [...requiredFields])];
+    }
     return [applyDefaultContext(task, [...requiredFields])];
 }
 
@@ -2243,6 +2285,55 @@ function cignaMissingToothStatus(ageRecord) {
     return apiValue(limit.missingToothLimitEndDate);
 }
 
+// PRE-AUTHORIZE OVER (BPO 12/18): Cigna's "Predetermination of Benefits"
+// ("Review of proposed treatment is advised ... when charges exceed $200") and
+// the note under the procedure lookup ("Pretreatment review is available ...
+// in excess of $200"). Read from the coverage response first, then the page's
+// text (textContent: a closed accordion still counts). null when not stated.
+function cignaPredetermination(coverage) {
+    const pattern = /(?:charges\s+exceed|in\s+excess\s+of)\s*\$\s?([\d,]+(?:\.\d{2})?)/i;
+    const about = /pre-?determination|pre-?treatment|proposed\s+treatment/i;
+    let found = null;
+    const walk = (value, depth) => {
+        if (found || depth > 8 || value == null) return;
+        if (typeof value === "string") {
+            if (about.test(value) && pattern.test(value)) found = value;
+            return;
+        }
+        if (typeof value === "object") Object.values(value).forEach(v => walk(v, depth + 1));
+    };
+    walk(coverage, 0);
+    if (!found) {
+        const text = (document.body?.textContent || "").replace(/\s+/g, " ");
+        found = text.split(/(?<=[.!?])\s+/).find(t => about.test(t) && pattern.test(t)) || null;
+    }
+    const amount = found?.match(pattern)?.[1]?.replace(/,/g, "");
+    return amount ? { amount, text: found.replace(/\s+/g, " ").trim().slice(0, 300) } : null;
+}
+
+// The Predetermination of Benefits text is on the page only while its section
+// is open (12/18: "not found" closed, "charges exceed $200" opened). Open it,
+// wait for the text, read it, and close it again if it was closed.
+async function readPredeterminationOpened() {
+    const already = cignaPredetermination(null);
+    if (already) return already;
+    const title = /^predetermination\s+of\s+benefits$/i;
+    const label = Array.from(document.querySelectorAll("button, a, span, h2, h3, h4, div, [role='button']"))
+        .filter(el => title.test((el.textContent || "").replace(/\s+/g, " ").trim()))
+        .sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length)[0];
+    if (!label) return null;
+    const header = label.closest("button, [aria-expanded], [role='button'], a") || label;
+    const wasOpen = header.getAttribute("aria-expanded") === "true";
+    if (!wasOpen) header.click();
+    let found = null;
+    for (let i = 0; i < 20 && !found; i++) {
+        await sleep(150);
+        found = cignaPredetermination(null);
+    }
+    if (!wasOpen && header.getAttribute("aria-expanded") === "true") header.click();
+    return found;
+}
+
 function applyCoverageApi(baseData, coverage) {
     const patient = coverage.patientDetails || {};
     const subscriber = coverage.subscriberDetails || {};
@@ -2343,6 +2434,11 @@ function applyCoverageApi(baseData, coverage) {
         plan_notes: uniqueStrings(coverage.planBenefits?.notes),
         waiting_period: uniqueStrings(coverage.waitingPeriod)
     };
+    const predetermination = cignaPredetermination(coverage);
+    if (predetermination) {
+        baseData.notes.predetermination_amount = predetermination.amount;
+        baseData.notes.predetermination_text = predetermination.text;
+    }
 }
 
 function buildBenefitBatches(procedures) {
@@ -2648,6 +2744,34 @@ async function crawlProcedureCodes(baseData, run) {
     setStatusThrottled(`Procedure API complete: ${results.length}/${PROCEDURE_CODES.length}`, true);
 }
 
+// The Predetermination of Benefits section renders its text only once opened
+// (12/18: closed, the page had no "charges exceed $"). Opens it, reads the
+// amount, and closes it again if it was closed. null when not found.
+async function cignaPredeterminationFromPage() {
+    const already = cignaPredetermination(null);
+    if (already) return already;
+    const title = Array.from(document.querySelectorAll("button,a,span,div,h2,h3,h4,p,[role='button']"))
+        .filter(el => /^predetermination\s+of\s+benefits$/i.test((el.textContent || "").replace(/\s+/g, " ").trim()))
+        .sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length)[0];
+    if (!title) return null;
+    const toggle = title.closest("button,[role='button'],[aria-expanded],a") || title;
+    const isOpen = () => {
+        for (let el = toggle, i = 0; el && i < 3; el = el.parentElement, i++) {
+            if (el.getAttribute?.("aria-expanded") === "true") return true;
+        }
+        return false;
+    };
+    const wasOpen = isOpen();
+    if (!wasOpen) toggle.click();
+    let found = null;
+    for (let i = 0; i < 20 && !found; i++) {           // up to ~4 s for the text to render
+        await sleep(200);
+        found = cignaPredetermination(null);
+    }
+    if (!wasOpen && isOpen()) toggle.click();            // leave the page as it was
+    return found;
+}
+
 async function runCignaCrawl(run) {
     if (!chrome.runtime?.id) return null;
 
@@ -2663,8 +2787,29 @@ async function runCignaCrawl(run) {
     fullData.selected_network = { ...cignaSelectedNetwork };
     setStatus(`Network: <b>${cignaSelectedNetwork.name}</b> — loading coverage…`);
     applyCoverageApi(fullData, coverage);
+    if (!fullData.notes?.predetermination_amount) {
+        try {
+            const predetermination = await readPredeterminationOpened();
+            if (predetermination) {
+                fullData.notes.predetermination_amount = predetermination.amount;
+                fullData.notes.predetermination_text = predetermination.text;
+            }
+        } catch (_) { /* pre-auth is optional: never stop the crawl */ }
+    }
     if (run.cancelled || activeCignaRun !== run) throw new Error("Cigna crawl superseded by a newer run.");
     await crawlProcedureCodes(fullData, run);
+    // Not in the coverage response: the Predetermination of Benefits section
+    // (opened for the read), else the procedure lookup's pretreatment note,
+    // which shows only after the codes run.
+    if (!fullData.notes?.predetermination_amount) {
+        let predetermination = null;
+        try { predetermination = await cignaPredeterminationFromPage(); } catch (_) { /* never sink the crawl */ }
+        if (predetermination) {
+            fullData.notes = { ...(fullData.notes || {}),
+                               predetermination_amount: predetermination.amount,
+                               predetermination_text: predetermination.text };
+        }
+    }
     validateCignaNormalization(fullData);
     return fullData;
 }

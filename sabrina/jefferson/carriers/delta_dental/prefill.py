@@ -26,6 +26,16 @@ def scrape_network(portal_raw: dict) -> str | None:
 #  FILL FORM CELLS THE AUDIT DOESN'T READ (11/26 review, DDINS QA sheet)
 # ══════════════════════════════════════════════════════════════════════════════
 
+# Age limits the Jefferson sheet doesn't print but the form has (tracker
+# 12/17, App 442126: both blank). The website's "None" is 99, as the reader
+# gives D1354's. D4341's goes through the engine's tracker_1217.
+FORM_ONLY_SPEC = [
+    {"key": "d6010__age", "label": "D6010 · Age Limit", "kind": "agelimit", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "age_limit", "D6010", "D6194"), "derived": True, "row_key": "d6010", "aspect": "age"},
+    {"key": "qrow__d4341_age", "label": "Scaling Root Planing · Age Limit", "kind": "agelimit",
+     "section": "Question rows", "portal": ("codefield", "age_limit", "D4341")},
+]
+
 _CALENDAR_RE = re.compile(r"\bcalendar\s+year\b", re.IGNORECASE)
 _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
 
@@ -257,6 +267,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
     out += _fill_report_1214(raw, values)
+    from ...prefill import tracker_1217
+    out += tracker_1217(values)
     return out
 
 
@@ -403,20 +415,18 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
     The 12/14 DD INS fill report's blank fields:
 
       * Frequency NC for the never-paid-on-its-own "N/A" codes (prefill_export).
-      * INS PLAN NAME: the member's plan as the website prints it.
+      * INS PLAN NAME: not sent since 12/17 (tracker: "better leave it blank").
       * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: Delta states whether the
         deductible applies code by code, for the plan's one deductible, so
         where a family deductible is listed the family answers are the
         individual ones (Star's reading on every Delta portal; DD MO 12/14).
-      * $/%: "$" where the plan states an ortho maximum in dollars.
+      * $/%: "%" (tracker 12/17: "By default keep %"; was "$").
       * Does D0140 share Freq with Routine Exams?: D0140's limit counts "any
         oral evaluation" → Yes; its own "problem focused evaluations" → No.
       * D4910 shared freq with Prophy?: the prophylaxis limit's code list
         ("for codes D1110, D1120, D4346, and D4355") names D4910 → Yes, does
         not → No; else D4910's own list naming D1110.
-      * Pre-Molars Covered?: a covered D1351 whose limitation names premolars
-        / bicuspids, or no tooth at all ("once per tooth … for teeth without
-        caries") → Yes; molars only → No.
+      * Pre-Molars Covered?: not sent since 12/17 (tracker: "leave it blank").
       * D4266 / D4267 on the same day as extractions: "not a benefit in
         conjunction with extractions" → No.
       * Medical EOB required? (Oral Surgery): the "Removal of Impacted Teeth"
@@ -447,9 +457,6 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
             out.append({"code": code, "column": "frequency", "value": "NC", "level": "plan",
                         "source": f"{code} N/A, not paid on its own", "label": f"{code} Frequency"})
 
-    field("insuranceDetails.planName", str((raw.get("primary_patient") or {}).get("plan") or "").strip(),
-          "plan", "primary_patient.plan", "INS Plan Name")
-
     if _amount(values.get("family_ded")) > 0:
         for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
                                  ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
@@ -457,8 +464,7 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
                   {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
                   "plan", key, label)
 
-    if _amount(values.get("ortho_max")) > 0:
-        field(ORTHO_MAX_UNIT_FIELD, "$", "plan", "ortho_max (a dollar amount)", "$/% (ortho)")
+    field(ORTHO_MAX_UNIT_FIELD, "%", "plan", "default (tracker 12/17)", "$/% (ortho)")
 
     if _pct_stated(values.get("d0140")):
         text = _limitation(entries.get("D0140"))
@@ -472,12 +478,6 @@ def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
         share = ("Yes" if "D4910" in listed.group(1).upper() else "No") if listed else \
                 (("Yes" if "D1110" in own else "No") if own else None)
         question("prophy_perio_share_freq", share, "D1110 / D4910 limitation", "D4910 shared freq with Prophy?")
-
-    if _pct_stated(values.get("d1351")):
-        text = _limitation(entries.get("D1351"))
-        sealants = ("Yes" if re.search(r"pre-?\s*molar|bicuspid", text, re.IGNORECASE)
-                    else "No" if re.search(r"\bmolars?\b", text, re.IGNORECASE) else "Yes")
-        question("premolar_sealants", sealants, "D1351 limitation", "Pre-Molars Covered?")
 
     for code, key in (("D4266", "d4266_same_day_ext"), ("D4267", "d4267_same_day_ext")):
         if _pct_stated(values.get(code.lower())) and _SAME_DAY_EXT_RE.search(_limitation(entries.get(code))):

@@ -664,9 +664,16 @@ def _family_deductible_v2(
     if fam_dollar and fam_dollar != '—':
         return fam_dollar
 
-    # Case 2: no family value in plan. Marquee: blank (Smile's business
-    # fallback was 3 x individual).
-    return ""
+    # Case 2: no family value in plan. Blank (Smile's business fallback was
+    # 3 x individual), except MetLife since 12/17 (user: every MetLife rule as
+    # Smile Partners), where the caller asks for Smile's 3 x individual.
+    if not derive_missing:
+        return ""
+    m = re.search(r'([\d,.]+)', str(indiv_total_raw))
+    if not m:
+        return _dollar(indiv_total_raw, default='—')
+    indiv_val = float(m.group(1).replace(',', ''))
+    return f"{indiv_val * 3:,.2f}"
 
 
 def _zero_money(val):
@@ -955,7 +962,7 @@ def _extract(portal_raw, denticon_raw):
         fam_total_raw   = _g(dfam, 'total', default=''),
         indiv_total_raw = _g(dind, 'total', default=''),
         relationship    = relationship,
-        derive_missing  = not is_toolkit,
+        derive_missing  = is_metlife,      # 3 x individual on MetLife only (12/17)
     )
 
     # MetLife top category percentages should represent the actual category
@@ -1078,9 +1085,11 @@ def _extract(portal_raw, denticon_raw):
         'pre_auth':      pre_auth_val,
 
         'dep_age_limit': _extract_dependent_age_limit(provisions),
-        # Marquee: the portal gives no ortho deductible here → blank (Smile wrote 0.00).
-        'ortho_ded': '',
-        'ortho_ded_paid': '',
+        # The portal gives no ortho deductible here → blank (Smile wrote 0.00),
+        # except MetLife, which fills 0.00 as Smile's (user 12/17: every MetLife
+        # rule as Smile Partners).
+        'ortho_ded': '0.00' if is_metlife else '',
+        'ortho_ded_paid': '0.00' if is_metlife else '',
         'ortho_max':      _dollar(_g(orth, 'total')),
         'ortho_max_paid': _dollar(_g(orth, 'used')),
 
