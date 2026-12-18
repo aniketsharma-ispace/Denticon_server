@@ -912,6 +912,22 @@ def tracker_1217(values: dict) -> list[dict]:
                     "level": "plan", "source": "default (tracker 12/17)", "label": "Scaling Root Planing · Quads"})
     return out
 
+_METLIFE_BLANK_QUESTION_KEYS = {
+    "crowns_downgraded_molars",
+    "d0120_d0140_share_freq",
+    "premolar_sealants",
+    "posterior_composites_covered",
+    "posterior_composite_downgrade",
+    "composite_downgrade_molars",
+    "ceramic_crowns_covered",
+    "porcelain_posterior_downgrade",
+}
+_METLIFE_BLANK_QUESTIONS = {
+    GRID_QUESTIONS[key] for key in _METLIFE_BLANK_QUESTION_KEYS
+}
+_METLIFE_BLANK_ROWS = {"D4910", "D8080", "D8090"}
+_METLIFE_LOGICAL_QUESTION_ROWS = {"D9932", "D9933", "D9934", "D9935"}
+
 
 def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, list]:
     """Drop what the BPO leaves blank on Jefferson's form (12/17); (fields, grid, dropped)."""
@@ -936,6 +952,31 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
             continue
         dropped.append({"item": f'{g["code"]} {g["column"]}', "value": g.get("value"), "why": why})
     return out_fields, out_grid, dropped
+
+
+def _metlife_jefferson_blanks(grid: list, questions: list) -> tuple[list, list, list]:
+    """Leave the specifically marked Jefferson/MetLife questions and rows empty."""
+    dropped = []
+    out_grid = []
+    for cell in grid:
+        code = str(cell.get("code") or "").upper()
+        if code in _METLIFE_BLANK_ROWS:
+            dropped.append({"item": f'{code} {cell.get("column")}', "value": cell.get("value"),
+                            "why": "left blank (Jefferson / MetLife instruction)"})
+        elif code in _METLIFE_LOGICAL_QUESTION_ROWS and cell.get("column") == "covered":
+            dropped.append({"item": f'{code} covered', "value": cell.get("value"),
+                            "why": "logical question left blank (Jefferson / MetLife instruction)"})
+        else:
+            out_grid.append(cell)
+
+    out_questions = []
+    for question in questions:
+        if question.get("question") in _METLIFE_BLANK_QUESTIONS:
+            dropped.append({"item": question.get("question"), "value": question.get("value"),
+                            "why": "left blank (Jefferson / MetLife instruction)"})
+        else:
+            out_questions.append(question)
+    return out_grid, out_questions, dropped
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1101,6 +1142,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     blank_hook = _hook(hooks, "bpo_blanks")
     if blank_hook:
         fields, grid, questions, blanked = blank_hook(fields, grid, questions, values)
+        dropped += blanked
+    if carrier == "metlife":
+        grid, questions, blanked = _metlife_jefferson_blanks(grid, questions)
         dropped += blanked
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
