@@ -1243,3 +1243,18 @@ Source: the "DD INS" and "Toolkit" tabs of the Jefferson and Star Web Extension 
   - Crown Downgrade based on material? left blank.
 - **Panel (extension 1.98):** "%" as a dropdown answer matched the empty "--Select--" when the option's value isn't "%" itself.
 - **Local exports** (95 through both clients, master against this change): no errors, only the cells above change, and no other carrier changes.
+
+# Sabrina Fill Form: Star Cigna BPO observations (UAT 506642, Prod 567542) [12/18]
+
+Fill Form only, Star Dental (`sabrina/star_dental/carriers/cigna/prefill.py`); the audit is unchanged.
+
+- **Frequencies stay in Cigna's months** (user: "don't convert months to years"): "Once Per 12 Consecutive Months" → 1X12Months (was 1X1Year), 24 → 1X24Months, 60 → 1X60Months, 36 → 1X36Months (D2391, D2140, D4341, D2740, D1351). "Once Per Life time" (with a space) → 1XLifetime; it matched no option before (D4355). "Twice Per Policy Year" → 2X1Year. Calendar years and NC read as before (`form_frequency`).
+- **PRE-AUTHORIZE OVER:** from Predetermination of Benefits ("when charges exceed $200" → 200), or the procedure lookup's "Pretreatment review … in excess of $200". The text is on the page only while that section is open (checked 12/18), so the extension (manifest 1.99 on) opens it, reads the amount, closes it again, and saves it as `notes.predetermination_amount`; older scrapes leave it blank.
+- **FAMILY MAX / FAMILY MAX USED:** Cigna's family maximum where listed, else 0 / 0.
+- **D9944 Bruxism only?:** Yes when D9944 is covered, No when not, blank when not looked up.
+- **Prophy and Perio maintenance share freq?** (user 12/18): left blank for Cigna. It read No on every plan, because Cigna names no frequency group for D1110 / D4910.
+- **Ortho age rows** (user), from "Ortho Age Limitation": None / NAL / 99 → Dependent Age Limit? 99, Subscriber Age Limit? 99, "Is D8090 … covered?" Yes. A number → Dependent = that age, Subscriber 0, D8090 question No. No ortho age row → all three blank.
+- **SRP Quads per day?:** left blank for Cigna (it was 4 from D4341).
+- **Relation to Insured (user 12/18):** Child / Son / Daughter / Dependent / Student fills **Child only when the patient is under 18** (DOB against the scrape's as-of date); 18 or over stays blank, as Star's 12/17 Self / Spouse-only rule. Self and Spouse unchanged. Cigna only.
+- **Panel (Star):** every SPECIALITIES tab is now opened and its blank cells are listed under Details ("Still blank (ORTHODONTICS tab): …"); before, only the open tab's blanks were listed, so Subscriber Age Limit? and the D8090 question went unflagged.
+- **Not changed:** D1110 / D1120 Not Covered on UAT 506642 (the BPO marked it a website glitch: the fill follows what Cigna returned). Plan Type PPO comes from Cigna's own plan type, "DENTAL PPO", in the coverage data.
