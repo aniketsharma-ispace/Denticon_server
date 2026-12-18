@@ -36,6 +36,25 @@ _SHARED = (
 )
 
 
+def _ortho_only(record: dict) -> bool:
+    """
+    An ortho-only record (classes just 4 / Orthodontics). A plan-wide record that
+    also lists Orthodontics (OON 12/18, Thomas Chen: family deductible
+    "2,3,4,9", Basic, Major, Orthodontics, Implants) is not ortho-only.
+    """
+    from ...portals.cigna import _cigna_class_codes
+    classes = set(_cigna_class_codes(record))
+    if classes:
+        return classes <= {"4"}
+    parts = [p.strip().lower() for p in str(record.get("classDesc") or "").split(",") if p.strip()]
+    return bool(parts) and all("ortho" in p for p in parts)
+
+
+def _plan_wide_first(records: list[dict]) -> list[dict]:
+    """Records that aren't ortho-only, the ones without Orthodontics first."""
+    return sorted((r for r in records if not _ortho_only(r)), key=_has_ortho)
+
+
 def _has_ortho(record: dict) -> bool:
     from ...portals.cigna import _cigna_class_codes
     return "4" in _cigna_class_codes(record) or "ortho" in str(record.get("classDesc") or "").lower()
@@ -95,19 +114,24 @@ def form_only(view: dict, values: dict) -> list[dict]:
         add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "plan_details.plan_renews",
             "Calendar/Fiscal Year")
 
-    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — the family deductible's own
-    # classes: class 1 (Diagnostic and Preventive) listed → Yes, else No.
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? (user 12/18) — from the portal's
+    # Deductible box: its class list (e.g. "Basic Restorative, Major
+    # Restorative, Orthodontics, Implants") is the deductible's classCode /
+    # classDesc. Diagnostic and Preventive (class 1) listed → Yes, else No.
+    # The family deductible's own record; no family record → the individual
+    # deductible's (same box, same classes); no deductible at all → blank.
     financials = raw.get("financials") or {}
-    family = [r for r in _cigna_matching_records(financials.get("deductible_records") or [], network)
-              if str(r.get("covers") or "").upper() == "FAM" and not _has_ortho(r)]
-    if family:
-        record = family[0]
+    deductibles = _cigna_matching_records(financials.get("deductible_records") or [], network)
+    family = _plan_wide_first([r for r in deductibles if str(r.get("covers") or "").upper() == "FAM"])
+    single = _plan_wide_first([r for r in deductibles if str(r.get("covers") or "").upper() == "IND"])
+    record = (family or single or [None])[0]
+    if record:
         desc = str(record.get("classDesc") or "").lower()
         classes = _cigna_class_codes(record)
         for word, name, label in (("preventive", "familyDeductibleAppliesPrev", "Family Preventative?"),
                                   ("diagnostic", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
-                "plan", "financials.deductible_records[FAM].classCode", label)
+                "plan", f"financials.deductible_records[{record.get('covers')}].classCode", label)
 
     # Ortho Maximum Covered — Orthodontics under the yearly maximum → Yearly;
     # its own Lifetime maximum → Lifetime.
@@ -180,8 +204,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # FAMILY MAX / FAMILY MAX USED (BPO 12/18, UAT 506642): Cigna's family
     # maximum where it lists one, else 0 / 0 (as Star's Aetna and MetLife).
     from ...prefill import _money
-    fam = next((r for r in _cigna_matching_records(financials.get("maximum_records") or [], network)
-                if str(r.get("covers") or "").upper() == "FAM" and not _has_ortho(r)), None)
+    fam = next(iter(_plan_wide_first([r for r in _cigna_matching_records(financials.get("maximum_records") or [], network)
+                                      if str(r.get("covers") or "").upper() == "FAM"])), None)
     total = _money(fam.get("amount")) if fam else None
     used = _money(fam.get("met")) if fam and total is not None else None
     out.append({"name": "insuranceDetails.familyMaxAmount", "value": total or "0", "level": "plan",
