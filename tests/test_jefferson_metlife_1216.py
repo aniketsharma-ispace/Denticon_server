@@ -28,7 +28,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from sabrina.jefferson.prefill import build_prefill  # noqa: E402
+from sabrina.jefferson.prefill import GRID_QUESTIONS, build_prefill  # noqa: E402
 
 FAILED = []
 
@@ -123,23 +123,23 @@ def answers(raw):
 
 
 print("── Pre-Molars Covered? (D1351's tooth clause) ──")
-check("PERMANENT MOLARS ONLY → No", answers(export())["premolars"], "No")
-check("MOLARS AND BICUSPIDS → Yes",
+check("PERMANENT MOLARS ONLY stays blank", answers(export())["premolars"], None)
+check("MOLARS AND BICUSPIDS stays blank",
       answers(export(d1351="1 TIME IN 36 MONTHS, PERMANENT MOLARS AND BICUSPIDS ONLY, EXCLUDING WISDOM TEETH"))
-      ["premolars"], "Yes")
-check("'1 sealant per permanent 1st & 2nd non-restored molars' → No",
-      answers(export(d1351="1 sealant per permanent 1st & 2nd non-restored molars in 60 months"))["premolars"], "No")
+      ["premolars"], None)
+check("'1 sealant per permanent 1st & 2nd non-restored molars' stays blank",
+      answers(export(d1351="1 sealant per permanent 1st & 2nd non-restored molars in 60 months"))["premolars"], None)
 check("no tooth clause, Not Covered, or no D1351 → blank",
       [answers(export(d1351=v))["premolars"] for v in ("1 TIME IN 60 MONTHS", "*NOT COVERED", None)],
       [None, None, None])
 
 print("── Does it share Freq with Routine Exams? (D0140's footnote) ──")
-check("share → Yes, do not share → No, no footnote → blank",
-      [answers(export(d0140_note=v))["d0140"] for v in (SHARE, NO_SHARE, None)], ["Yes", "No", None])
+check("share / do not share / no footnote all stay blank",
+      [answers(export(d0140_note=v))["d0140"] for v in (SHARE, NO_SHARE, None)], [None, None, None])
 moved = export(d0140_note=None)
 moved["benefit_coverage"]["procedures"].append(proc("D1120", "2 TIMES IN 1 CALENDAR YEAR", "100%",
                                                     footnote=NO_SHARE))
-check("the footnote printed on another row is still read", answers(moved)["d0140"], "No")
+check("the footnote printed on another row stays blank", answers(moved)["d0140"], None)
 
 print("── D4910_Shared_Freq_Prophy (combined limit) ──")
 check("combined limit 4 / 1 → Yes, 0 → No, no provision → blank",
@@ -166,6 +166,34 @@ check("spouse covered without limit, employee not → Adult Yes, Subscriber No",
 a = answers(export(ortho_age=None))
 check("ortho covered, no age provision → blank", (a["adult"], a["subscriber"]), (None, None))
 
+print("── Jefferson / MetLife fields marked to remain blank ──")
+metlife_blanks = export(extra=[
+    proc("D8080", "No Limitations", "50%"),
+    proc("D8090", "No Limitations", "50%"),
+    proc("D9932", "1 TIME IN 60 MONTHS", "50%"),
+    proc("D9933", "1 TIME IN 60 MONTHS", "50%"),
+    proc("D9934", "1 TIME IN 60 MONTHS", "50%"),
+    proc("D9935", "1 TIME IN 60 MONTHS", "50%"),
+])
+metlife_result = build_prefill(metlife_blanks, "In")
+metlife_grid = {(item["code"], item["column"]): item["value"] for item in metlife_result["grid"]}
+metlife_questions = {item["question"]: item["value"] for item in metlife_result["questions"]}
+metlife_question_names = {GRID_QUESTIONS[key] for key in {
+    "crowns_downgraded_molars", "d0120_d0140_share_freq", "premolar_sealants",
+    "posterior_composites_covered", "posterior_composite_downgrade",
+    "composite_downgrade_molars", "ceramic_crowns_covered", "porcelain_posterior_downgrade",
+}}
+check("listed Yes/No clause questions are omitted",
+      sorted(metlife_question_names.intersection(metlife_questions)), [])
+check("listed full rows are omitted",
+      sorted(code for code, _column in metlife_grid if code in {"D4910", "D8080", "D8090"}),
+      [])
+check("D9932-D9935 logical Yes/No cells stay blank while other cells fill",
+      [(code, col) for code, col in sorted(metlife_grid)
+       if code in {"D9932", "D9933", "D9934", "D9935"}],
+      [(code, col) for code in ("D9932", "D9933", "D9934", "D9935")
+       for col in ("frequency", "history", "percentage")])
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  THE REST OF THE 12/16 ACCURACY CHECK
 # ══════════════════════════════════════════════════════════════════════════════
@@ -190,9 +218,9 @@ check("1X60Months / 1X10Years / 1X60Months, not the sentence",
       (g.get(("D4341", "frequency")), g.get(("D2950", "frequency")), g.get(("D1351", "frequency"))),
       ("1X60Months", "1X10Years", "1X60Months"))
 _f, g, q = fill(export(d1351="PERMANENT MOLARS ONLY, EXCLUDING WISDOM TEETH"))
-check("a tooth clause with no count: Frequency blank (was the sentence), Pre-Molars still No",
+check("a tooth clause with no count: Frequency blank (was the sentence), Pre-Molars stays blank",
       (g.get(("D1351", "frequency")), g.get(("D1351", "percentage")), q.get("Pre-MolarsCovered?")),
-      (None, "100%", "No"))
+      (None, "100%", None))
 
 print("── Copay plan: dollar amounts are not a % ──")
 copay = export(extra=[proc("D2160", "1 TIME IN 24 MONTHS", "$127.00"), proc("D2740", "1 TIME IN 5 CALENDAR YEARS", "$650.00"),
@@ -203,8 +231,8 @@ f, g, q = fill(copay)
 check("$ codes: % blank (was '650%'), frequency still filled",
       (g.get(("D2740", "percentage")), g.get(("D1110", "percentage")), g.get(("D1110", "frequency"))),
       (None, None, "2X1Year"))
-check("% codes on the same plan fill as before (D0120 100%, ortho 50%)",
-      (g.get(("D0120", "percentage")), g.get(("D8080", "percentage"))), ("100%", "50%"))
+check("% codes on the same plan fill as before (D0120 100%, ortho row blanked)",
+      (g.get(("D0120", "percentage")), g.get(("D8080", "percentage"))), ("100%", None))
 check("Basic / Major blank (were 127 / 650), Preventive from D0120",
       (f.get("insuranceDetails.basic"), f.get("insuranceDetails.major"), f.get("insuranceDetails.preventive")),
       (None, None, "100"))
@@ -240,7 +268,8 @@ check("do not share: D0140 keeps NH", g.get(("D0140", "history")), "NH")
 
 print("── Ortho not covered, no ortho rows returned (Smile's reading) ──")
 _f, g, _q = fill(export(ortho_covered=False, ortho_age=None, ortho_rows=False))
-check("D8080 / D8090 read Not Covered: 0", (g.get(("D8080", "percentage")), g.get(("D8090", "percentage"))), ("0", "0"))
+check("D8080 / D8090 rows stay blank",
+      (g.get(("D8080", "percentage")), g.get(("D8090", "percentage"))), (None, None))
 
 print("── No deductible card: $0, whatever Covered Services says (Smile's reading) ──")
 f, _g, _q = fill(export(deductible=False, covered_services=[
@@ -265,10 +294,11 @@ check("$2,000 used of $1,500 → 1500", (f.get("benefitsInfo.orthoMaximumAmount"
 
 print("── The rest of the fill is unchanged ──")
 r = build_prefill(export(), "In")
-check("the questions are on Jefferson's form (none listed as not on it)",
-      [d["item"] for d in r["not_on_jefferson_form"]
-       if d["item"] in ("Pre-MolarsCovered?", "DoesitshareFreqwithRoutineExams?", "D4910_Shared_Freq_Prophy",
-                        "AdultOrthoCoverage", "SubscriberAgeLimit? covered")], [])
+check("selected MetLife questions are absent from Fill Form",
+      [q["question"] for q in r["questions"]
+       if q["question"] in metlife_question_names], [])
+check("D4910 shared-frequency question remains available",
+      any(q["question"] == "D4910_Shared_Freq_Prophy" for q in r["questions"]), True)
 check("Ortho Covered stays Yes / No", [f["value"] for f in r["fields"]
                                        if f["name"] == "benefitsInfo.orthoMaximumCovered"], ["Yes"])
 smile = copy.deepcopy(export())
