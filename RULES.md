@@ -1258,3 +1258,41 @@ Fill Form only, Star Dental (`sabrina/star_dental/carriers/cigna/prefill.py`); t
 - **Relation to Insured (user 12/18):** Child / Son / Daughter / Dependent / Student fills **Child only when the patient is under 18** (DOB against the scrape's as-of date); 18 or over stays blank, as Star's 12/17 Self / Spouse-only rule. Self and Spouse unchanged. Cigna only.
 - **Panel (Star):** every SPECIALITIES tab is now opened and its blank cells are listed under Details ("Still blank (ORTHODONTICS tab): …"); before, only the open tab's blanks were listed, so Subscriber Age Limit? and the D8090 question went unflagged.
 - **Not changed:** D1110 / D1120 Not Covered on UAT 506642 (the BPO marked it a website glitch: the fill follows what Cigna returned). Plan Type PPO comes from Cigna's own plan type, "DENTAL PPO", in the coverage data.
+
+# Sabrina Fill Form: Jefferson Cigna, Star's BPO 12/18 fixes [12/18]
+
+Fill Form only, Jefferson (`sabrina/jefferson/carriers/cigna/prefill.py`); the audit is unchanged. Star's Cigna fixes of 12/18 (UAT 506642, Prod 567542), on the rows Jefferson's form has (user 12/18).
+
+- **Frequencies:** already kept in Cigna's months on Jefferson (1X12Months, 1X60Months, 1XLifetime); no change.
+- **Pre-Authorize Over:** from `notes.predetermination_amount` (extension 1.99 on); older scrapes leave it blank.
+- **Family Max / Family Max Used:** Cigna's family maximum where listed, else 0 / 0.
+- **D4910 shared freq with Prophy?:** left blank for Cigna.
+- **Ortho age** (Ortho Age Limitation, Star's rule): None / NAL / 99 → Dependent Age Limit 99, Subscriber Age Limit 99, Subscriber Age Limit? Yes/No Yes (was Dependent "NAL"). A number → Dependent = that age, Subscriber 0, Yes/No No. No ortho age row → all three blank.
+- **Not changed:** Relation to Insured and SRP Quads stay blank (Jefferson's BPO 12/17 rule).
+
+# Sabrina Fill Form: Jefferson Cigna BPO list [12/18]
+
+Fill Form only, Jefferson (`bpo_blanks` in `sabrina/jefferson/carriers/cigna/prefill.py`, called last in `build_prefill`).
+
+- **IND DIAGNOSTIC?** (user 12/18): filled as before, No when Diagnostic isn't listed under Cigna's Deductible card.
+- **Left blank:** Does it share Freq with Routine Exams?; D0351; Pre-Molars Covered?; D2391–D2394; both Arestin questions; D9310 same day; D4910's and D8040's Yes/No; D4266 / D4267 same day as extractions; the D2740 → D2791 downgrade, Ceramic / Porcelain Crowns Covered? and downgraded?; Partial Dentures share frequency; Is this for Bruxism Only?; the six bone graft questions (D6104, D7953); Endo / Perio / If Yes Covered as Major? / Oral Surgery covered; Medical EOB; ortho Waiting Period (and Months); Full time student; Adult Ortho Coverage; D8080 and D8090 covered.
+- **Are Major Services Paid on Prep? / Seat:** blank when D2740 is Not Covered.
+- **Posterior composites (covered D2391):** "Alternate benefit may apply" → Covered on Posterior Teeth? No, downgraded to Amalgam on Bicuspids Yes, on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not Covered or not looked up → all three blank. Replaces the 12/11 reading of Covered on Posterior Teeth? / Ceramic Crowns Covered? from the %.
+
+# Cigna extension: codes needing a tooth / arch [12/18, extension 1.100]
+
+`Extension/content_cigna.js`, every client.
+
+- **Codes never searched:** Jefferson's D0171, D0270, D0351, D1526, D1527, D5213, D5214, D5760, D5761, D6066, D6067, D6250, D9933, D9934, D9935 were not in the Cigna code list, so they came back empty. Added (list 223 → 238).
+- **Arch / tooth per code** (checked on the Cigna site 12/18): D9932 / D9934 / D5760 / D5213 / D1526 UA; D9933 / D9935 / D5761 / D5214 / D1527 LA; D6066 / D6067 / D6069 / D6250 tooth 1.
+- **Rejected value:** when Cigna answers "INVALID OR MISSING ARCH / TOOTH / QUADRANT" for a value that was sent, the next one is tried: arch UA → LA; tooth 1 → 8 → 3 → 19 → A → K; quadrant LR → LL → UR → UL. Each value is tried once; when all are refused the code stays a failed lookup. Before, a rejected UA was never retried.
+
+# Sabrina Fill Form: Jefferson, Missing Tooth and Ortho Maximum Covered [12/18]
+
+`sabrina/jefferson/prefill.py`, every carrier on Jefferson.
+
+- **DOES MISSING TOOTH CLAUSE APPLY?** is the dropdown `insuranceDetails.missingTooth` (console on the live form, 12/18). The question's Yes / No is now also sent to it by that name; it stayed blank when looked up by its label (Cigna "Applies").
+- **ORTHO MAXIMUM COVERED** (Lifetime / Yearly dropdown): the carrier's Lifetime / Yearly is sent again, under `benefitsInfo.orthoMaximumCoveredLifetimeOrYearly` (no input has that name) with the label "Ortho Maximum Covered", so the panel finds it by its label. `benefitsInfo.orthoMaximumCovered` keeps the Yes / No of "Is Orthodontics a Covered Benefit?" (12/15 rule).
+- **D0140 on the ORAL SURGERY tab** (12/18): that copy of the row is named `<GUID>_CDQ601_<column>`; CDQ601 is now one of D0140's names, so its Percentage fills there too (only its Covered did, by label).
+- **D6069** (12/18, Jefferson Cigna): a row on Jefferson's Fill Form but in neither Jefferson's code list nor the Cigna list, so never searched. Added to Jefferson's form codes (`tools/client_pdf_codes.json`, then Jefferson's line of `client_codes.js` only; the generator also added D9450 from Jefferson's own fill) and to the Cigna list (239 codes), tooth 1.
+- **Age Limit, Jefferson Cigna** (user 12/18): D1354, Scaling Root Planing (D4341), D4921 Gingival Irrigation, D2991 and D6010 — covered with an age stated ("Exclude after age 18") → that age; covered with none → 99; Not Covered or a failed lookup → blank. D4921's Age Limit cell added to Jefferson's cells.

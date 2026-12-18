@@ -301,7 +301,11 @@ const CIGNA_ALL_PROCEDURE_CODES = [
     "D5225", "D5226", "D5731", "D7111", "D6061", "D0350", "D8670", "D0160", "D6110", "D6190",
     "D3120", "D2610", "D2642", "D2750", "D5650", "D5821", "D5912", "D9630", "D9946", "D9947",
     "D4921", "D8220", "D8680", "D2520", "D2194", "D5940", "D9311", "D8040", "D9932", "D5510",
-    "D7950", "D7971", "D2959", "D2332", "D9245", "D9246"
+    "D7950", "D7971", "D2959", "D2332", "D9245", "D9246",
+    // Added 12/18: Jefferson's codes that were never searched (they came
+    // back empty on the Fill Form); D6069, a row on Jefferson's form.
+    "D0171", "D0270", "D0351", "D1526", "D1527", "D5213", "D5214", "D5760", "D5761",
+    "D6066", "D6067", "D6250", "D9933", "D9934", "D9935", "D6069"
 ];
 
 const CIGNA_VALID_CONTEXT_VALUES = {
@@ -364,7 +368,32 @@ const CIGNA_CONTEXT_BY_CODE = {
     D5511: { arch: "LA" },
     D5731: { arch: "LA" },
     D5751: { arch: "LA" },
-    D5821: { arch: "LA" }
+    D5821: { arch: "LA" },
+    // 12/18 (checked on the Cigna site): removable-appliance cleaning and
+    // relines take the arch they are for; implant crowns / pontic tooth 1.
+    D1526: { arch: "UA" },
+    D1527: { arch: "LA" },
+    D5213: { arch: "UA" },
+    D5214: { arch: "LA" },
+    D5760: { arch: "UA" },
+    D5761: { arch: "LA" },
+    D9932: { arch: "UA" },
+    D9933: { arch: "LA" },
+    D9934: { arch: "UA" },
+    D9935: { arch: "LA" },
+    D6066: { tooth: "1" },
+    D6067: { tooth: "1" },
+    D6069: { tooth: "1" },
+    D6250: { tooth: "1" }
+};
+// When Cigna still answers "INVALID OR MISSING <field>" for a value we sent
+// (D9933 with UA: "INVALID OR MISSING ARCH"), the next value is tried once:
+// arch UA -> LA, tooth 1 -> 8 -> 3 -> 19 -> A -> K, quadrant LR -> LL -> UR -> UL.
+// A value already tried is never sent twice, so this ends.
+const CIGNA_CONTEXT_FALLBACKS = {
+    arch: ["UA", "LA"],
+    tooth: ["1", "8", "3", "19", "A", "K"],
+    quadrant: ["LR", "LL", "UR", "UL"]
 };
 const CIGNA_CONTEXT_VARIANTS_BY_CODE = {
     D1351: [
@@ -1717,6 +1746,19 @@ function expandContextTask(task, requiredFields) {
     if (CIGNA_ALL_QUADRANT_CONTEXT_CODES.has(normalized.code)) {
         return CIGNA_VALID_CONTEXT_VALUES.quadrant.map(quadrant =>
             applyDefaultContext({ ...normalized, quadrant }, [...requiredFields, "quadrant"]));
+    }
+    // A field Cigna rejects although we sent it: try its next value (12/18).
+    const rejected = [...requiredFields].filter(field => normalized[field] && CIGNA_CONTEXT_FALLBACKS[field]);
+    if (rejected.length) {
+        const next = { ...normalized };
+        for (const field of rejected) {
+            const order = CIGNA_CONTEXT_FALLBACKS[field];
+            const at = order.indexOf(normalized[field]);
+            const value = order[at + 1];
+            if (!value) return [];          // every value tried: a lookup failure
+            next[field] = value;
+        }
+        return [applyDefaultContext({ ...next, _context_fallback: rejected.join(",") }, [...requiredFields])];
     }
     return [applyDefaultContext(task, [...requiredFields])];
 }
