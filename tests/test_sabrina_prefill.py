@@ -352,11 +352,11 @@ for _name, _mod in (("Smile", _mopf), ("Star", _star_mopf), ("Jefferson", _jef_m
     check(f"{_name} DD MO blank frequency -> No Frequency",
           [_mod.form_frequency(v) for v in ("No Frequency", "Frequency not available", "2X1Year", "NC")],
           ["No Frequency", "No Frequency", None, None])
-# 12/01: "Is D8090 … a covered benefit?" follows D8090's % on Star's Toolkit.
-check("Star Toolkit D8090 covered follows its %",
+# 12/01: "Is D8090 … a covered benefit?" followed D8090's % on Star's Toolkit; left blank since 12/17.
+check("Star Toolkit D8090 covered left blank",
       [[(i["code"], i["column"], i["value"]) for i in _star_tkpf.form_only({}, {"_raw": {}, "d8090": v})
         if i.get("code") == "D8090"] for v in ("50%", "0%", "Not Covered", "")],
-      [[("D8090", "covered", "Yes")], [("D8090", "covered", "No")], [("D8090", "covered", "No")], []])
+      [[], [], [], []])
 
 print("── BPO FEEDBACK 11/25 ──")
 import copy as _c25                                                       # noqa: E402
@@ -467,6 +467,18 @@ for _msg, _want in (("Contract Year", "Fiscal"), ("Calendar Year", "Calendar")):
                         _m["message"] = _msg
     check(f"Aetna: Maximums message {_msg} → {_want} (12/16)",
           field(build_prefill(_cy, "In"), "insuranceDetails.calendarorfiscal"), _want)
+# 12/18: an Out-of-Network row that only says "PAYMENT IS BASED ON THE PREFERRED
+# GENERAL DENTIST'S NEGOTIATED FEES" (no %) does not blank the % from the
+# "In and Out of Network" row for the same code.
+_neg = _c25.deepcopy(EXPORT)
+_neg["out_of_network"] = _c25.deepcopy(_neg["in_network"])
+for _r in _neg["out_of_network"]["service_level_benefits"]:
+    _r["source"] = "in_and_out"
+_neg["out_of_network"]["service_level_benefits"] += [
+    _row("D2160", message="PAYMENT IS BASED ON THE PREFERRED GENERAL DENTIST'S NEGOTIATED FEES")]
+_want_pct = cell(build_prefill(_neg, "In"), "D2160", "percentage")
+check("Aetna Out: negotiated-fees row without % keeps the In-and-Out % (12/18)",
+      cell(build_prefill(_neg, "Out"), "D2160", "percentage"), _want_pct)
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
@@ -1070,9 +1082,10 @@ def _tk_rel(rel):
     return field(star_prefill(export, ""), "demographic.relationToInsured")
 
 
-check("Star Toolkit: Relation to Insured in Star's options (Self / Spouse / Child)",
+# Since 12/17 (BPO, every Star carrier): Self / Spouse only; a child is left blank.
+check("Star Toolkit: Relation to Insured Self / Spouse only (a child is left blank, 12/17)",
       [_tk_rel(r) for r in ("Subscriber", "Spouse", "Dependent", "Child", "", None)],
-      ["Self", "Spouse", "Child", "Child", None, None])
+      ["Self", "Spouse", None, None, None, None])
 check("Smile Toolkit is not given Star's Day / family fields",
       [field(build_prefill(_tk_pp, ""), n) for n in
        ("insuranceDetails.planDay", "insuranceDetails.familyDeductibleAppliesPrev")], [None, None])
@@ -1255,9 +1268,9 @@ check("Star Aetna: with a family deductible, the family answers are the individu
       [field(_r_fam, f"insuranceDetails.individualDeductibleApplies{k}") for k in ("Prev", "Diag")])
 check("Star Aetna: ... and they are answered", field(_r_fam, "insuranceDetails.familyDeductibleAppliesPrev") is not None,
       True)
-check("Star Aetna: a child is Child in Star's options, not Dependent",
+check("Star Aetna: a child is left blank (Self / Spouse only, BPO 12/17)",
       field(star_prefill(dict(st_ae, selected_member={"name": "TEST PATIENT", "relationship": "Child"}), "In"),
-            "demographic.relationToInsured"), "Child")
+            "demographic.relationToInsured"), None)
 check("Star Aetna: an export stating no shared frequency answers none of them",
       [_q(r_star, q) for q in ("FMXandPanosharefreq?", "D0120andD0140sharefreq?")], [None, None])
 check("Star: COB wording mapped to the dropdown", star_pf._cob_option("Non-duplicating COB"), "Non-Duplicate")
