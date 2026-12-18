@@ -916,6 +916,10 @@ def _relation_self_or_spouse(fields: list[dict]) -> list[dict]:
     out = []
     for f in fields:
         if f["name"] == "demographic.relationToInsured":
+            # A carrier's own Child, already checked (Cigna: under 18, user 12/18).
+            if f.pop("keep_relation", False):
+                out.append(f)
+                continue
             kept = _RELATIONS_KEPT.get(str(f.get("value") or "").strip().lower())
             if not kept:
                 continue

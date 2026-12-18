@@ -61,11 +61,21 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"name": name, "value": value, "level": level,
                         "source": source, "label": label})
 
-    # Relation to Insured — the patient card's Relationship.
+    # Relation to Insured — the patient card's Relationship. A child-type
+    # relation (Child / Son / Daughter / Dependent / Student) is Child only
+    # when the patient is under 18 (user 12/18); 18 or over, or no DOB, blank.
     relationship = str((raw.get("patient") or {}).get("relationship") or "")
-    add("demographic.relationToInsured",
-        next((v for pattern, v in _RELATIONS if re.search(pattern, relationship, re.I)), None),
-        "appointment", "patient.relationship", "Relation to Insured")
+    relation = next((v for pattern, v in _RELATIONS if re.search(pattern, relationship, re.I)), None)
+    if relation == "Child":
+        age = _age(raw)
+        if age is not None and age < 18:
+            # Kept past Star's Self / Spouse-only rule (prefill._relation_self_or_spouse).
+            out.append({"name": "demographic.relationToInsured", "value": "Child", "level": "appointment",
+                        "source": "patient.relationship + dob (under 18)", "label": "Relation to Insured",
+                        "keep_relation": True})
+    else:
+        add("demographic.relationToInsured", relation, "appointment", "patient.relationship",
+            "Relation to Insured")
 
     # Plan Type — "DENTAL PPO" → PPO, "DENTAL INDEMNITY" → Indemnity.
     plan_type = str(plan.get("plan_type") or (raw.get("summary") or {}).get("plan_type") or "")
@@ -121,22 +131,146 @@ def form_only(view: dict, values: dict) -> list[dict]:
             groups[code] = {str(c).upper() for c in result["api_details"].get("procedure_group") or []}
     if any(groups.values()):
         for question, a, b, label in _SHARED:
+            if question == "ProphyandPeriomaintenancesharefreq?":
+                continue                   # D4910's alternate benefit, below
             if a in groups and b in groups:
                 answer = "Yes" if b in groups[a] or a in groups[b] else "No"
                 out.append({"question": question, "value": answer, "level": "plan",
                             "source": f"procedures.api_details.procedure_group[{a},{b}]", "label": label})
 
-    # Dependent Age Limit? — on Star's form the orthodontic age ceiling for a
-    # child (sheet spec), not the plan's dependent age (often 26): Cigna's
-    # "Ortho Age Limitation" row. It replaces the spec's dependent-age reading;
-    # with no number there ("None"), the cell is left blank rather than given 26.
+    # Prophy and Perio maintenance share freq? (BPO 12/18, Prod 567542; user
+    # 12/18): left blank for Cigna.
+    out.append({"question": "ProphyandPeriomaintenancesharefreq?", "value": None, "replace": True,
+                "level": "plan", "source": "BPO 12/18: blank",
+                "label": "Prophy and Perio maintenance share freq?"})
+
+    # Ortho age rows (BPO 12/18, Prod 567542; user 12/18), from Cigna's
+    # "Ortho Age Limitation":
+    #   None / NAL / 99 / No limit -> Dependent 99, Subscriber 99, Is D8090 … Yes
+    #   a number (19)              -> Dependent 19, Subscriber 0,  Is D8090 … No
+    # No ortho age row: all three left blank.
     ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
                       if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
-    out.append({"code": "DependentAgeLimit?", "column": "ageLimit",
-                "value": ortho_age if re.fullmatch(r"\d{1,3}", ortho_age) else None,
-                "level": "plan", "source": "age_limits[Ortho Age Limitation]",
-                "label": "Dependent Age Limit", "replace": True})
+    no_limit = re.sub(r"[^a-z0-9]", "", ortho_age.lower()) in ("none", "nal", "99", "nolimit", "nolimitations")
+    if no_limit:
+        dep, sub, adult = "99", "99", "Yes"
+    elif re.fullmatch(r"\d{1,3}", ortho_age):
+        dep, sub, adult = ortho_age, "0", "No"
+    else:
+        dep = sub = adult = None
+    source = "age_limits[Ortho Age Limitation]"
+    for row, value, label in (("DependentAgeLimit?", dep, "Dependent Age Limit"),
+                              ("SubscriberAgeLimit?", sub, "Subscriber Age Limit")):
+        out.append({"code": row, "column": "ageLimit", "value": value, "level": "plan",
+                    "source": source, "label": label, "replace": True})
+    out.append({"code": "D8090", "column": "covered", "value": adult, "level": "plan",
+                "source": source, "label": "Is D8090 a covered benefit?", "replace": True})
+
+    # D9944 Bruxism only? (BPO 12/18, UAT 506642): Yes when Cigna covers
+    # D9944, No when it doesn't; blank when D9944 wasn't looked up.
+    d9944 = _covered(raw, "D9944")
+    if d9944 is not None:
+        out.append({"question": "D9944Bruxismonly?", "value": "Yes" if d9944 else "No",
+                    "level": "plan", "source": "procedures[D9944].covered", "label": "D9944 Bruxism only?"})
+
+    # SRP Quads per day? (BPO 12/18, Prod 567542): left blank for Cigna.
+    out.append({"question": "SRPQuadsperday?", "value": None, "replace": True, "level": "plan",
+                "source": "BPO 12/18: blank", "label": "SRP Quads per day?"})
+
+    # FAMILY MAX / FAMILY MAX USED (BPO 12/18, UAT 506642): Cigna's family
+    # maximum where it lists one, else 0 / 0 (as Star's Aetna and MetLife).
+    from ...prefill import _money
+    fam = next((r for r in _cigna_matching_records(financials.get("maximum_records") or [], network)
+                if str(r.get("covers") or "").upper() == "FAM" and not _has_ortho(r)), None)
+    total = _money(fam.get("amount")) if fam else None
+    used = _money(fam.get("met")) if fam and total is not None else None
+    out.append({"name": "insuranceDetails.familyMaxAmount", "value": total or "0", "level": "plan",
+                "source": "maximum_records[FAM]" if total else "default 0", "label": "FAMILY MAX"})
+    out.append({"name": "benefitsInfo.familyMaxUsed", "value": used or "0", "level": "appointment",
+                "source": "maximum_records[FAM].met" if used else "default 0", "label": "FAMILY MAX USED"})
+
+    # PRE-AUTHORIZE OVER (BPO 12/18, UAT 506642): Predetermination of Benefits,
+    # "advised ... when charges exceed $200" → 200. Extension builds from 12/18
+    # capture it as notes.predetermination_amount; older scrapes leave it blank.
+    pre = _money((raw.get("notes") or {}).get("predetermination_amount") or "")
+    add("insuranceDetails.preAuthRequiredAmount", pre, "plan", "notes.predetermination_amount",
+        "PRE-AUTHORIZE OVER")
     return out
+
+
+def _age(raw: dict) -> int | None:
+    """The patient's age on the scrape's as-of date (else today), from the DOB."""
+    from datetime import date, datetime
+
+    def parse(text):
+        for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(str(text or "").strip()[:10], fmt).date()
+            except ValueError:
+                pass
+        return None
+
+    dob = parse((raw.get("patient") or {}).get("dob"))
+    if not dob:
+        return None
+    on = parse((raw.get("summary") or {}).get("as_of_date")) or date.today()
+    return on.year - dob.year - ((on.month, on.day) < (dob.month, dob.day))
+
+
+def _lookup(raw: dict, code: str) -> dict | None:
+    """Cigna's lookup of `code`; None when it wasn't looked up or the lookup failed."""
+    for result in (raw.get("procedures") or {}).get("results") or []:
+        if isinstance(result, dict) and str(result.get("procedure_code") or "").upper() == code:
+            if "failed" in str(result.get("benefit_status") or "").lower():
+                return None
+            return result
+    return None
+
+
+def _covered(raw: dict, code: str) -> bool | None:
+    """True / False from Cigna's own lookup of `code`; None when it has none."""
+    result = _lookup(raw, code)
+    if result is None:
+        return None
+    if isinstance(result.get("covered"), bool):
+        return result["covered"]
+    status = str(result.get("benefit_status") or "").lower()
+    return None if not status else "not" not in status
+
+
+# Cigna's count words ("Once Per 12 Consecutive Months").
+_COUNTS = {"once": 1, "twice": 2, "thrice": 3, "one": 1, "two": 2, "three": 3, "four": 4,
+           "five": 5, "six": 6}
+
+
+def form_frequency(value) -> str | None:
+    """
+    Cigna's frequency in its own span (BPO 12/18, UAT 506642 / Prod 567542;
+    user: "don't convert months to years"):
+      "Once Per 12 Consecutive Months" -> 1X12Months (was 1X1Year)
+      "Once Per 60 Consecutive Months" -> 1X60Months (was 1X5Year)
+      "Once Per Life time" / "Once Per Lifetime" -> 1XLifetime (the spaced
+      wording matched no option)
+      "Twice Per Policy Year" -> 2X1Year (any plan year)
+    Anything else (calendar years, Not Covered, ...) is left to the shared
+    reading (None).
+    """
+    text = re.sub(r"\s+", " ", str(value or "")).strip().lower()
+    m = re.match(r"(\d+|[a-z]+)(?: times?)? per (.+)$", text)
+    if not m:
+        return None
+    count = int(m.group(1)) if m.group(1).isdigit() else _COUNTS.get(m.group(1))
+    if not count:
+        return None
+    span = m.group(2)
+    if re.fullmatch(r"life ?time", span):
+        return f"{count}XLifetime"
+    months = re.fullmatch(r"(\d+) (?:consecutive )?months?", span)
+    if months:
+        return f"{count}X{int(months.group(1))}Months"
+    if re.fullmatch(r"(?:policy|benefit|plan|contract) year", span):
+        return f"{count}X1Year"
+    return None
 
 
 def scrape_network(portal_raw: dict) -> str | None:
