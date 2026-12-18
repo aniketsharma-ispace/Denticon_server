@@ -145,5 +145,19 @@ check("D2991 covered, no age: 99", g.get(("D2991", "ageLimit")), "99")
 check("D4921 Not Covered: blank", ("D4921", "ageLimit") in g, False)
 check("D6010 failed lookup: blank", ("D6010", "ageLimit") in g, False)
 
+print("Out-of-Network: D1351 / D1206 / D1208 % from D0120 (user 12/18, as Star)")
+p = _ns["_cigna_payload"]()
+p["procedures"]["results"] = [r for r in p["procedures"]["results"]
+                              if r.get("procedure_code") not in ("D0120", "D1351", "D1206", "D1208")]
+p["procedures"]["results"] += [proc("D0120", True, "20%", "Twice Per Calendar Year"),
+                               proc("D1351", False, "", "No benefits for this service"),
+                               proc("D1206", False, "", "No benefits for this service"),
+                               proc("D1208", False, "", "No benefits for this service")]
+p["coinsurance"] = [{"category": "Diagnostic and Preventive", "class_code": "1", "network": "OONET",
+                     "network_id": "OONET", "patient_pays": "0%"}]
+f, q, g = read(p)
+check("D1351 / D1206 / D1208 % = D0120's (80%), not blank",
+      [g.get((c, "percentage")) for c in ("D0120", "D1351", "D1206", "D1208")], ["80%"] * 4)
+
 print("\nFAILED: " + ", ".join(FAILED) if FAILED else "\nall passed")
 sys.exit(1 if FAILED else 0)
