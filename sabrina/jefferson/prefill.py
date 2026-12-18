@@ -164,6 +164,13 @@ FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
 ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
 FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Orthodontics a Covered Benefit*"]
+# The form also has an "ORTHO MAXIMUM COVERED" dropdown (Lifetime / Yearly;
+# Cigna fill, 12/18: left blank). Its input name isn't known, so the
+# carrier's Lifetime / Yearly goes under this name, which no input has, and
+# the panel finds the dropdown by its label.
+ORTHO_LIFETIME_YEARLY_FIELD = "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"
+MISSING_TOOTH_FIELD = "insuranceDetails.missingTooth"     # the live form's input (console, 12/18)
+FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -367,6 +374,10 @@ ROW_LABELS["D8080"] = ["Is D8080*", "D8080*", "*D8080"]
 # ("Implant Crown 6104", "Implant 6190"; BPO, 30-Nov-2026).
 for _code, _names in (("D6104", ["6104", "ImplantCrown6104"]), ("D6190", ["6190", "Implant6190"])):
     GRID_ALIASES[_code] = GRID_ALIASES.get(_code, []) + _names
+# D0140's copy on the ORAL SURGERY tab is named <GUID>_CDQ601_<column>
+# (console on the live form, 12/18: its Covered filled by label, its
+# Percentage stayed blank).
+GRID_ALIASES["D0140"] = GRID_ALIASES.get("D0140", []) + ["CDQ601"]
 
 # Question rows with a code's cell beside their Yes/No (DD RI and UCCI fill
 # reports, 12/15: "Is Arestin Covered Same Day as SRPs? · History",
@@ -1075,9 +1086,22 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     questions, grid = _covered_answers(questions, grid, _COVERED_BLANK.get(carrier, ()))
     grid += _question_row_cells(values, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
+    # DOES MISSING TOOTH CLAUSE APPLY? is the plain dropdown
+    # insuranceDetails.missingTooth (Cigna fill, 12/18: blank when looked
+    # up by its label): the question's answer goes to it by name too.
+    missing = next((q for q in questions if q["question"] == "DoesMissingToothClauseApply?"
+                    and q.get("value") in ("Yes", "No")), None)
+    if missing and not any(f["name"] == MISSING_TOOTH_FIELD for f in fields):
+        fields.append({"name": MISSING_TOOTH_FIELD, "value": missing["value"], "level": "plan",
+                       "source": missing.get("source"), "label": "Does Missing Tooth Clause Apply?"})
     dropped += not_sent
     fields, grid, blanked = _bpo_blanks(fields, grid, carrier)
     dropped += blanked
+    # A carrier's own BPO blanks (Cigna, 12/18).
+    blank_hook = _hook(hooks, "bpo_blanks")
+    if blank_hook:
+        fields, grid, questions, blanked = blank_hook(fields, grid, questions, values)
+        dropped += blanked
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1321,6 +1345,8 @@ def _jefferson_cells() -> set[tuple[str, str]]:
     # Age Limits the Excel doesn't list (tracker 12/17): Scaling Root Planing's,
     # beside its Quads, D6010's and the full-time student row's.
     cells |= {("D4341", "ageLimit"), ("D6010", "ageLimit"), (STUDENT_AGE_ROW, "ageLimit")}
+    # D4921 Gingival Irrigation's Age Limit (user 12/18).
+    cells.add(("D4921", "ageLimit"))
     # The question rows' code cells and the PAs row's Percentage (fill
     # reports, 12/15; `_question_row_cells`).
     cells |= {(question, column) for question, column, _codes in QUESTION_ROW_CELLS}
@@ -1495,8 +1521,8 @@ def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
     """
     ORTHO_COVERED_FIELD gets the answer to "Is Orthodontics a Covered
     Benefit?" (its label on Jefferson's form). A carrier's Lifetime / Yearly
-    for it is not sent and is listed instead; with no answer, the field is
-    left blank.
+    goes to the ORTHO MAXIMUM COVERED dropdown, found by its label (12/18);
+    with no answer, the field is left blank.
     """
     answer = next((q["value"] for q in questions
                    if q["question"] == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
@@ -1506,7 +1532,10 @@ def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
             out.append(f)
             continue
         level = f.get("level") or level
-        if f.get("value") not in ("Yes", "No"):
+        if f.get("value") in ("Lifetime", "Yearly"):
+            # The ORTHO MAXIMUM COVERED dropdown, by its label (12/18).
+            out.append(dict(f, name=ORTHO_LIFETIME_YEARLY_FIELD, label="Ortho Maximum Covered"))
+        elif f.get("value") not in ("Yes", "No"):
             dropped.append({"item": f["name"], "value": f.get("value"),
                             "why": "this field asks 'Is Orthodontics a Covered Benefit?' on Jefferson's form"})
     if answer:

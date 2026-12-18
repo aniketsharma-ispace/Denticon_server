@@ -77,12 +77,14 @@ check("…nothing for a code the portal did not answer",
 f, dropped = _ortho_covered_field(
     [{"name": "benefitsInfo.orthoMaximumCovered", "value": "Lifetime", "level": "appointment"}],
     [{"question": "IsOrthodonticsaCoveredBenefit?", "value": "Yes"}])
-check("Is Orthodontics a Covered Benefit? (Ortho Maximum Covered input): Yes, not Lifetime",
-      [(x["name"], x["value"]) for x in f], [("benefitsInfo.orthoMaximumCovered", "Yes")])
-check("…Lifetime listed as not sent", [d["value"] for d in dropped], ["Lifetime"])
+check("Is Orthodontics a Covered Benefit?: Yes; Lifetime to the ORTHO MAXIMUM COVERED dropdown (12/18)",
+      [(x["name"], x["value"]) for x in f],
+      [("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly", "Lifetime"), ("benefitsInfo.orthoMaximumCovered", "Yes")])
+check("…nothing listed as not sent", [d["value"] for d in dropped], [])
 f, dropped = _ortho_covered_field(
     [{"name": "benefitsInfo.orthoMaximumCovered", "value": "Yearly", "level": "appointment"}], [])
-check("…no ortho answer: the field is left blank", f, [])
+check("…no ortho answer: only the Yearly dropdown",
+      [(x["name"], x["value"]) for x in f], [("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly", "Yearly")])
 
 
 print("── DD RI ──")
@@ -159,9 +161,8 @@ check("PAs row is found by its label", next(g["form_labels"] for g in r["grid"] 
       ["PAs - D0220 and D0230 %*", "PAs*D0220*D0230*"])
 check("Is Orthodontics a Covered Benefit? (BENEFIT INFO): Yes, not Lifetime",
       [F.get("benefitsInfo.orthoMaximumCovered"), Q.get("IsOrthodonticsaCoveredBenefit?")], ["Yes", "Yes"])
-check("…Lifetime listed as not sent",
-      [d["value"] for d in r["not_on_jefferson_form"] if d["item"] == "benefitsInfo.orthoMaximumCovered"],
-      ["Lifetime"])
+check("…Lifetime to the ORTHO MAXIMUM COVERED dropdown (12/18)",
+      F.get("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"), "Lifetime")
 
 
 print("── UCCI ──")
