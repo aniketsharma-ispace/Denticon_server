@@ -247,7 +247,33 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _missing_tooth_no_replacement(values)
     return out
+
+
+# What replaces a missing tooth: complete and partial dentures, implants, pontics.
+_TOOTH_REPLACEMENT = ("d5110", "d5120", "d5130", "d5140", "d5211", "d5212", "d5213", "d5214",
+                      "d5225", "d5226", "d5282", "d5283", "d6010", "d6240", "d6245")
+
+
+def _missing_tooth_no_replacement(values: dict) -> list[dict]:
+    """
+    Does Missing Tooth Clause Apply? → No where the plan covers no tooth
+    replacement (tracker 12/17, App 384256: left blank). The website prints its
+    "replace a tooth that has been missing" sentence only for a plan that does,
+    so the reading leaves the clause not stated (12/04); the Fill Form answers
+    No, as Star's Toolkit (12/17). The audit is unchanged.
+    """
+    if str(values.get("missing_tooth") or "").strip():
+        return []
+    replacement = [values[c] for c in _TOOTH_REPLACEMENT if c in values]
+    if not replacement or not all(
+            re.fullmatch(r"not\s*covered|nc|0+(?:\.0+)?\s*%?", str(v or "").strip(), re.I)
+            for v in replacement):
+        return []
+    from ...prefill import GRID_QUESTIONS
+    return [{"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "level": "plan",
+             "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"}]
 
 
 # A covered D1206 / D1208 whose Toolkit rules state no age limit fills Age

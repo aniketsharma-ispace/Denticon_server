@@ -1303,3 +1303,10 @@ Fill Form only, Jefferson (`bpo_blanks` in `sabrina/jefferson/carriers/cigna/pre
 - **From the Deductible box (user 12/18):** FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? are Yes when the box's class list (the deductible's classCode / classDesc) includes Diagnostic and Preventive, else No. Family deductible first; no family record → the individual deductible (same box); no deductible at all → blank. No default.
 - **D1351 / D1206 / D1208 % (user 12/18):** when Cigna's lookup says not covered (past the age limits), frequency and age come from Frequency & Limitations and the **% is D0120's** (Cigna's lookup of D0120, so the scrape's own network: OON on an OON scrape). It used the in-network Preventive coinsurance row, which an OON scrape doesn't have, so on OON it was blank (Thomas Chen: now 100%).
 - **D1351 / D1206 / D1208 %, Jefferson Cigna** (user 12/18, as Star's 12/18 rule): when Cigna's lookup says not covered, the % is **D0120's** (Cigna's lookup of D0120, the scrape's own network). It used the in-network Preventive coinsurance row, which an Out-of-Network scrape doesn't have, so on OON the % was left blank (--Select--).
+
+# DD Toolkit: Web Extension Tracker rows of 12/17 still open [12/21]
+
+Fill Form only; the audit is unchanged. Tests: `tests/test_tracker_1217_followup.py` (synthetic).
+
+- **Star, D2610 "Optional" (App 529010)** (`star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): the Percentage is Pre-D too, not 0 ("% should also be Pre-D"). The Frequency rule (12/17) is unchanged. A dropdown with no Pre-D option is left as it is ("no matching option").
+- **Smile, Does Missing Tooth Clause Apply? (App 384256)** (`smile_partners/carriers/delta_toolkit/prefill.py` `_missing_tooth_no_replacement`): No where every tooth replacement code listed (dentures, partials, D6010, pontics) is Not Covered or 0%, as Star's Toolkit since 12/17. The reading still leaves the clause not stated there (12/04), so the audit row stays not comparable; only the blank Fill Form answer changes.
