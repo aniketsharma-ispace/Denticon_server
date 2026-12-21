@@ -263,7 +263,8 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
       * Does Missing Tooth Clause Apply?: No where the plan covers no tooth
         replacement. The website prints the sentence that answers it only for a
         plan that does, so its absence read Yes (Smile's 12/04 finding).
-      * D2610 the website calls "Optional": Pre-D, unless it states a frequency.
+      * D2610 the website calls "Optional": Frequency Pre-D, unless it states a
+        frequency; Percentage Pre-D where it would read 0.
       * Crown Downgrade based on material?: left blank.
     """
     from ...prefill import GRID_QUESTIONS, tracker_1217
@@ -284,9 +285,16 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
 
     results = ((raw.get("coverages") or {}).get("procedure_code_search") or {}).get("results") or []
     inlay = next((r for r in results if isinstance(r, dict) and r.get("procedureCode") == "D2610"), {})
-    if str(inlay.get("percentCovered") or "").strip().lower() == "optional" and (
-            _pays_nothing(values.get("d2610")) or unstated("d2610__freq")):
+    optional = str(inlay.get("percentCovered") or "").strip().lower() == "optional"
+    if optional and (_pays_nothing(values.get("d2610")) or unstated("d2610__freq")):
         cell("D2610", "Pre-D", "D2610 Optional", "D2610 Frequency")
+    if optional and (_pays_nothing(values.get("d2610"))
+                     or str(values.get("d2610") or "").strip().lower() in ("", "optional")):
+        # Optional with no % inherited (Optional inheritance) read 0 or blank: Pre-D
+        # (tracker 12/17, App 529010: "% should also be Pre-D"). An inherited
+        # % is kept.
+        out.append({"code": "D2610", "column": "percentage", "value": "Pre-D", "replace": True,
+                    "level": "plan", "source": "D2610 Optional", "label": "D2610 Percentage"})
 
     replacement = [values[c] for c in _TOOTH_REPLACEMENT if c in values]
     if replacement and all(_pays_nothing(v) for v in replacement) and (
