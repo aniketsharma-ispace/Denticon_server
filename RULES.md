@@ -1310,3 +1310,13 @@ Fill Form only; the audit is unchanged. Tests: `tests/test_tracker_1217_followup
 
 - **Star, D2610 "Optional" (App 529010)** (`star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): the Percentage is Pre-D too, not 0 ("% should also be Pre-D"). The Frequency rule (12/17) is unchanged. A dropdown with no Pre-D option is left as it is ("no matching option").
 - **Smile, Does Missing Tooth Clause Apply? (App 384256)** (`smile_partners/carriers/delta_toolkit/prefill.py` `_missing_tooth_no_replacement`): No where every tooth replacement code listed (dentures, partials, D6010, pontics) is Not Covered or 0%, as Star's Toolkit since 12/17. The reading still leaves the clause not stated there (12/04), so the audit row stays not comparable; only the blank Fill Form answer changes.
+
+# Star Dental (ClientID 19): SRP Quads per day? left blank [12/21]
+
+User: "star dental - SRP Quads per day? Need to be left blank". Fill Form only; the audit is unchanged. The standard 4 that no portal states is no longer sent on any Star carrier. Only a count the website itself states is still filled, as on Jefferson (BPO 12/17).
+- **MetLife** (`star_dental/carriers/metlife/prefill.py`): the portal's "4 when D4341 is covered" is a standard (Smile's, brought over 12/17), so `form_only` now blanks the question, as Star's Cigna does (Madhu, BPO 12/18). Star's MetLife audit still compares the sheet with 4.
+- **DD INS and Toolkit** (`star_dental/prefill.py` `tracker_1217`): the tracker's default 4 for a covered D4341 is removed. Family Max 0, Family Max Used 0 and Pre-Authorize Over 300 stay.
+- **Still filled, stated by the website:** DD NJ's "4 full quads allowed per day" (D4341's Eligible Benefits row, all 38 stored NJ exports) and the Toolkit's "two quadrants per day" (13 fills).
+- Aetna, Cigna, DD MO and DD RI already sent nothing.
+- **Stored scrapes** (Star engine, master against this change): SRP Quads goes blank on 724 fills: MetLife 291, DD INS 287, Toolkit 146. Smile's MetLife Quads 4 is unchanged (it is a grid column there, not this question).
+- Tests: `tests/test_metlife_all_smile_1217.py` and `tests/test_jefferson_star_dd_1217.py` updated. `test_metlife_all_smile_1217` also no longer expects Jefferson's MetLife D4910 History: Neha's 8b5e6aa (12/18) leaves that row blank on purpose.

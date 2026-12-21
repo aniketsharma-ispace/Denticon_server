@@ -109,8 +109,9 @@ def variant(**kw):
 
 CLIENTS = ["smile_partners", "star_dental", "jefferson", "riccobene", "eastern", "pearl_street", "marquee",
            "willis", "affinity"]
-# Forms with a D4910 History cell (Riccobene, Pearl Street and Willis have none).
-D4910_HISTORY = {"smile_partners", "star_dental", "jefferson", "eastern", "marquee", "affinity"}
+# Forms with a D4910 History cell (Riccobene, Pearl Street and Willis have none). Jefferson's
+# MetLife leaves the D4910 row blank since 12/18 (Neha, 8b5e6aa: Jefferson / MetLife instruction).
+D4910_HISTORY = {"smile_partners", "star_dental", "eastern", "marquee", "affinity"}
 # Engines whose form has a Prep / Seat question that MetLife's crown rule drops.
 PREP_SEAT = {"smile_partners": ("major_paid_on",), "star_dental": ("major_paid_on",),
              "jefferson": ("major_paid_prep", "major_paid_seat"), "riccobene": ("major_paid_on",),
@@ -179,8 +180,10 @@ for c, keys in PREP_SEAT.items():
     check(f"{c}: crowns covered → Prep / Seat answered", all(BASE[c][2].get(k) for k in keys), True)
     check(f"{c}: crowns 0% → Prep / Seat left blank", [k for k in keys if k in nc], [])
 
-print("── Star Dental: SRP Quads ──")
-check("star_dental: D4341 covered → Quads 4", BASE["star_dental"][2].get("d4341__age"), "4")
+print("── SRP Quads per day?: Star blank, Smile 4 ──")
+check("star_dental: SRP Quads per day? left blank, D4341 covered (user 12/21)",
+      BASE["star_dental"][2].get("d4341__age", "not sent"), "not sent")
+check("smile_partners: Quads 4 when D4341 is covered (unchanged)", BASE["smile_partners"][1].get(("D4341", "quads")), "4")
 
 print("── Relation to Insured ──")
 for relationship, star, smile in (("Subscriber", "Self", "Self"), ("Spouse", "Spouse", "Spouse"),

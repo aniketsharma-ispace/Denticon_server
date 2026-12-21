@@ -185,7 +185,7 @@ def test_star_ins():
     got = out(star, INS)
     assert got[("D0230", "frequency")] == "1X1Day"
     assert ("D0150freqperprovider?", "frequency") not in got
-    assert got["Q:SRPQuadsperday?"] == "4"
+    assert "Q:SRPQuadsperday?" not in got        # the tracker's standard 4 is left blank (user 12/21)
     assert (got[("SubscriberAgeLimit?", "ageLimit")], got[("DependentAgeLimit?", "ageLimit")]) == ("99", "99")
 
 
@@ -209,7 +209,7 @@ def test_star_toolkit():
     got = out(star, toolkit(*XRAYS, ("D4341", "50%", "Periodontics", [ROOT]), records=(ROOT,)))
     assert [got[(c, "frequency")] for c in ("D0220", "D0230", "D0240")] == ["No Frequency"] * 3
     assert got[("D0150freqperprovider?", "frequency")] == "Frequency not available"
-    assert got["Q:SRPQuadsperday?"] == "4"
+    assert "Q:SRPQuadsperday?" not in got        # the tracker's standard 4 is left blank (user 12/21)
     assert "Q:CrownDowngradebasedonmaterial?" not in got
 
 
