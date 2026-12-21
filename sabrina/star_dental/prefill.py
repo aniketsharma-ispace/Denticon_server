@@ -153,20 +153,17 @@ def tracker_1217(values: dict) -> list[dict]:
     Web Extension Tracker, 12/17: what DD INS and the Toolkit fill alike. Their
     form_only adds it. Neither portal states a family maximum or a
     pre-authorization amount, so these are the BPO's standard values: FAMILY
-    MAX 0, FAMILY MAX USED 0, PRE-AUTHORIZE OVER 300, and SRP Quads per day? 4
-    for a covered D4341 whose portal states no count of its own.
+    MAX 0, FAMILY MAX USED 0 and PRE-AUTHORIZE OVER 300.
+
+    SRP Quads per day? no longer gets the tracker's standard 4 for a covered
+    D4341 (user 12/21: "Need to be left blank"). A same-day count the portal
+    states is still filled by the spec (the Toolkit's "two quadrants per day").
     """
-    out = [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
-           for name, value, level, label in (
-               ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
-               ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
-               ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
-    stated = any(str(values.get(k) or "").strip() for k in ("srp_quads_per_day", "d4341__age"))
-    srp = _pct_number(values.get("d4341") or "")
-    if srp and float(srp) > 0 and not stated:
-        out.append({"question": GRID_QUESTIONS["srp_quads_per_day"], "value": "4", "level": "plan",
-                    "source": "default (tracker 12/17)", "label": "SRP Quads per day?"})
-    return out
+    return [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
+            for name, value, level, label in (
+                ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
+                ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
+                ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
 
 
 # The label the operator sees on each row of Star's form, as the panel reads
