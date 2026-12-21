@@ -381,6 +381,12 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
+    # Marker 2 on D1110's card ("Amount does not apply to maximum") answers it
+    # first: marker → No, none → Yes (BPO guideline 12/12). Only for a plan
+    # with a yearly maximum; one without is No (Fill Form, 12/11).
+    marker = ((portal_raw or {}).get("_dd_meta") or {}).get("prev_in_max_marker")
+    if marker in ("Yes", "No") and isinstance(annual, dict) and not _blank(annual.get("total")):
+        return marker
     # The scraper records the Annual card's category line — "for Diagnostic,
     # Preventive, Restorative, …" — as `description`; older builds used
     # `applies_to`, so both are accepted.
