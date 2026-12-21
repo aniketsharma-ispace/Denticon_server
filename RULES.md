@@ -1320,3 +1320,11 @@ User: "star dental - SRP Quads per day? Need to be left blank". Fill Form only; 
 - Aetna, Cigna, DD MO and DD RI already sent nothing.
 - **Stored scrapes** (Star engine, master against this change): SRP Quads goes blank on 724 fills: MetLife 291, DD INS 287, Toolkit 146. Smile's MetLife Quads 4 is unchanged (it is a grid column there, not this question).
 - Tests: `tests/test_metlife_all_smile_1217.py` and `tests/test_jefferson_star_dd_1217.py` updated. `test_metlife_all_smile_1217` also no longer expects Jefferson's MetLife D4910 History: Neha's 8b5e6aa (12/18) leaves that row blank on purpose.
+
+# DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
+
+BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to deductible") and ² ("Amount does not apply to maximum") after "Contract benefit level percentage covered by Delta Dental" on each procedure card. The extension already exports them as `applies_to_deductible` / `applies_to_maximum` (No where the marker is shown). Audit and Fill Form, Smile only. Tests: `tests/test_ddins_markers_1214_review.py` (no patient data).
+- **Deductible Applies to Diagnostics:** D0120's ¹ → No, no ¹ → Yes (was D0220's).
+- **Deductible Applies to Preventative:** D1110's ¹ → No, no ¹ → Yes (was D0120's). An export with no D1110 card falls back to D0120's.
+- **Preventative Included in Yearly Max:** D1110's ² → No, no ² → Yes (D0120's when there is no D1110 card). It wins over the Annual maximum's category list, which is still read for exports without the markers.
+- **Unchanged:** a $0 deductible (or none) is still No for both deductible questions, and a plan with no annual maximum is still No for Yearly Max (12/11, appt 369082). The plan start month / year rules are unchanged (user 12/14).
