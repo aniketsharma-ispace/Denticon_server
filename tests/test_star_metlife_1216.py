@@ -102,6 +102,9 @@ print("── FREQUENCY IN MONTHS ──")
 check("24 / 60 / 12 months stay months",
       [G.get((c, "frequency")) for c in ("D2391", "D4341", "D0210", "D9310")],
       ["1X24Months", "1X24Months", "1X60Months", "1X12Months"])
+r = ST.build_prefill(EXPORT, "In")
+check("SRP Quads per day? stays blank for Star / MetLife",
+      [q for q in r["questions"] if q["question"] == "SRPQuadsperday?"], [])
 check("a limit in years reads as on Smile's form (2X1Year, 1X7Years; 12/17)",
       [G.get((c, "frequency")) for c in ("D0120", "D2740")], ["2X1Year", "1X7Years"])
 check("form_frequency: qualified months, years as Smile, no limit left alone",

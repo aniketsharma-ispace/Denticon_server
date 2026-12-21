@@ -1,9 +1,9 @@
 """
 MetLife, every client's Fill Form: all of Smile Partners' MetLife rules (user
 12/17: "make every metlife of every client as smile partners. Made all rules
-to other clients for metlife as we have for smile partner"), and Star Dental's
-Relation to Insured (same message: "if its self in web capture self, its its
-spouse capture spouse - if does not match leave blank").
+to other clients for metlife as we have for smile partner"), Star Dental's
+Relation to Insured rule from the same message, and Jefferson's 12/21
+Self/Spouse-only relation rule.
 
 Every client's MetLife fills what Smile's does wherever its form has the item:
 
@@ -186,12 +186,14 @@ check("star_dental: SRP Quads per day? left blank, D4341 covered (user 12/21)",
 check("smile_partners: Quads 4 when D4341 is covered (unchanged)", BASE["smile_partners"][1].get(("D4341", "quads")), "4")
 
 print("── Relation to Insured ──")
-for relationship, star, smile in (("Subscriber", "Self", "Self"), ("Spouse", "Spouse", "Spouse"),
-                                  ("Child", None, "Dependent"), ("Dependent", None, "Dependent")):
+for relationship, star, smile, jefferson in (
+        ("Self", "Self", "Self", "Self"), ("Spouse", "Spouse", "Spouse", "Spouse"),
+        ("Subscriber", "Self", "Self", None), ("Child", None, "Dependent", None),
+        ("Dependent", None, "Dependent", None), ("Domestic Partner", "Spouse", "Spouse", None)):
     got = {c: fill(c, variant(relationship=relationship))[0].get("demographic.relationToInsured")
            for c in ("smile_partners", "star_dental", "jefferson")}
-    check(f"MetLife '{relationship}': Smile {smile}, Star {star}, Jefferson blank",
-          got, {"smile_partners": smile, "star_dental": star, "jefferson": None})
+    check(f"MetLife '{relationship}': client-specific relation rule",
+          got, {"smile_partners": smile, "star_dental": star, "jefferson": jefferson})
 
 print("── Star Dental's Self / Spouse rule on its other carriers' readings ──")
 from sabrina.star_dental.prefill import _relation_self_or_spouse  # noqa: E402

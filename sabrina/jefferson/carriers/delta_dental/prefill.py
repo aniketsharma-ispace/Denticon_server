@@ -272,6 +272,32 @@ def form_only(view: dict, values: dict) -> list[dict]:
     return out
 
 
+def bpo_blanks(fields: list, grid: list, questions: list, values: dict):
+    """Jefferson DD INS tracker blanks (12/21, App 442126)."""
+    dropped = []
+    blank_codes = {"D2391", "D2392", "D2393", "D2394"}
+    out_grid = []
+    for item in grid:
+        code = str(item.get("code") or "").upper()
+        column = str(item.get("column") or "")
+        if code in blank_codes or (code == "D6010" and column == "ageLimit") or (
+                code == "D4341" and column in ("quads", "ageLimit")):
+            dropped.append({"item": f"{code} {column}", "value": item.get("value"),
+                            "why": "left blank (Jefferson DD INS tracker 12/21)"})
+        else:
+            out_grid.append(item)
+
+    out_questions = []
+    blank_questions = {"Pre-MolarsCovered?"}
+    for item in questions:
+        if item.get("question") in blank_questions:
+            dropped.append({"item": item.get("question"), "value": item.get("value"),
+                            "why": "left blank (Jefferson DD INS tracker 12/21)"})
+        else:
+            out_questions.append(item)
+    return fields, out_grid, out_questions, dropped
+
+
 def _parse_date(text) -> date | None:
     for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
         try:

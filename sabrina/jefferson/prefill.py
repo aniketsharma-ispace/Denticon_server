@@ -860,9 +860,11 @@ SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 # rule too (_major_not_covered).
 SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 
-# BPO, 12/17 (Jefferson only): left blank by default, every carrier.
-#   * RELATION TO INSURED: not sent, and listed in `keep_blank` so the panel
-#     doesn't put its own "Self" there either (patient = insured on the form).
+# BPO, 12/17 (Jefferson only): left blank by default, every carrier. MetLife
+# may fill an explicit Self or Spouse relationship (user observation, 12/21).
+#   * RELATION TO INSURED: blank by default, and listed in `keep_blank` so the
+#     panel doesn't infer "Self". Jefferson MetLife may send explicit Self or
+#     Spouse (user observation, 12/21).
 #   * D2391 – D2394 – Composite / Resin Fillings: no cell of that row is sent
 #     ("Fillings" stays D2160's row). "Are Composite Fillings Covered on
 #     Posterior Teeth?" is still answered from D2391's %, before the row goes.
@@ -935,7 +937,10 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
     out_fields = []
     for f in fields:
         if f["name"] in KEEP_BLANK_FIELDS:
-            dropped.append({"item": f["name"], "value": f.get("value"), "why": "left blank (BPO 12/17)"})
+            if carrier == "metlife" and f.get("value") in ("Self", "Spouse"):
+                out_fields.append(f)
+            else:
+                dropped.append({"item": f["name"], "value": f.get("value"), "why": "left blank (BPO 12/17)"})
         else:
             out_fields.append(f)
     out_grid = []
@@ -1180,6 +1185,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     wait_done = bool(waiting) or str(wait_flag or "").strip().lower() == "no"
     # The payer name / ID are offered as "Pick yourself" hints: not again below.
     payer_hinted = "Dental Exchange Payer Name" in hints or "INS E-Claim Payer ID" in hints
+    relation_filled = any(f["name"] == "demographic.relationToInsured" for f in fields)
 
     return {
         "carrier": carrier,
@@ -1195,9 +1201,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         # What a carrier read that Jefferson's form has no row for (not sent).
         "not_on_jefferson_form": dropped,
         # Fields the panel must not fill on its own either (BPO 12/17).
-        "keep_blank": list(KEEP_BLANK_FIELDS),
+        "keep_blank": [name for name in KEEP_BLANK_FIELDS
+                       if name != "demographic.relationToInsured" or not relation_filled],
         "left_for_user": [
-            "Relation to Insured",
+            *([] if relation_filled else ["Relation to Insured"]),
             *([] if scraped else ["IN OR OON"]), "INS Fee Schedule",
             *([] if payer_hinted else ["Dental Exchange Payer Name / INS E-Claim Payer ID"]),
             *([] if wait_done else ["Waiting period details (Period / Applies To)"]),

@@ -736,6 +736,7 @@ Source: `Material/Sabrinaa Int/jefferson_ddri_portal_prefill_unfilled_fields_Bon
 Source: the user's accuracy check of Jefferson's MetLife fill (12/16) over the 255 stored MetLife scrapes (198 members; no Jefferson MetLife scrape exists yet): 143 of the 258 slots filled on average, the code grid 96.8% filled wherever the code was searched, and four questions never answered although the export states them. Jefferson only: `sabrina/jefferson/carriers/metlife/prefill.py` (`_jefferson_questions`, Fill Form only; the audit's rows read nothing for them). Tests: `tests/test_jefferson_metlife_1216.py` (synthetic).
 
 - **Superseded by the user's Jefferson / MetLife blank-field instruction (12/17):** keep the Yes/No questions "Does it share Freq with Routine Exams?", "Pre-Molars Covered?", "Are Composite Fillings Covered on Posterior Teeth?", both composite-to-amalgam downgrade questions, "Ceramic/Porcelain Crowns Covered?", "Ceramic/Porcelain Crowns downgraded?", and the D2740-to-D2791 crown downgrade question blank. Leave the entire D4910, D8080 and D8090 rows blank. For D9932–D9935, leave only each row's Yes/No Covered cell blank; keep its other stated cells. MetLife only; the other carriers retain their existing behavior.
+- **Relation to Insured** (user observation, 12/21): Jefferson + MetLife fills only an explicit `Self` or `Spouse` relationship. Any other value—including `Subscriber`—stays blank and is protected from the panel's automatic Self inference. Other clients' MetLife behavior is unchanged.
 - **Pre-Molars Covered?:** D1351's tooth clause. "PERMANENT MOLARS ONLY" and "1 sealant per permanent 1st & 2nd non-restored molars" → No; "PERMANENT MOLARS AND BICUSPIDS ONLY" → Yes. No tooth clause ("1 TIME IN 60 MONTHS") or Not Covered → blank.
 - **Does it share Freq with Routine Exams?:** D0140's footnote, "Problem focused/limited oral exams share frequency with comprehensive oral exams" → Yes, "… do not share …" → No (also read when the portal prints it on another row).
 - **D4910_Shared_Freq_Prophy:** Cleanings and Periodontal Maintenance, "The combined limit is N" → Yes above 0, No at 0 or when the plan doesn't combine them (the rule Jefferson's D1110 / D4910 History already follows).
@@ -1151,7 +1152,7 @@ BPO, MetLife New Plan, on Star's form. App 431369 is stored scrape 4972 (12/16, 
 # Jefferson (ClientID 11): BPO defaults, left blank [12/17]
 
 BPO list, "Client : Jefferson Dental only": "RELATION TO INSURED * Default Blank / Diagnostic Default Blank / D2391 – D2394 – Composite / Resin Fillings Default Blank / Fillings 2160 / Scaling Root Planing Quards – Default Blank / Full time student required (if yes, specify age up to) General". Every Jefferson carrier, Fill Form only (`sabrina/jefferson/prefill.py` `_bpo_blanks`); the audit is unchanged.
-- **RELATION TO INSURED:** never sent, and listed in the answer's new `keep_blank`, so the panel no longer fills its own "Self" when the form's patient is the insured (`relationFromForm`, extension 1.97). Listed under Details as "Left for you: Relation to Insured".
+- **RELATION TO INSURED:** blank by default and listed in `keep_blank`, preventing the panel from inferring "Self" when the patient's relationship is not an allowed value. **Jefferson MetLife exception (12/21):** explicit Self and Spouse are sent; see "Jefferson: MetLife, four questions the portal answers".
 - **D2391 – D2394 – Composite / Resin Fillings:** no cell of the row is sent (%, Frequency, History). "Are Composite Fillings Covered on Posterior Teeth?" is still answered from D2391's %, before the row is dropped. **Fillings** stays D2160's row, as before (D2140 when D2160 isn't listed). **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
 - **Scaling Root Planing Quads:** only a same-day quad limit the page states, which only the Toolkit reads ("two quadrants per day"). The 4 every other carrier filled is a standard, not the portal's: Cigna / Aetna / UCCI team rules, MetLife "4 when covered", Guardian and DD NJ "per quadrant", and the DD RI scraper's fixed `d4341_quadrants: "4"`. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
 - **Not changed (user 12/17):** "Diagnostic" is the plan Diagnostic % box, which the live form doesn't have and Jefferson never filled. "Full time student required … General" says where the field sits; it stays blank. **[Superseded 12/17 for DD INS and the Toolkit: see "Jefferson and Star: DD INS and Toolkit, Web Extension Tracker".]**
@@ -1226,16 +1227,21 @@ Source: the "DD INS" and "Toolkit" tabs of the Jefferson and Star Web Extension 
   - **D2391 – D2394** filled (%, Frequency, History).
   - **Scaling Root Planing:** Quads 2 when D4341 is covered (a same-day limit the Toolkit page states wins). Age Limit as the portal states it, 99 for none, 0 when Not Covered.
 - **Jefferson DD INS:** $/% is "%" always. Pre-Molars Covered? left blank. D6010 Age Limit read as D1354's ("None" → 99).
+  - **Updated 12/21:** Jefferson DD INS now also keeps Scaling Root Planing (quads and age), D6010 Age Limit, and D2391-D2394 Composite/Resin blank. INS PLAN NAME remains blank; the family max, family max used, pre-auth required, and pre-authorize over defaults remain active.
 - **Jefferson Toolkit:**
   - **Frequencies (reader):** D1526 / D1527 take D1510's space-maintainer sentence, D4342 D4341's, D6250 the bridgework sentence, D5211 "Full and partial dentures …".
   - **Dependent Age Limit? (reader):** "covered for age 18 and under" with a plan cap of 19 is 19. "Age 98 and under" (cap 99) stays 98.
   - **Subscriber Age Limit?:** the cap itself (19; 99 → 98), also where the covered answer is No. Adult Ortho Coverage is decided as before.
   - **Full time student required (age up to):** Age Limitations' `studentMaxAgeLimit`. The input is named `BOT-CDQ-024` on Marquee's live form; also found by its label.
   - **Does it share Freq with Routine Exams?:** left blank until operations confirm.
-- **Star, both carriers:** SRP Quads per day? 4 when D4341 is covered and no count is stated.
+- **Star DD INS and Toolkit:** SRP Quads per day? is 4 when D4341 is covered and no count is stated.
+- **Star MetLife:** SRP Quads per day? stays blank per the user's observation; suppress MetLife's default 4 only for this client/carrier.
 - **Star DD INS:**
-  - D0230 "limited by other services performed on same date" → 1X1Day.
+  - D0230 / D0430 PA-additional frequencies left blank (12/21, App 527432).
   - D0150 freq per provider? left blank.
+  - D2391-D2394 composite/resin rows left blank.
+  - Crown Downgrade based on material? left blank.
+  - D8080/D8090 comprehensive orthodontic covered answers left blank.
   - Subscriber / Dependent Age Limit? 99 when D8090 / D8080 is covered with age limits "None" and no other age is stated.
 - **Star Toolkit:**
   - D0220, D0230 and D0240 with no stated frequency → "No Frequency". D0150 freq per provider? → "Frequency not available".

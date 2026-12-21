@@ -66,8 +66,38 @@ def test_not_covered_is_not_touched(mod):
 
 
 def test_star_d0230():
-    # "Limited by other services performed on same date" is 1X1Day on Star's D0230 (tracker 12/17).
-    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") == "1X1Day"
+    # App 527432: PA addtn D0230 frequency stays blank.
+    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") is None
+
+
+def test_star_dd_ins_tracker_fields_and_rows_left_blank():
+    p = star.build_prefill(_export([
+        _proc("D0230", "100%", NO_COUNT),
+        _proc("D0430", "100%", NO_COUNT),
+        _proc("D2391", "80%", NO_LIMIT),
+        _proc("D2740", "50%", NO_LIMIT),
+        _proc("D8080", "50%", NO_LIMIT),
+        _proc("D8090", "50%", NO_LIMIT),
+    ]), "In")
+    assert [g["value"] for g in p["grid"]
+            if g["code"] == "D0230" and g["column"] == "frequency"] == []
+    assert [g["value"] for g in p["grid"]
+            if g["code"] == "D0430" and g["column"] == "frequency"] == []
+    assert [g["value"] for g in p["grid"]
+            if g["code"] in {"D2391", "D2392", "D2393", "D2394"}] == []
+    assert "CrownDowngradebasedonmaterial?" not in {q["question"] for q in p["questions"]}
+    assert [g["value"] for g in p["grid"]
+            if g["code"] in {"D8080", "D8090"} and g["column"] == "covered"] == []
+
+
+def test_star_dd_ins_tracker_standard_defaults():
+    p = star.build_prefill(_export([_proc("D4341", "80%", NO_LIMIT)]), "In")
+    fields = {f["name"]: f["value"] for f in p["fields"]}
+    questions = {q["question"]: q["value"] for q in p["questions"]}
+    assert fields["insuranceDetails.familyMaxAmount"] == "0"
+    assert fields["benefitsInfo.familyMaxUsed"] == "0"
+    assert fields["insuranceDetails.preAuthRequiredAmount"] == "300"
+    assert questions["SRPQuadsperday?"] == "4"
 
 
 # Waiting periods: Smile's DD INS reader ported to Star (12/02). A Basic row

@@ -220,16 +220,15 @@ def form_only(view: dict, values: dict) -> list[dict]:
     return out
 
 
-_SAME_DATE_RE = re.compile(r"limited\s+by\s+other\s+services\s+performed\s+on\s+(?:the\s+)?same\s+date", re.I)
-
-
 def _tracker_rows(raw: dict, values: dict) -> list[dict]:
     """
     Web Extension Tracker, 12/17 (App 527432), besides the engine's defaults:
 
-      * D0230 "Benefit is limited by other services performed on same date":
-        1X1Day, not "Frequency not available".
+      * D0230 / D0430 PA-additional rows: leave their Frequency blank.
       * D0150 freq per provider?: left blank.
+      * D2391-D2394 composite/resin rows: left blank.
+      * Crown Downgrade based on material?: left blank.
+      * D8080/D8090 comprehensive orthodontic covered answers: left blank.
       * Subscriber / Dependent Age Limit?: 99 where that class's ortho code
         (D8090 / D8080) is covered, the website gives it age limits "None" and
         the reader found no other age.
@@ -244,11 +243,22 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
 
     out = tracker_1217(values)
     missing = _frequency_not_available(values)
-    for item in missing:
-        if item["code"] == "D0230" and _SAME_DATE_RE.search(text("D0230", "limitation")):
-            item["value"] = "1X1Day"
-    out += missing
+    pa_codes = {"D0230", "D0430"}
+    out += [item for item in missing if item["code"] not in pa_codes]
+    for code in pa_codes:
+        out.append({"code": code, "column": "frequency", "value": None, "replace": True,
+                    "level": "plan", "source": "tracker 12/21", "label": f"PA - {code} Frequency"})
     out.append({"code": "D0150freqperprovider?", "column": "frequency", "value": None, "replace": True})
+    for code in ("D2391", "D2392", "D2393", "D2394"):
+        for column in ("percentage", "frequency", "history", "ageLimit", "covered"):
+            out.append({"code": code, "column": column, "value": None, "replace": True,
+                        "level": "plan", "source": "tracker 12/21", "label": f"{code} {column}"})
+    out.append({"question": "CrownDowngradebasedonmaterial?", "value": None, "replace": True,
+                "level": "plan", "source": "tracker 12/21", "label": "Crown Downgrade based on material?"})
+    for code in ("D8080", "D8090"):
+        out.append({"code": code, "column": "covered", "value": None, "replace": True,
+                    "level": "plan", "source": "tracker 12/21",
+                    "label": f"Is {code} Comprehensive orthodontic treatment a covered benefit?"})
     for key, row, code, pct in (("subscriber_age_limit", "SubscriberAgeLimit?", "D8090", "d8090"),
                                 ("dep_age_limit", "DependentAgeLimit?", "D8080", "ortho_coverage")):
         if key not in values and _covered(values.get(pct)) and text(code, "age_limits").lower() == "none":

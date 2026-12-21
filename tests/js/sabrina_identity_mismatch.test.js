@@ -89,6 +89,17 @@ test("identity mismatch details identify mismatched member ID and DOB", () => {
     );
 });
 
+test("details mismatch banner is limited to Delta Dental NJ on Smile Partners forms", () => {
+    const { ddNjSmilePartnersMismatchMessage } = loadMismatchDetails();
+
+    assert.match(
+        ddNjSmilePartnersMismatchMessage("delta_dental_nj", "26"),
+        /^DETAILS MISMATCH:/
+    );
+    assert.strictEqual(ddNjSmilePartnersMismatchMessage("delta_dental_nj", "11"), null);
+    assert.strictEqual(ddNjSmilePartnersMismatchMessage("metlife", "26"), null);
+});
+
 test("prefill 409 carries identity mismatch metadata only for Delta Dental NJ", async () => {
     const nj = await loadDeliveryHandler("delta_dental_nj");
     assert.strictEqual(nj.identityMismatch.carrier, "delta_dental_nj");

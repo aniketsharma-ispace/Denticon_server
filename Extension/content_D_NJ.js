@@ -435,7 +435,7 @@ function mergeSelectedNjPatientInfo(scrapedInfo, selectedPatient) {
 
 function isNjPatientSearchPage() {
     return STATE_CODE === "NJ" &&
-        /\/private\/dentist\/check-patient-benefits-search/i.test(window.location.pathname);
+        /^\/private\/dentist\/check-patient-benefits-search\/?$/i.test(window.location.pathname);
 }
 
 function isNjBenefitsPage() {
@@ -1417,6 +1417,7 @@ if (typeof globalThis.__DDNJ_TEST_HOOK__ === "function") {
         parseNjPatientRosterRows,
         mergeSelectedNjPatientInfo,
         prepareNjPatientSelection,
+        isNjPatientSearchPage,
         isNjBenefitsPage,
         getAllNjProcedureCodes,
         selectNjProcedureCodes,

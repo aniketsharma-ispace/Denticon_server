@@ -1,9 +1,9 @@
 """
 Jefferson's Fill Form: what the BPO leaves blank by default (12/17, "Client :
-Jefferson Dental only"), on every carrier.
+Jefferson Dental only"), on every carrier except explicit MetLife Self/Spouse.
 
-  * RELATION TO INSURED: not sent, and in `keep_blank` so the panel doesn't
-    fill its own "Self" either.
+  * RELATION TO INSURED: blank by default and in `keep_blank`; Jefferson
+    MetLife may send explicit Self or Spouse.
   * D2391 – D2394 – Composite / Resin Fillings: no cell sent ("Fillings" stays
     D2160's row).
   * Scaling Root Planing Quads: only the Toolkit's page-stated same-day limit;
@@ -44,13 +44,19 @@ GRID = [cell("D2391", "percentage", "80%", "d2391"), cell("D2391", "frequency", 
         cell("D4341", "quads", "4", "d4341__quads")]
 
 print("── RELATION TO INSURED / D2391 row / SRP Quads ──")
-for carrier in ("cigna", "aetna", "metlife", "ucci", "guardian", "delta_dental_nj", "delta_dental_ri", "delta_mo"):
+for carrier in ("cigna", "aetna", "ucci", "guardian", "delta_dental_nj", "delta_dental_ri", "delta_mo"):
     f, g, dropped = J._bpo_blanks(FIELDS, GRID, carrier)
     check(f"{carrier}: Relation, D2391 cells and the standard Quads 4 dropped; Fillings (D2160) kept",
           ([x["name"] for x in f], sorted((x["code"], x["column"]) for x in g)),
           (["insuranceDetails.groupName"],
            [("D2160", "frequency"), ("D2160", "percentage"), ("D4341", "percentage")]))
     check(f"{carrier}: each listed with its reason", len(dropped), 5)
+
+f, g, dropped = J._bpo_blanks(FIELDS, GRID, "metlife")
+check("metlife: explicit Self is kept; other BPO blanks remain",
+      ([x["name"] for x in f], sorted((x["code"], x["column"]) for x in g), len(dropped)),
+      (["demographic.relationToInsured", "insuranceDetails.groupName"],
+       [("D2160", "frequency"), ("D2160", "percentage"), ("D4341", "percentage")], 4))
 
 # DD INS and the Toolkit fill the D2391 row and SRP Quads since the tracker of
 # 12/17 (user: "Yes", "Use 2"; tests/test_jefferson_star_dd_1217.py).

@@ -179,6 +179,18 @@ test("benefits-page detection recognizes the portal's visible title outside head
     assert.strictEqual(isNjBenefitsPage(), true);
 });
 
+test("patient search detection excludes the nested patient-benefit details route", () => {
+    const { isNjPatientSearchPage } = load({
+        pathname: "/private/dentist/check-patient-benefits-search",
+    });
+    const { isNjPatientSearchPage: isDetailsPageSearch } = load({
+        pathname: "/private/dentist/check-patient-benefits-search/check-patient-benefit-details",
+    });
+
+    assert.strictEqual(isNjPatientSearchPage(), true);
+    assert.strictEqual(isDetailsPageSearch(), false);
+});
+
 test("patient info uses plan deductibles and ignores unique deductible rows", () => {
     const makeRow = (label, value) => ({
         querySelector(selector) {
