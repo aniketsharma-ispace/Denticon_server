@@ -257,7 +257,11 @@ def _aetna_breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     # "MISSING TOOTH CLAUSE APPLIES", otherwise No. (The New Plan PDF prints
     # "-" when it is not stated; the sheet always answers Yes or No.)
     # Affinity: Yes only when the remarks say so; otherwise not stated (blank).
-    bd["missing_tooth"] = "Yes" if "missing tooth clause applies" in _aetna_remarks(portal_norm) else ""
+    # "MISSING TOOTH CLAUSE DOES NOT APPLY" is No (Mad 12/21, Park Place Aetna:
+    # it was left blank): fill what the remarks state, either way.
+    _remarks = _aetna_remarks(portal_norm)
+    bd["missing_tooth"] = ("Yes" if "missing tooth clause applies" in _remarks
+                           else "No" if "missing tooth clause does not apply" in _remarks else "")
 
     # Subscriber DOB: when the portal's subscriber is the patient (same name)
     # but no subscriber DOB was captured, it is the patient's own DOB. Happens

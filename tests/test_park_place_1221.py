@@ -130,6 +130,13 @@ check("DOES MISSING TOOTH CLAUSE APPLY? wherever the site states it, as Jefferso
        if q["question"] == "DoesMissingToothClauseApply?"},
       {"aetna": "Yes", "cigna": "No", "delta_dental_nj": "No", "delta_dental_ri": "No", "guardian": "No",
        "ucci": "No"})
+import copy  # noqa: E402
+_no_mt = copy.deepcopy(EXPORTS["aetna"][0])
+_no_mt["plan_level_remarks"] = ["MISSING TOOTH CLAUSE DOES NOT APPLY",
+                                "Self Funded,CHLD TO 19 OR 25 IF FT STUDENT,Standard COB"]
+check("Aetna \"MISSING TOOTH CLAUSE DOES NOT APPLY\" fills No (Mad 12/21: it was left blank)",
+      [q["value"] for q in build_prefill(_no_mt, "In")["questions"]
+       if q["question"] == "DoesMissingToothClauseApply?"], ["No"])
 MULTI_ROWS = ("D7310,D7311,D7320,D7321", "D7953/D6104", "D7961/D7962", "OrthoCoverage")
 check("rows naming several codes, and Ortho Coverage, are not on the grid map, so never filled",
       ([r for r in MULTI_ROWS if r in RP.FORM_GRID],
