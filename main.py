@@ -198,6 +198,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 7,
     },
+    "chord": {
+        "label":    "Chord SDP",
+        "system":   "Sabrina",
+        "package":  "sabrina.chord",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/chord/prefill.py (12/21), from the
+        # "Chord Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 20,
+    },
     "park_dental": {
         "label":    "Park Dental",
         "system":   "Sabrina",

@@ -56,7 +56,7 @@ CLIENTS = {
     16: ("Pearl Street Dental Partners", ["Pearl Street Dental"], "pearl_street"),
     17: ("Riccobene Brush and Floss", ["Riccobene Dental"], "riccobene"),
     18: ("Dentologie", ["Dentologie"], None),
-    20: ("Chord SDP", ["Chord Dental"], None),
+    20: ("Chord SDP", ["Chord Dental"], "chord"),
     21: ("Henritze Dental Group", ["Henritze Dental"], None),
     23: ("Eastern Dental", ["Eastern Dental"], "eastern"),
     24: ("Willis Dentistry", [], "willis"),

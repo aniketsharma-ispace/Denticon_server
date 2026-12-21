@@ -80,6 +80,7 @@ _SPEC: list[dict] = [
     {"key": "oral_surgery_covered", "label": "Is Oral Surgery a Covered Benefit?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Is Oral Surgery a Covered Benefit?"},
     {"key": "medical_eob_oral_surgery", "label": "Is a Medical EOB Required to Process Oral Surgery Claims", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Is a Medical EOB Required to Process Oral Surgery Claims"},
     {"key": "d8670_adult_covered", "label": "Is D8670 Comprehensive orthodontic treatment of the adult dentition a covered benefit?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Is D8670 Comprehensive orthodontic treatment of the adult dentition a covered benefit?"},
+    {"key": "missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno", "section": "Clauses", "portal": "missing_tooth", "form_label": "Does Missing Tooth Clause Apply?"},
     {"key": "diagnostic", "label": "Diagnostic (D0272)", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D0272"), "form_label": "Diagnostic (D0272)", "form_row": "Diagnostic"},
     {"key": "d4355", "label": "Full mouth debridement D4355", "kind": "pct", "section": "Coverage by CDT Code", "portal": ("code", "D4355"), "form_label": "Full mouth debridement D4355"},
     {"key": "d9910", "label": "D9910/D9911", "kind": "pct", "section": "Coverage by CDT Code", "portal": None, "form_label": "D9910/D9911", "line_start": True},

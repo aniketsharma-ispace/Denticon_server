@@ -52,7 +52,7 @@ _SPEC: list[dict] = [
     {"key": "term_date", "label": "Eligibility Term Date", "kind": "date", "section": "Insurance", "portal": "term_date"},
     {"key": "waiting_applies_to", "label": "Applies To", "kind": "text", "section": "Coverage", "line_start": True, "portal": None},
     {"key": "dep_age_limit", "label": "Ortho - Age limit", "kind": "agelimit", "section": "Orthodontics", "portal": "_ortho_age"},
-    {"key": "missing_tooth", "label": "Does Missing tooth Clause apply?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Does Missing tooth Clause apply?"},
+    {"key": "missing_tooth", "label": "Does Missing tooth Clause apply?", "kind": "yesno", "section": "Clauses", "portal": "missing_tooth", "form_label": "Does Missing tooth Clause apply?"},
     {"key": "prev_in_max", "label": "Preventative Included in Yearly max?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Preventative Included in Yearly max?"},
     {"key": "crowns_pay_on", "label": "Crowns Pay On", "kind": "text", "section": "Clauses", "portal": None, "form_label": "Crowns Pay On", "line_start": True},
     {"key": "d0120_share_freq", "label": "D0120 : Does share freq with other exams", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "D0120 : Does share freq with other exams"},

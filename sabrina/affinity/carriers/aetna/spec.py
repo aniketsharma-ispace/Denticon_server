@@ -56,7 +56,7 @@ _SPEC: list[dict] = [
     {"key": "eligibility_notes", "label": "Eligibility Notes", "kind": "text", "section": "Insurance", "portal": None},
     {"key": "fam_ded_prev", "label": "Family Deductible Applies to Preventative", "kind": "yesno", "section": "Maximums & Deductibles", "portal": None},
     {"key": "fam_ded_diag", "label": "Family Deductible Applies to Diagnostic", "kind": "yesno", "section": "Maximums & Deductibles", "portal": None},
-    {"key": "missing_tooth", "label": "DOES MISSING TOOTH CLAUSE APPLY?", "kind": "yesno", "section": "Plan Provisions", "portal": None},
+    {"key": "missing_tooth", "label": "DOES MISSING TOOTH CLAUSE APPLY?", "kind": "yesno", "section": "Plan Provisions", "portal": "missing_tooth"},
     {"key": "prior_approval", "label": "Prior Approval Good For", "kind": "text", "section": "Plan Provisions", "portal": None},
     {"key": "pre_auth", "label": "Pre-Authorize over", "kind": "text", "section": "Plan Provisions", "portal": None},
     {"key": "ortho_payment_timing", "label": "Ortho Payment Timing", "kind": "text", "section": "Orthodontics", "portal": None},

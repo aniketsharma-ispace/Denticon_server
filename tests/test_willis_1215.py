@@ -95,9 +95,10 @@ for carrier, (export, network) in EXPORTS.items():
           [x.get("code") or x.get("question") for x in r["grid"] + r["questions"] if not x.get("form_labels")], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
-check("no C question and no Covered cell on any carrier (every C question blank)",
+check("no C question and no Covered cell on any carrier, but Aetna's Missing Tooth (Mad 12/21)",
       {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
-       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
+       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])},
+      {"aetna": (["DoesMissingtoothClauseapply?"], [])})
 check("no D1110 : Min Age and no Ortho Coverage row (nothing on the portal states them)",
       {c for c, k in cells.items() if any(code in ("D1110:MinAge", "OrthoCoverage") for code, _ in k)}, set())
 check("Ortho - Age limit on Ortho-Agelimit where the portal states it (the Toolkit's 0: ortho not covered)",
@@ -179,7 +180,8 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 24 → Willis's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "willis", 24))
-check("…and no question (every C question blank)", body.get("questions"), [])
+check("…and only Aetna's Missing Tooth among the questions (Mad 12/21)",
+      [(q["question"], q["value"]) for q in body.get("questions") or []], [("DoesMissingtoothClauseapply?", "Yes")])
 
 print("all passed" if not _failed else f"{_failed} failed")
 sys.exit(1 if _failed else 0)
