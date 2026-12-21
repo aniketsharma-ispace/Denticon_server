@@ -1,40 +1,19 @@
 """
-Park Dental — a Sabrina client.
+Park Place Dental — the Sabrina client (ClientID 27).
 
-This client works in Sabrina rather than Denticon and exports a patient
-insurance-breakdown PDF from it, which this folder audits field by field
-against the insurance portal. The portal readers under `portals/` and the breakdown
-builder in `breakdown.py` belong to Park Dental alone: DCA, Smile Partners,
-Star Dental and Jefferson keep their own copies, so a change made for one
-client can never reach another.
+Built 12/21/2026 on Smile Partners' carrier layer (its 10 payers: Aetna,
+Cigna, Delta Dental INS, DD NJ, DD RI, DD MO, DD Toolkit, Guardian, MetLife,
+UCCI), copied into this folder so a change here never reaches another client.
+Park Place's own:
 
-Everything here began on 2026-10-28 as a copy of `sabrina/star_dental/`, so the portal
-readers and every carrier's rules are Star Dental's (see RULES.md, "Star
-only"). The field list is Park Dental's own: the "Park Dental" tab of
-"Updated Sabrina Codes & C Q's Data - All Clients.xlsx". None of it has yet
-been checked against a Park Dental sheet. Where their sheet or their rules
-differ, change this folder only.
-
-A BPO team working in Sabrina exports a patient insurance-breakdown PDF.
-There is nothing to plan-match — Sabrina gives one record, not a list of
-candidates — so what they need is a straight field-by-field audit of that
-sheet against the insurance portal.
-
-The audit is kept one folder per insurance portal, under `carriers/`. Each
-folder holds all of it for its carrier — what the sheet contains (`spec`),
-how to read it (`parser`), how to say whether two values agree
-(`vocabulary`, `compare`), where each answer is found on the portal
-(`portal`), the carrier's own rules (`rules`) and the audit (`audit`). The
-uploaded portal export decides which folder runs; the others are never
-imported. Reading a carrier's export itself belongs in `portals/`.
-
-`sheet/` only recognizes an uploaded sheet before the portal is known. It
-never takes part in an audit.
-
-Comparison philosophy: a value the portal never stated is not a mismatch. It
-is reported as `not_in_portal` and left out of the mismatch count, because
-inventing a portal value fabricates failures. Only a field both sides state
-can ever disagree.
+  * each carrier's `spec.py` is Park Place's sheet (the "Park Dental" tab of
+    the All Clients Excel, and the labels of its Insurance Plan Breakdown),
+    generated so a row reads its value the way Smile's copy of that carrier does;
+  * `transforms.py` turns a carrier's reading into what Park Place asks (Prep / Seat);
+  * `prefill.py` sends everything onto Park Place's Fill Form (the live form's
+    input names, console list of 12/21) and leaves out what it has no row for;
+  * Smile's own business decisions are left out: the rules about reading a
+    portal stay, Smile's team defaults do not.
 """
 
 from .sheet import core_fields, is_sabrina_pdf, parse_sabrina_pdf, sabrina_marker_count
@@ -52,6 +31,19 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     result = rules.compare_sabrina_to_portal(sabrina_parsed, portal_raw)
     result["carrier"] = key
     return result
+
+
+def read_portal_pdf(pdf_bytes: bytes) -> dict | None:
+    """
+    A carrier PDF this client reads itself, as that carrier's export — or None
+    to leave it to the shared PDF parser.
+
+    Guardian's Dental Eligibility page saved as a PDF is read into the same
+    shape the extension downloads (`portals/guardian_pdf.py`); the shared
+    parser's Guardian reading is DCA's, too thin for this audit.
+    """
+    from .portals.guardian_pdf import read_guardian_eligibility_pdf
+    return read_guardian_eligibility_pdf(pdf_bytes)
 
 
 async def audit_sabrina_pdf(pdf_bytes: bytes, portal_raw: dict) -> dict:
@@ -80,5 +72,6 @@ __all__ = [
     "detect_carrier",
     "is_sabrina_pdf",
     "parse_sabrina_pdf",
+    "read_portal_pdf",
     "sabrina_marker_count",
 ]

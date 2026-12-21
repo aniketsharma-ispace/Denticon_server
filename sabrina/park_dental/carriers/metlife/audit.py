@@ -79,10 +79,6 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     rows: list[dict] = []
 
     for field in _SPEC:
-        # A code Park Dental's list ticks for Frequency only: its percentage is
-        # read off the sheet but never compared or shown (spec._NO_PERCENTAGE_CODES).
-        if field.get("no_percentage"):
-            continue
         key = field["key"]
         # A CDT percentage row anchors its code's group.
         if field["section"] == "Coverage by CDT Code" and not field.get("derived"):

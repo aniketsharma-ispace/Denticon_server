@@ -1,5 +1,5 @@
 """
-Shared plumbing for the Park Dental audit.
+Shared plumbing for the Smile Partners audit.
 """
 
 from __future__ import annotations

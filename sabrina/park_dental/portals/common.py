@@ -62,11 +62,11 @@ def _display_plan_type(value, default='-'):
 
 
 def _triple_individual_deductible(value, default='-'):
-    """Business fallback when a family deductible is not returned by the portal."""
-    match = re.search(r'([\d,.]+)', str(value or ''))
-    if not match:
-        return default
-    return f"{float(match.group(1).replace(',', '')) * 3:,.2f}"
+    """
+    Park Place: no family deductible on the portal stays blank (Smile's
+    business fallback was 3 x the individual; the name is kept for callers).
+    """
+    return ""
 
 
 def _format_history_dates(value):
