@@ -99,9 +99,10 @@ check("D4910's % only on Sabrina007, its Frequency / History only on the D4910 s
       ({c for c, k in cells.items() if ("D4910", "percentage") in k or ("Sabrina007", "frequency") in k},
        any(("Sabrina007", "percentage") in k and ("D4910", "frequency") in k for k in cells.values())),
       (set(), True))
-check("no C question and no Covered cell on any carrier (every C question blank)",
+check("no C question and no Covered cell on any carrier, but Aetna's Missing Tooth (Mad 12/21)",
       {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
-       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
+       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])},
+      {"aetna": (["BOT-CDQ-007"], [])})
 # 12/16 fill reports: the PAs row is read off D0220, else D0230 (it was blank
 # on every carrier); its % only, the row has no Frequency on Marquee's form.
 check("PAs D0220 and D0230 %: read off D0220, else D0230, its % only (12/16)",
@@ -181,7 +182,8 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 12 → Marquee's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "marquee", 12))
-check("…and no question (every C question blank)", body.get("questions"), [])
+check("…and only Aetna's Missing Tooth among the questions (Mad 12/21)",
+      [(q["question"], q["value"]) for q in body.get("questions") or []], [("BOT-CDQ-007", "Yes")])
 
 print("all passed" if not _failed else f"{_failed} failed")
 sys.exit(1 if _failed else 0)

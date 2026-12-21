@@ -58,7 +58,7 @@ _SPEC: list[dict] = [
     {"key": "subscriber_age_limit", "label": "Subscriber Age Limit:", "kind": "agelimit", "section": "Orthodontics", "portal": None},
     {"key": "dep_age_limit", "label": "Dependent Age Limit?", "kind": "agelimit", "section": "Orthodontics", "portal": "_ortho_age"},
     {"key": "ortho_initial_install", "label": "Amount or Percent Paid on Initial Install:", "kind": "text", "section": "Orthodontics", "portal": None},
-    {"key": "missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Does Missing Tooth Clause Apply?"},
+    {"key": "missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno", "section": "Clauses", "portal": "missing_tooth", "form_label": "Does Missing Tooth Clause Apply?"},
     {"key": "d2391_d2392_downgrade", "label": "If D2391 is downgraded D2392 will be downgraded as well?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "If D2391 is downgraded D2392 will be downgraded as well?"},
     {"key": "premolar_composite_downgrade", "label": "Are composites downgraded on premolars?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Are composites downgraded on premolars?"},
     {"key": "molar_composite_downgrade", "label": "Are composites downgraded on molars?", "kind": "yesno", "section": "Clauses", "portal": None, "form_label": "Are composites downgraded on molars?"},

@@ -48,6 +48,9 @@ FORM_FIELDS: dict[str, tuple[str, str]] = {
     "pct_basic":       ("insuranceDetails.basic",                           "plan"),
     "pct_major":       ("insuranceDetails.major",                           "plan"),
     "waiting_period":  ("insuranceDetails.waitingPeriodFlag",               "plan"),
+    # DOES MISSING TOOTH CLAUSE APPLY? (a plain dropdown on Affinity's form):
+    # Aetna's own answer from its plan remarks (Mad 12/21: every client, Aetna).
+    "missing_tooth":   ("insuranceDetails.missingTooth",                    "plan"),
 
     # ── Benefit info (appointment) ───────────────────────────────────────────
     "eff_date":        ("benefitsInfo.effectiveDate",                       "appointment"),

@@ -93,9 +93,10 @@ for carrier, (export, network) in EXPORTS.items():
 ae = {(g["code"], g["column"]): g["value"] for g in results["aetna"]["grid"]}
 check("Aetna: D0120 Frequency / % / History on its own row",
       [ae.get(("D0120", c)) for c in ("frequency", "percentage", "history")], ["2X1Year", "100%", "03/04/2026"])
-check("no C question and no Covered cell on any carrier (every C question blank)",
+check("no C question and no Covered cell on any carrier, but Aetna's Missing Tooth (Mad 12/21)",
       {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
-       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
+       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])},
+      {"aetna": (["CDQ1101"], [])})
 # 12/16 fill reports: rows naming two codes are filled from what their codes
 # state alike (D2930/D2931, D9910/D9911, the denture pairs; blank when they
 # differ), and the PAs row off D0220, else D0230. Not from anything else.
@@ -178,7 +179,8 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 16 → Pearl Street's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "pearl_street", 16))
-check("…and no question (every C question blank)", body.get("questions"), [])
+check("…and only Aetna's Missing Tooth among the questions (Mad 12/21)",
+      [(q["question"], q["value"]) for q in body.get("questions") or []], [("CDQ1101", "Yes")])
 
 print("all passed" if not _failed else f"{_failed} failed")
 sys.exit(1 if _failed else 0)

@@ -259,9 +259,14 @@ CELL_TO_ROW: dict[tuple[str, str], str] = {
 SRP_QUADRANT_ROWS = ("Sabrina039", "Sabrina040", "Sabrina041", "Sabrina042")
 
 # No Yes/No question is filled on Pearl Street's form (every C question blank).
-FORM_QUESTIONS: dict[str, tuple[str, str]] = {}
-GRID_QUESTIONS: dict[str, str] = {}
-QUESTION_LABELS: dict[str, list[str]] = {}
+# DOES MISSING TOOTH CLAUSE APPLY? (input from the console list): Aetna's own
+# answer from its plan remarks (Mad 12/21: every client, Aetna). Only Aetna's
+# spec reads it; every other question stays blank.
+FORM_QUESTIONS: dict[str, tuple[str, str]] = {
+    "missing_tooth": ("CDQ1101", "Does Missing Tooth Clause Apply?"),
+}
+GRID_QUESTIONS: dict[str, str] = {k: name for k, (name, _l) in FORM_QUESTIONS.items()}
+QUESTION_LABELS: dict[str, list[str]] = {name: [label + "*"] for name, label in FORM_QUESTIONS.values()}
 QUESTION_ALIASES: dict[str, list[str]] = {}
 _SMILE_QUESTIONS: dict[str, str] = {}
 COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -1279,7 +1284,7 @@ def _to_pearl_street(fields: list, grid: list, questions: list) -> tuple[list, l
             continue
         name = _SMILE_QUESTIONS.get(q["question"], q["question"])
         item = dict(q, question=name)
-        if name == "CDQ1101":
+        if name == "CDQ1101" and "major_paid_on" in FORM_QUESTIONS:
             value = pearl_street_value({"pearl_street": "prep_or_seat"}, q.get("value"))
             if not value:
                 drop(q, "not Prep or Seat")

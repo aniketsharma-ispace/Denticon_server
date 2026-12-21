@@ -217,9 +217,14 @@ FORM_GRID: dict[str, tuple[str, set[str]]] = {
 CODE_TO_ROW: dict[str, str] = {}
 
 # No Yes/No question is filled on Marquee's form (every C question blank).
-FORM_QUESTIONS: dict[str, tuple[str, str]] = {}
-GRID_QUESTIONS: dict[str, str] = {}
-QUESTION_LABELS: dict[str, list[str]] = {}
+# DOES MISSING TOOTH CLAUSE APPLY? (input from the console list): Aetna's own
+# answer from its plan remarks (Mad 12/21: every client, Aetna). Only Aetna's
+# spec reads it; every other question stays blank.
+FORM_QUESTIONS: dict[str, tuple[str, str]] = {
+    "missing_tooth": ("BOT-CDQ-007", "Does Missing Tooth Clause Apply?"),
+}
+GRID_QUESTIONS: dict[str, str] = {k: name for k, (name, _l) in FORM_QUESTIONS.items()}
+QUESTION_LABELS: dict[str, list[str]] = {name: [label + "*"] for name, label in FORM_QUESTIONS.values()}
 QUESTION_ALIASES: dict[str, list[str]] = {}
 _SMILE_QUESTIONS: dict[str, str] = {}
 COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {}
