@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-CLIENTS = ["affinity", "eastern", "jefferson", "marquee", "park_dental", "pearl_street",
+CLIENTS = ["affinity", "chord", "eastern", "jefferson", "marquee", "park_dental", "pearl_street",
            "riccobene", "smile_partners", "star_dental", "willis"]
 NONE = "Frequency not available"
 CAST = ("Cast restorations (including crowns and onlays) and associated procedures "

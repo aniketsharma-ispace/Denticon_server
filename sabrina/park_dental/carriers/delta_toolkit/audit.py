@@ -8,8 +8,10 @@ mismatches-only list, and the counts.
 
 from __future__ import annotations
 
+import re
+
 from .spec import _CRITICAL_KEYS
-from .vocabulary import _blank_for, _blank_means_no_limit, _num_date, _num_history
+from .vocabulary import _blank_for, _blank_means_no_limit, _num_date, _num_history, _num_yesno
 from .parser import _MIN_MARKERS, parse_sabrina_pdf, parse_sabrina_text
 from .spec import _SPEC
 from .compare import _compare
@@ -19,16 +21,16 @@ from .portal import (
     _portal_value,
 )
 from .rules import (
+    _OUT_OF_NETWORK,
     _pdf_eligibility,
     _pdf_major_payment_timing,
     _pdf_ortho_coverage,
-    _pdf_ortho_max_type,
-    _pdf_ortho_payment_timing,
     _pdf_relationship,
-    _pdf_srp_quads_per_day,
-    _toolkit_code_looked_up,
-    _toolkit_eligibility,
+    _same_text_ignoring_spaces,
+    _toolkit_benefit_network,
+    _toolkit_d4341_not_covered,
     _toolkit_identity_gate,
+    _toolkit_not_covered_age_agrees,
 )
 
 
@@ -41,9 +43,13 @@ STATUS_MISSING_IN_SABRINA = "missing_in_sabrina"
 STATUS_NOT_STATED = "not_stated"
 STATUS_NOT_COMPARABLE = "not_comparable"
 
-_NO_BENEFIT_WORDS = {
-    "0", "0%", "nc", "n/c", "not covered", "not a covered benefit",
-    "no frequency", "none",
+# Rows read from the Maximums and Deductibles table, whose figures can differ
+# from one network to another (Kenneth Krupp: PPO $1,500 against
+# Nonparticipating Dentist $1,000). Star Dental's comparator uses the same set.
+_NETWORK_AMOUNT_KEYS = {
+    "yearly_max", "yearly_max_paid", "indiv_ded", "indiv_ded_paid",
+    "family_ded", "family_ded_paid", "ortho_max", "ortho_max_paid",
+    "ortho_ded", "ortho_ded_paid",
 }
 
 
@@ -62,6 +68,30 @@ def _age_from_dob(dob) -> int | None:
     return age if 0 <= age <= 130 else None
 
 
+def _is_freq_not_available(value) -> bool:
+    return bool(re.fullmatch(r"\s*(?:frequency\s+)?not\s+available\s*", str(value or ""), re.IGNORECASE))
+
+
+def _says_not_on_website(value) -> bool:
+    """A sheet answer of "Not Available In Web" (or a wrapped "Not Available In")."""
+    return bool(re.fullmatch(r"\s*not\s+available\s+in(?:\s+(?:the\s+)?(?:web|website|portal))?\s*",
+                             str(value or ""), re.IGNORECASE))
+
+
+def _toolkit_row_code(field: dict, procs: dict) -> str | None:
+    """The CDT code a Toolkit row was read from: its own code, or for a row
+    with a fallback, the first of its codes the portal returned."""
+    src = field.get("portal")
+    if not (isinstance(src, tuple) and src and src[0] in ("code", "codefield")):
+        return None
+    codes = [str(c).upper() for c in (src[1:] if src[0] == "code" else src[2:])]
+    if field.get("toolkit_fallback"):
+        for code in codes:
+            if code in procs:
+                return code
+    return codes[0] if codes else None
+
+
 def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     """
     Audit a parsed Sabrina PDF against the insurance portal export.
@@ -71,9 +101,15 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     what each system says.
     """
     sab_fields = sabrina_parsed.get("fields", {})
-    bd = _portal_breakdown(portal_raw)
+    # The sheet decides which network's benefits it is compared with (11/02,
+    # 11/03 and 11/04 reviews): a Premier fee schedule → Premier Dentist (a
+    # Premier Lite one is PPO's); In Network "Out" or a UCR fee schedule →
+    # Nonparticipating Dentist; otherwise PPO Dentist. `network_conflict` names
+    # a sheet that contradicts itself.
+    network, network_reason, network_conflict = _toolkit_benefit_network(sab_fields)
+    bd = _portal_breakdown(portal_raw, network)
     # Derived readers work off the translated export, not the raw one.
-    portal_norm = _portal_normalized(portal_raw)
+    portal_norm = _portal_normalized(portal_raw, network)
 
     if portal_norm.get("_toolkit") and sabrina_parsed.get("text"):
         if not sabrina_parsed.get("toolkit_parse"):
@@ -98,10 +134,7 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     # Some portal rules are stated per age band ("… TO AGE 19, … FOR ADULTS"),
     # so the patient's age decides which one governs. Taken as of today, which
     # is right to within a day or two of the appointment.
-    ctx = {
-        "age": _age_from_dob(sab_fields.get("patient_dob")),
-        "toolkit": bool(portal_norm.get("_toolkit")),
-    }
+    ctx = {"age": _age_from_dob(sab_fields.get("patient_dob"))}
 
     sections: dict[str, list] = {}
     rows: list[dict] = []
@@ -109,9 +142,7 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
     for field in _SPEC:
         if field.get("toolkit_only") and not portal_norm.get("_toolkit"):
             continue
-        # A code Park Dental's list ticks for Frequency only: its percentage is
-        # read off the sheet but never compared or shown (spec._NO_PERCENTAGE_CODES).
-        if field.get("no_percentage"):
+        if field.get("sheet_only"):
             continue
         key = field["key"]
         # A CDT percentage row anchors its code's group.
@@ -128,10 +159,6 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
             sab_raw = _pdf_major_payment_timing(sabrina_parsed.get("text", ""))
         elif portal_norm.get("_toolkit") and key == "ortho_coverage":
             sab_raw = _pdf_ortho_coverage(sabrina_parsed.get("text", ""))
-        elif portal_norm.get("_toolkit") and key == "ortho_max_type":
-            sab_raw = _pdf_ortho_max_type(sabrina_parsed.get("text", ""))
-        elif portal_norm.get("_toolkit") and key == "ortho_payment_timing":
-            sab_raw = _pdf_ortho_payment_timing(sabrina_parsed.get("text", ""))
         # Benefit Details is the canonical source for procedure percentages.
         # The same CDT label can appear in the page-1 coverage summary with a
         # different display token such as "Optional"; never let that summary
@@ -144,19 +171,11 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
             if isinstance(benefit_row, dict) and benefit_row.get("percentage") is not None:
                 sab_raw = benefit_row.get("percentage")
         por_raw = _portal_value(field, bd, portal_norm, sab_raw)
-        source_note = ""
-        if (
-            portal_norm.get("_toolkit")
-            and key == "srp_quads_per_day"
-            and (por_raw is None or not str(por_raw).strip())
-        ):
-            embedded_cap = _pdf_srp_quads_per_day(sabrina_parsed.get("text", ""))
-            if embedded_cap is not None:
-                por_raw = embedded_cap
-                source_note = (
-                    "Value sourced from the embedded Delta benefit printout; "
-                    "the Toolkit JSON does not contain this same-day SRP cap."
-                )
+        if toolkit_meta.get("accumulators_unavailable") and key in _NETWORK_AMOUNT_KEYS:
+            # The export cannot say what the maximums and deductibles are under
+            # the sheet's network (it holds the PPO table alone), so the PPO
+            # amounts are not compared with an out-of-network sheet.
+            por_raw = None
 
         sab_blank = _blank_for(field["kind"], sab_raw)
         por_blank = _blank_for(field["kind"], por_raw)
@@ -173,35 +192,10 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
         ):
             por_raw = "NH"
             por_blank = False
-        note = source_note
-
-        forced_match = None
-        if (
-            portal_norm.get("_toolkit")
-            and key == "subscriber_age_limit"
-            and por_blank
-            and not sab_blank
-            and str(sab_raw).strip() in {"0", "00"}
-        ):
-            forced_match = "sheet records 0 (no subscriber age limit) and the portal states none"
+        note = ""
 
         if sab_blank and por_blank:
             status = STATUS_NOT_STATED
-            if (
-                portal_norm.get("_toolkit")
-                and field.get("section") == "Coverage by CDT Code"
-                and field.get("aspect") == "pct"
-                and _toolkit_code_looked_up(field, portal_norm, toolkit_failed | toolkit_not_in_portal)
-            ):
-                status = STATUS_MATCH
-                note = "blank on the sheet and not available on the portal"
-            elif (
-                portal_norm.get("_toolkit")
-                and key == "term_date"
-                and _toolkit_eligibility({}, portal_norm) == "Yes"
-            ):
-                status = STATUS_MATCH
-                note = "no termination date on either side; the member is active"
         elif por_blank:
             # The portal never stated it → cannot be called a mismatch.
             status = STATUS_NOT_IN_PORTAL
@@ -217,33 +211,60 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
         elif field.get("uncomparable"):
             status = STATUS_NOT_COMPARABLE
             note = field["uncomparable"]
-        elif (
-            portal_norm.get("_toolkit")
-            and field["kind"] == "frequency"
-            and str(por_raw or "").strip().casefold() in {"not covered", "not a covered benefit", "nc", "n/c"}
-        ):
-            if str(sab_raw or "").strip().casefold() in _NO_BENEFIT_WORDS:
-                status = STATUS_MATCH
-                note = "both sides state no benefit for this procedure"
-            else:
-                status = STATUS_NOT_COMPARABLE
-                note = "portal says the procedure is not covered; a frequency limit is not applicable"
         else:
-            equal, cmp_note = _compare(field["kind"], sab_raw, por_raw, ctx)
-            note = cmp_note or source_note
+            if (
+                portal_norm.get("_toolkit")
+                and field["kind"] == "frequency"
+                and (_is_freq_not_available(sab_raw) or _is_freq_not_available(por_raw))
+            ):
+                equal, cmp_note = _is_freq_not_available(sab_raw) and _is_freq_not_available(por_raw), ""
+            elif (
+                portal_norm.get("_toolkit")
+                and field["kind"] == "agelimit"
+                and str(por_raw).strip().casefold() == "not covered"
+            ):
+                equal, cmp_note = _toolkit_not_covered_age_agrees(sab_raw)
+            elif (
+                portal_norm.get("_toolkit")
+                and field["kind"] == "yesno"
+                and _says_not_on_website(sab_raw)
+                and _num_yesno(por_raw) is not None
+            ):
+                # The sheet says the website does not state this, yet the
+                # Toolkit does (e.g. "Posterior porcelain or resin crowns are
+                # covered benefits" → No): the sheet's answer is wrong.
+                equal, cmp_note = False, "the sheet says this is not available on the website, but the Toolkit states it"
+            else:
+                equal, cmp_note = _compare(field["kind"], sab_raw, por_raw, ctx)
+            note = cmp_note
             if equal is None:
                 status = STATUS_NOT_COMPARABLE
                 note = note or "values are not in a comparable form"
             else:
                 status = STATUS_MATCH if equal else STATUS_MISMATCH
+            if (
+                portal_norm.get("_toolkit")
+                and status == STATUS_MISMATCH
+                and key == "group_name"
+                and _same_text_ignoring_spaces(sab_raw, por_raw)
+            ):
+                # [11/16, as Star] Group Name spaced differently.
+                status, note = STATUS_MATCH, "same name, spaced differently"
+            if (
+                portal_norm.get("_toolkit")
+                and status == STATUS_MISMATCH
+                and key == "patient_name"
+                and not note
+            ):
+                # [11/30] The identity gate let a misspelled sheet name through
+                # (the Delta page in the PDF names the portal's patient).
+                note = (f"spelled differently on the sheet; the portal reads {por_raw}: "
+                        "correct the sheet's Patient Name")
 
         # Toolkit data has a hard retrieval failure signal.  A failed CDT lookup
         # is data-unavailable, never a benefit mismatch.
         if portal_norm.get("_toolkit") and field.get("section") == "Coverage by CDT Code":
-            code_src = field.get("portal")
-            code = None
-            if isinstance(code_src, tuple) and code_src and code_src[0] in ("code", "codefield"):
-                code = str(code_src[1] if code_src[0] == "code" else code_src[2]).upper()
+            code = _toolkit_row_code(field, bd.get("procs") or {})
             if code in toolkit_failed:
                 status = STATUS_NOT_COMPARABLE
                 note = f"Toolkit lookup failed for {code}; no source benefit data was retrieved."
@@ -260,9 +281,35 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
                 # The safety gate applies to every plan/procedure comparison.
                 status = STATUS_NOT_COMPARABLE
                 note = "Identity/network validation failed: " + ", ".join(toolkit_identity_issues)
-            elif forced_match:
-                status = STATUS_MATCH
-                note = forced_match
+            elif network_conflict and key == "in_network" and not sab_blank:
+                # 11/03 review: the sheet contradicts itself. Its benefits were
+                # compared under the network its Fee Schedule names, so its In
+                # Network answer is flagged against that network.
+                por_raw, por_blank = ("Out" if network == _OUT_OF_NETWORK else "In"), False
+                status = STATUS_MISMATCH
+                note = (f"{network_conflict}; benefits compared under "
+                        f"{toolkit_meta.get('benefit_network') or 'PPO Dentist'}")
+            elif (
+                por_blank and not sab_blank and key in _NETWORK_AMOUNT_KEYS
+                and toolkit_meta.get("accumulators_unavailable")
+            ):
+                status = STATUS_NOT_COMPARABLE
+                note = ("This export carries only the PPO maximums and deductibles; re-export with "
+                        f"extension 1.45+ to compare the {toolkit_meta.get('benefit_network')} figures.")
+            elif por_blank and not sab_blank and field.get("portal") == "_toolkit_srp_quads_per_day":
+                # 11/12 review: a covered D4341 reads 2 quads (rules.py); the
+                # portal side is blank only where D4341 is not covered, when the
+                # sheet should leave Quads blank too, or was not looked up.
+                if _toolkit_d4341_not_covered(bd):
+                    if str(sab_raw).strip().casefold() in ("0", "00", "nc", "n/c", "not covered"):
+                        status = STATUS_MATCH
+                        note = "D4341 is not covered; both sides state no quadrants"
+                    else:
+                        status = STATUS_MISMATCH
+                        note = "D4341 is not covered, so its Quads cell is left blank"
+                else:
+                    status = STATUS_NOT_IN_PORTAL
+                    note = "the Toolkit export has no D4341 benefit to default its quadrants from"
             elif por_blank and not sab_blank:
                 # Toolkit missing data is an evidence gap, not a negative answer.
                 status = STATUS_NOT_COMPARABLE
@@ -287,14 +334,9 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
             "critical": key in _CRITICAL_KEYS,
             "note": note,
         }
-        if source_note:
-            row["evidence_source"] = (
-                "embedded Delta benefit printout; same-day SRP cap absent from Toolkit JSON"
-            )
         if portal_norm.get("_toolkit") and field.get("section") == "Coverage by CDT Code":
-            code_src = field.get("portal")
-            if isinstance(code_src, tuple) and code_src:
-                code = str(code_src[1] if code_src[0] == "code" else code_src[2]).upper()
+            code = _toolkit_row_code(field, bd.get("procs") or {})
+            if code:
                 proc = (bd.get("procs") or {}).get(code) or {}
                 row["source_trace"] = {
                     "cdt_code": code,
@@ -365,6 +407,12 @@ def compare_sabrina_to_portal(sabrina_parsed: dict, portal_raw: dict) -> dict:
                 "codes_not_in_portal": sorted(toolkit_not_in_portal),
                 "identity_valid": toolkit_identity_ok,
                 "identity_issues": toolkit_identity_issues,
+                # The network the per-code benefits were compared under.
+                "benefit_network": toolkit_meta.get("benefit_network") or "PPO Dentist",
+                "benefit_network_reason": (network_reason + (f"; {network_conflict}" if network_conflict else "")
+                                           if network else ""),
+                "benefit_network_note": toolkit_meta.get("benefit_network_note") or "",
+                "accumulators_unavailable": bool(toolkit_meta.get("accumulators_unavailable")),
             } if portal_norm.get("_toolkit") else None,
         },
     }

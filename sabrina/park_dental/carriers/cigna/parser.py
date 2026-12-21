@@ -54,20 +54,21 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Park Dental's list
-    "Pre-Authorize over", "Dependent Age Limit", "Subscriber Age Limit",
-    "Are Posterior Crowns Downgraded?",
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
+    "Pre-Authorize over",
+    # Park Place's Coverage block: rows after Pre-Authorize over, left blank.
+    "Payment Timing", "Amount or Percent Paid on Initial Install",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
     "Frequency", "Percentage", "Age Limit", "History", "Insurance Plan Breakdown",
+    # Jefferson's table header wraps "Age" / "Limit" onto lines of their own.
+    "Age", "Limit",
     "Verification Date",
 )}
 
@@ -109,7 +110,7 @@ _TRIM = " \t:-–—=|"
 # Percentage cell and must be stepped over when the field being read is a
 # coverage percentage.
 _FREQ_RE = re.compile(
-    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit)s?"
+    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit|provider)s?"
     r"|no\s+frequency|frequency\s+not\s+available|nc|n/c|pre[\s-]?d(?:etermination)?)$",
     re.IGNORECASE,
 )
@@ -227,6 +228,30 @@ def _any_label_at(words: list[str], i: int) -> bool:
     return False
 
 
+def _is_section_title(lines: list[str], i: int) -> bool:
+    """
+    Whether line i is a Benefit Details section title ("Dentures", "Crowns"):
+    Sabrina prints the table's column headers right under it, starting with
+    "Frequency". Jefferson names a row like its section ("Dentures"), so the
+    title must never be read as the row.
+    """
+    return i + 1 < len(lines) and _norm_label(lines[i + 1]) == "frequency"
+
+
+def _label_hit(lines: list[str], field: dict, i: int, p: int, span: int) -> bool:
+    """
+    Whether a label found at words[p] of line i is this field's row.
+    `line_start` fields (Jefferson's "Fillings", "Dentures", "Coverage": words
+    that also sit inside other labels or headers) must open their line, and
+    never on a section title.
+    """
+    if not span:
+        return False
+    if field.get("line_start"):
+        return p == 0 and not _is_section_title(lines, i)
+    return True
+
+
 def _refine_inline(kind: str, inline: str) -> str | None:
     """
     Validate an inline (same-line) value against the kind of cell expected.
@@ -249,6 +274,16 @@ def _refine_inline(kind: str, inline: str) -> str | None:
         if _num_pct(token) is not None:
             return token
     return None
+
+
+def _pct_cell(s: str) -> bool:
+    """
+    A Percentage cell: Park Place's sheet prints "100%", "80%", or "0" for not
+    covered. A bare number above 0 is an Age Limit ("Sealants D1351 /
+    1X36Months / 16 / NH") and a date is History, never a percentage.
+    """
+    s = (s or "").strip()
+    return _num_pct(s) is not None and ("%" in s or s in ("0", "0.0", "0.00"))
 
 
 def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | None:
@@ -274,7 +309,7 @@ def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | Non
         for m, cand in cands:
             if _FREQ_RE.match(cand):
                 continue                      # Frequency column — not the percentage
-            if _num_pct(cand) is not None:
+            if _pct_cell(cand):
                 return m, cand
         return None
 
@@ -311,16 +346,18 @@ def _classify_row_cells(cells: list[str]) -> dict[str, str | None]:
     freq = pct = age = hist = wrapped = None
     for cell in cells:
         s = cell.strip()
-        if pct is None:
+        if pct is None and hist is None and age is None:
             if freq is None and _FREQ_RE.match(s):
                 freq = s
-            elif _num_pct(s) is not None:
+                continue
+            if _pct_cell(s):
                 pct = s
-            elif hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
-                # A row Park Dental's list ticks for Frequency only prints no
-                # percentage, so its History cell follows the Frequency cell.
-                hist = s
-            continue
+                continue
+            # No Percentage on the row (Park Place's Periodic Exam: Frequency,
+            # then History): the cell is the next column's.
+            if not (_num_date(s) is not None or s.lower() in _HISTORY_NONE
+                    or re.fullmatch(r"\d{1,3}", s)):
+                continue
         if hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
             hist = s
         elif (hist is not None and (wrapped or hist).endswith(",")
@@ -349,10 +386,12 @@ def _capture_benefit_rows(lines: list[str]) -> dict[str, dict]:
             key=lambda t: -len(t.split()))
 
         at = None
+        start = _anchor_line(lines, field["after"]) if field.get("after") else 0
         for target in targets:
-            for i, line in enumerate(lines):
-                words = line.split()
-                if any(_label_span(words, p, target) for p in range(len(words))):
+            for i in range(start, len(lines)):
+                words = lines[i].split()
+                if any(_label_hit(lines, field, i, p, _label_span(words, p, target))
+                       for p in range(len(words))):
                     at = i
                     break
             if at is not None:
@@ -415,7 +454,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not span:
+                if not _label_hit(lines, field, i, p, span):
                     continue
 
                 # (a) value on the label's own line, up to the next label
@@ -464,6 +503,11 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             else:
                 continue
             break  # label found on line i; stop scanning further lines
+        if blank_at is not None:
+            # The label is on the sheet with its cell left blank: an alias must
+            # not go on to claim another field's line (Jefferson's blank
+            # "Amount used to date ($)" took the deductible's "Paid to Date ($)").
+            break
 
     return None, blank_at
 
@@ -518,6 +562,18 @@ def sabrina_marker_count(text: str) -> int:
 
 def parse_sabrina_text(text: str) -> dict:
     """Pull every spec'd field out of already-extracted Sabrina PDF text."""
+    # Park Place's OON assignment question, wrapped by the PDF over three lines.
+    text = re.sub(r"Will There Be Assignment Of[ \t]*\r?\n[ \t]*Benefits For Out Of Network[ \t]*\r?\n"
+                  r"[ \t]*Benefits\?", "Will There Be Assignment Of Benefits For Out Of Network Benefits?",
+                  text or "", flags=re.IGNORECASE)
+    # Park Place's "Starting Month of Plan Year" label, wrapped by the PDF ("Starting Month of Plan" / "Year").
+    text = re.sub(r"Starting Month of Plan[ \t]*\r?\n[ \t]*Year\b", "Starting Month of Plan Year", text or "",
+                  flags=re.IGNORECASE)
+    # "Frequency not available" wrapped by the PDF ("Frequency not" / "available").
+    text = re.sub(r"Frequency not[ \t]*\r?\n[ \t]*available", "Frequency not available", text or "",
+                  flags=re.IGNORECASE)
+    # A History date split over two lines by the PDF ("05/28/202" / "6").
+    text = re.sub(r"(\b\d{1,2}/\d{1,2}/\d{3})[ \t]*\r?\n[ \t]*(\d)\b", r"\1\2", text or "")
     lines = _reflow_wrapped(_split_lines(text))
 
     values: dict[str, str | None] = {}

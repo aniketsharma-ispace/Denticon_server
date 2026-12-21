@@ -209,11 +209,14 @@ CLIENTS = {
         "sabrina_client_id": 20,
     },
     "park_dental": {
-        "label":    "Park Dental",
+        "label":    "Park Place Dental",
         "system":   "Sabrina",
         "package":  "sabrina.park_dental",
         "hint":     "Portal export + Sabrina breakdown PDF",
-        "supports": {"sabrina_audit", "parse_pdf"},
+        # sabrina_prefill: sabrina/park_dental/prefill.py (12/21), from the
+        # "Park Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 27,
     },
 }
 

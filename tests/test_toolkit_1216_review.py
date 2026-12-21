@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-CLIENTS = ["affinity", "eastern", "jefferson", "marquee", "park_dental", "pearl_street",
+CLIENTS = ["affinity", "chord", "eastern", "jefferson", "marquee", "park_dental", "pearl_street",
            "riccobene", "smile_partners", "star_dental", "willis"]
 
 
@@ -62,10 +62,11 @@ def test_shorter_periods_unchanged(dt):
 
 
 def test_a_later_sentence_never_gives_the_span():
-    # Star and Park Dental can read an entry whole: "per N months" counts only
-    # right after the count.
+    # Star can read an entry whole: "per N months" counts only right after the
+    # count. (Park Place moved onto Smile's carrier layer 12/21, as the other
+    # Sabrina clients.)
     text = "Composites are payable once. Sealants are payable per 36 months."
-    for client in ("star_dental", "park_dental"):
+    for client in ("star_dental",):
         dt = importlib.import_module(f"sabrina.{client}.portals.delta_toolkit")
         assert dt._frequency_from_text(text) is None
 
