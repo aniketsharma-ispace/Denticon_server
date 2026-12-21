@@ -1328,6 +1328,15 @@ User: "star dental - SRP Quads per day? Need to be left blank". Fill Form only; 
 - **Stored scrapes** (Star engine, master against this change): SRP Quads goes blank on 724 fills: MetLife 291, DD INS 287, Toolkit 146. Smile's MetLife Quads 4 is unchanged (it is a grid column there, not this question).
 - Tests: `tests/test_metlife_all_smile_1217.py` and `tests/test_jefferson_star_dd_1217.py` updated. `test_metlife_all_smile_1217` also no longer expects Jefferson's MetLife D4910 History: Neha's 8b5e6aa (12/18) leaves that row blank on purpose.
 
+# MetLife, every client: BASIC(D2160)% is D2160's own percentage [12/21]
+
+BPO appointments 386604 / 377032 (MetLife, New Plan): "AI captured basic percentage incorrectly. BASIC(D2160)% it captured 50 but in website its 80". Audit and Fill Form, MetLife only. Test: `tests/test_metlife_basic_d2160_1221.py` (synthetic).
+- **Cause** (`breakdown.py`, MetLife branch, every client's copy): the Basic class came from the first of D2140 / D2331 / D4341 / D3310 with a %. Most crawls don't search D2140 or D2331 (276 of 302 stored MetLife scrapes), so it fell to D4341 (scaling and root planing) or D3310 (root canal). MetLife plans often pay those at 50% while fillings are at 80%.
+- **Now:** D2160 is read first, then the same codes, then the Covered Services Restorative class. A D2160 that says N/A or isn't returned keeps the old reading.
+- **Clients:** Smile, Star, Riccobene, Eastern, Pearl Street, Marquee, Willis, Affinity, Chord and Park Dental. Jefferson's copy is unchanged: its MetLife form already reads D2160 (its own 12/17 rule), and there this reading feeds only the audit's "Basic class %" row.
+- **The audit follows:** the sheet's "D2160 Basic" row is now compared with D2160's percentage.
+- **Stored scrapes** (every client, all 2,393 scrapes, master against this change): BASIC(D2160)% changes on 41 MetLife fills per client (50 → 80 on 23 of them). On Riccobene, "If Yes Covered as Major?" changes on 39 fills, because it compares D4260 with Basic (D2160) / Major (D2740): blank → Yes on 36, No → blank on 3. Nothing else moves.
+
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
 BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to deductible") and ² ("Amount does not apply to maximum") after "Contract benefit level percentage covered by Delta Dental" on each procedure card. The extension already exports them as `applies_to_deductible` / `applies_to_maximum` (No where the marker is shown). Audit and Fill Form, Smile only. Tests: `tests/test_ddins_markers_1214_review.py` (no patient data).
