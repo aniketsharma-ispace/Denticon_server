@@ -92,9 +92,15 @@ def test_jefferson_shared_rows(raw):
     got = out(jefferson, raw)
     assert got["insuranceDetails.preAuthRequired"] == "Suggested"
     assert "insuranceDetails.planName" not in got
-    assert got[("D4341", "quads")] == "2"
-    assert got[("D4341", "ageLimit")] == "99"
-    assert (got[("D2391", "percentage")], got[("D2391", "frequency")]) == ("80%", "1X24Months")
+    if raw is INS:
+        assert ("D4341", "quads") not in got
+        assert ("D4341", "ageLimit") not in got
+        assert ("D2391", "percentage") not in got
+        assert ("D2391", "frequency") not in got
+    else:
+        assert got[("D4341", "quads")] == "2"
+        assert got[("D4341", "ageLimit")] == "99"
+        assert (got[("D2391", "percentage")], got[("D2391", "frequency")]) == ("80%", "1X24Months")
 
 
 @pytest.mark.parametrize("raw", [
@@ -104,7 +110,10 @@ def test_jefferson_shared_rows(raw):
 def test_not_covered_srp_gets_no_default_quads(raw):
     got = out(jefferson, raw)
     assert ("D4341", "quads") not in got
-    assert got[("D4341", "ageLimit")] == "0"
+    if raw is INS:
+        assert ("D4341", "ageLimit") not in got
+    else:
+        assert got[("D4341", "ageLimit")] == "0"
     assert "Q:SRPQuadsperday?" not in out(star, raw)
 
 
@@ -119,14 +128,15 @@ def test_srp_not_in_the_export_fills_nothing():
 def test_jefferson_ins():
     got = out(jefferson, INS)
     assert got["benefitsInfo.orthoMaximumUnit"] == "%"
-    assert got[("D6010", "ageLimit")] == "99"
+    assert ("D6010", "ageLimit") not in got
     assert "Q:Pre-MolarsCovered?" not in got
     assert got[("D8040", "covered")] == "Yes"                # Toolkit only
 
 
 def test_jefferson_ins_stated_ages():
     got = out(jefferson, ins(("D4341", "80%", YEARS_24), ("D6010", "50%", YEARS_24), ages="12 years and older"))
-    assert (got[("D4341", "ageLimit")], got[("D6010", "ageLimit")]) == ("12", "12")
+    assert ("D4341", "ageLimit") not in got
+    assert ("D6010", "ageLimit") not in got
 
 
 # ── Jefferson Toolkit ────────────────────────────────────────────────────────

@@ -59,7 +59,8 @@ DEPENDENTS_ONLY = ("Child: 19, End Of Month Student: 19, End Of Month "
 
 def export(d1351="1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM TEETH", d0140_note=SHARE,
            combined="4", ortho_covered=True, ortho_age=DEPENDENTS_ONLY, extra=(), dob="01/01/1980",
-           waiting=None, ortho_rows=True, deductible=True, covered_services=(), ortho_used="$ 0.00 used to date"):
+           waiting=None, ortho_rows=True, deductible=True, covered_services=(),
+           ortho_used="$ 0.00 used to date", relationship="Subscriber"):
     procs = [proc("D0120", "2 TIMES IN 1 CALENDAR YEAR", "100%"),
              proc("D0140", "2 TIMES IN 1 CALENDAR YEAR", "100%", footnote=d0140_note),
              proc("D1110", "2 TIMES IN 1 CALENDAR YEAR", "100%"),
@@ -86,7 +87,7 @@ def export(d1351="1 TIME IN 60 MONTHS, PERMANENT MOLARS ONLY, EXCLUDING WISDOM T
     return {
         "subscriber_info": {"name": "Test Subscriber", "dob": "01/01/1980", "relation": "Subscriber"},
         "metlife_data": {
-            "patient": {"name": "Test Subscriber", "dob": dob, "relationship": "Subscriber"},
+            "patient": {"name": "Test Subscriber", "dob": dob, "relationship": relationship},
             "plan_details": {"network": "PDP PLUS", "group_number": "123456", "employer_group": "TEST CO",
                              "start_date": "01/01/2026", "end_date": "N/A", "subscriber_id": "XXXXXXX0000"},
             "provider_info": {"provider_network_status": "In-Network"},
@@ -193,6 +194,16 @@ check("D9932-D9935 logical Yes/No cells stay blank while other cells fill",
        if code in {"D9932", "D9933", "D9934", "D9935"}],
       [(code, col) for code in ("D9932", "D9933", "D9934", "D9935")
        for col in ("frequency", "history", "percentage")])
+
+print("── Jefferson / MetLife Relation to Insured ──")
+for relationship, expected in (("Self", "Self"), ("Spouse", "Spouse"), ("Subscriber", None),
+                               ("Dependent", None), ("Child", None), ("Domestic Partner", None)):
+    result = build_prefill(export(relationship=relationship), "In")
+    relation = next((field["value"] for field in result["fields"]
+                     if field["name"] == "demographic.relationToInsured"), None)
+    check(f"{relationship} → {expected!r}", relation, expected)
+    check(f"{relationship}: panel keeps blank only when no relationship is filled",
+          result["keep_blank"], [] if expected else ["demographic.relationToInsured"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  THE REST OF THE 12/16 ACCURACY CHECK

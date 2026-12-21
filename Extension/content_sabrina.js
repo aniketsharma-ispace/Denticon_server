@@ -180,8 +180,18 @@
     }
     return rows;
   }
+  function ddNjSmilePartnersMismatchMessage(carrier, clientId) {
+    if (String(carrier || "").toLowerCase() !== "delta_dental_nj" ||
+        String(clientId || "") !== "26") {
+      return null;
+    }
+    return "DETAILS MISMATCH: Patient details on Sabrina and Delta Dental NJ differ. Review Details to Check before saving.";
+  }
   if (typeof window.__IAP_SABRINA_TEST_HOOK__ === "function") {
-    window.__IAP_SABRINA_TEST_HOOK__({ identityMismatchDetails });
+    window.__IAP_SABRINA_TEST_HOOK__({
+      identityMismatchDetails,
+      ddNjSmilePartnersMismatchMessage,
+    });
     return;
   }
   // The Fill Form page itself, whether or not its sections are open yet.
@@ -1398,7 +1408,10 @@
           rows.push({ label: "Patient identity", status: "mismatch", value: r.error || "Patient details differ." });
         }
         showDetails(rows, { carrier: mismatch.carrier }, { onlyMismatches: true });
-        return say(`${r.error} Mismatch details are listed under Details to Check.`, "err");
+        const mismatchMessage = ddNjSmilePartnersMismatchMessage(mismatch.carrier, clientId);
+        return mismatchMessage
+          ? say(mismatchMessage, "warn")
+          : say(`${r.error} Mismatch details are listed under Details to Check.`, "err");
       }
       return say(r.error, "err");
     }
@@ -1412,6 +1425,10 @@
     const portalDob = normDate(c.patient_dob);
     const dobKnown = !!(portalDob && dob);
     const dobSame = dobKnown && portalDob === dob;
+    const identityMismatchMessage = ddNjSmilePartnersMismatchMessage(
+      prefill.carrier,
+      prefill.sabrina_client_id || clientId
+    );
     if ((dobKnown && !dobSame) || (!memberSame && !dobSame)) {
       if (String(prefill.carrier || "").toLowerCase() === "delta_dental_nj") {
         const rows = identityMismatchDetails(memberId, dob, c.member_id, c.patient_dob);
@@ -1425,6 +1442,7 @@
         }
         showDetails(rows, prefill, { onlyMismatches: true });
       }
+      if (identityMismatchMessage) return say(identityMismatchMessage, "warn");
       const family = memberSame && dobKnown
         ? ` (born ${dob}): another family member on the same member ID. Scrape this patient on the portal first.`
         : ".";
@@ -1542,7 +1560,11 @@
     const blank = showDetails(log, prefill);
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
-    say(text, n("no matching option") || !memberSame || wrongClient || blank ? "warn" : "ok");
+    if (identityMismatchMessage && !memberSame) {
+      say(identityMismatchMessage, "warn");
+    } else {
+      say(text, n("no matching option") || !memberSame || wrongClient || blank ? "warn" : "ok");
+    }
     // Sabrina ticks checkboxes late, with no event the list listens for: look again.
     setTimeout(recheckDetails, 1500);
   }

@@ -376,7 +376,6 @@ def form_only(view: dict, values: dict) -> list[dict]:
         out.append({"question": "ProphyandPeriomaintenancesharefreq?", "value": share, "level": "plan",
                     "source": "provisions.Cleanings and Periodontal Maintenance",
                     "label": "Prophy and Perio maintenance share freq?"})
-
     # SRP Quads per day? (user 12/21: "Need to be left blank"): MetLife states
     # no quad count, and the 4 its portal reader gives a covered D4341 is a
     # standard (Smile's, brought over 12/17), so it is not sent. Star's Cigna

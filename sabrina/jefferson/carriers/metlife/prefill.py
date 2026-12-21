@@ -219,9 +219,8 @@ def _ortho_rows_from_plan(portal_raw: dict, procs: list) -> list:
 
 # Plan Overview › patient Relationship → the form's Relation to Insured.
 _RELATION = (
-    (r"subscriber|self|employee|member", "Self"),
-    (r"spouse|domestic\s+partner", "Spouse"),
-    (r"child|son|daughter|dependent|student", "Dependent"),
+    (r"^\s*self\s*$", "Self"),
+    (r"^\s*spouse\s*$", "Spouse"),
 )
 
 # Plan Provisions › Ortho payment method ("Monthly Repetitive", "End of quarter")
