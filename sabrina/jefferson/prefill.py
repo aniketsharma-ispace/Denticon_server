@@ -928,6 +928,7 @@ _METLIFE_BLANK_QUESTIONS = {
     GRID_QUESTIONS[key] for key in _METLIFE_BLANK_QUESTION_KEYS
 }
 _METLIFE_BLANK_ROWS = {"D4910", "D8080", "D8090"}
+_METLIFE_BLANK_CELLS = {("DIAGNOSTIC", "percentage"), ("D4921", "covered")}
 _METLIFE_LOGICAL_QUESTION_ROWS = {"D9932", "D9933", "D9934", "D9935"}
 
 
@@ -966,6 +967,9 @@ def _metlife_jefferson_blanks(grid: list, questions: list) -> tuple[list, list, 
     for cell in grid:
         code = str(cell.get("code") or "").upper()
         if code in _METLIFE_BLANK_ROWS:
+            dropped.append({"item": f'{code} {cell.get("column")}', "value": cell.get("value"),
+                            "why": "left blank (Jefferson / MetLife instruction)"})
+        elif (code, cell.get("column")) in _METLIFE_BLANK_CELLS:
             dropped.append({"item": f'{code} {cell.get("column")}', "value": cell.get("value"),
                             "why": "left blank (Jefferson / MetLife instruction)"})
         elif code in _METLIFE_LOGICAL_QUESTION_ROWS and cell.get("column") == "covered":

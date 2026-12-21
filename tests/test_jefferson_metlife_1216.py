@@ -28,6 +28,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
+from sabrina.jefferson import prefill as J  # noqa: E402
 from sabrina.jefferson.prefill import GRID_QUESTIONS, build_prefill  # noqa: E402
 
 FAILED = []
@@ -171,6 +172,7 @@ print("── Jefferson / MetLife fields marked to remain blank ──")
 metlife_blanks = export(extra=[
     proc("D8080", "No Limitations", "50%"),
     proc("D8090", "No Limitations", "50%"),
+    proc("D4921", "1 TIME IN 60 MONTHS", "80%"),
     proc("D9932", "1 TIME IN 60 MONTHS", "50%"),
     proc("D9933", "1 TIME IN 60 MONTHS", "50%"),
     proc("D9934", "1 TIME IN 60 MONTHS", "50%"),
@@ -189,6 +191,17 @@ check("listed Yes/No clause questions are omitted",
 check("listed full rows are omitted",
       sorted(code for code, _column in metlife_grid if code in {"D4910", "D8080", "D8090"}),
       [])
+check("D4921 Gingival Irrigation Covered cell stays blank while its percentage remains",
+      (("D4921", "covered") in metlife_grid, ("D4921", "percentage") in metlife_grid),
+      (False, True))
+diagnostic_test_grid, _, _ = J._metlife_jefferson_blanks([
+    {"code": "Diagnostic", "column": "percentage", "value": "100"},
+    {"code": "D4921", "column": "covered", "value": "No"},
+    {"code": "D4921", "column": "percentage", "value": "80"},
+], [])
+check("Diagnostic percentage stays blank; unrelated D4921 percentage remains",
+      [(item["code"], item["column"]) for item in diagnostic_test_grid],
+      [("D4921", "percentage")])
 check("D9932-D9935 logical Yes/No cells stay blank while other cells fill",
       [(code, col) for code, col in sorted(metlife_grid)
        if code in {"D9932", "D9933", "D9934", "D9935"}],
