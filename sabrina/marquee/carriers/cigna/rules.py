@@ -287,4 +287,4 @@ def _cigna_ortho_deductible(portal_raw: dict) -> str | None:
     network = (raw.get("plan_details") or {}).get("network") or {}
     if _cigna_ortho_deductible_record(records, network):
         return None                 # a real ortho deductible exists; bd has it
-    return None                     # Marquee: none listed → blank (Smile: 0.00)
+    return "0.00"                   # none listed → 0.00 as Smile's (user 12/22)
