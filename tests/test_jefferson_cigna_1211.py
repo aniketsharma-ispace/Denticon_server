@@ -90,12 +90,14 @@ check("Family Preventative / Diagnostic? No when the family deductible's classes
       (f["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
        f["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("No", "No"))
 _f1 = fields(build_prefill(payload(family_classes="1,2,3"), ""))
-check("… Yes when class 1 (Diagnostic and Preventive) is under it",
+# User 12/22: always No on Cigna (was Yes with class 1, blank with no family deductible).
+check("… still No when class 1 (Diagnostic and Preventive) is under it (user 12/22)",
       (_f1["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
-       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("Yes", "Yes"))
+       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("No", "No"))
 _f0 = fields(build_prefill(payload(), ""))
-check("… not stated without a family deductible",
-      [n for n in _f0 if n.startswith("insuranceDetails.familyDeductibleApplies")], [])
+check("… No without a family deductible (user 12/22)",
+      [_f0[n]["value"] for n in sorted(_f0) if n.startswith("insuranceDetails.familyDeductibleApplies")],
+      ["No", "No"])
 check("Family Preventative / Diagnostic? carry the form's labels",
       (f["insuranceDetails.familyDeductibleAppliesPrev"].get("field_labels"),
        f["insuranceDetails.familyDeductibleAppliesDiag"].get("field_labels")),

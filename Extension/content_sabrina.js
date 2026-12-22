@@ -607,7 +607,18 @@
     // Dropdowns first: changing one can reset the amounts after it.
     [...planAmounts, ...(prefill.fields || []).filter(wanted)]
       .sort((a, b) => (isSelect(a) ? 0 : 1) - (isSelect(b) ? 0 : 1))
-      .forEach(f => fillOne(fieldEl(f), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
+      .forEach(f => {
+        const el = fieldEl(f);
+        // A plain field found by its label may sit on a SPECIALITIES tab not
+        // open yet (Jefferson Cigna BPO 12/22: ORTHO MAXIMUM COVERED left
+        // blank): tried again on each tab, as the grid cells are.
+        if (!el && f.field_labels && f.field_labels.length) {
+          return cell({ byName: () => byName(f.name), byLabel: () => fieldByFormLabel(f.field_labels),
+                        value: f.value, key: f.name, label: f.label || f.name,
+                        overwrite: existing && f.level === "appointment" });
+        }
+        fillOne(el, f.value, f.name, f.label || f.name, existing && f.level === "appointment", log);
+      });
     (prefill.questions || []).filter(wanted)
       .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
                            byLabel: () => byFormLabel(q.form_labels, null) || fieldByFormLabel(q.field_labels),

@@ -170,7 +170,7 @@ FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Or
 # the panel finds the dropdown by its label.
 ORTHO_LIFETIME_YEARLY_FIELD = "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"
 MISSING_TOOTH_FIELD = "insuranceDetails.missingTooth"     # the live form's input (console, 12/18)
-FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*"]
+FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*", "Ortho Max Covered*", "*Ortho Maximum Covered*"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -1128,6 +1128,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+    if carrier in COVERED_AGE_99_CARRIERS:
+        grid = _covered_ages_99(spec, by_key, grid)
 
     # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
     if carrier == "metlife" and _major_not_covered(grid):
@@ -1307,6 +1309,37 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         done.add(target[0])
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
+    return out
+
+
+# Age Limit 99 on a covered code whose age the portal doesn't state (Jefferson
+# Cigna BPO 12/22: "If code is covered and no age mentioned, then the age is 99").
+COVERED_AGE_99_CARRIERS = ("cigna",)
+
+
+def _covered_ages_99(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Age Limit "99" on every age cell of the spec (D1206, D1208, D1351, D1354,
+    D2991, D8090) whose code is covered (a Percentage above 0, Frequency not
+    NC) and has no age of its own. Not Covered codes keep their 0
+    (_not_covered_ages); a code with no Percentage (not looked up, a failed
+    lookup) stays blank. Cigna's own age rows (D4341, D4921, D6010) are read
+    in its form_only.
+    """
+    pct = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "percentage"}
+    not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    has_age = {g["code"] for g in grid if g["column"] == "ageLimit"}
+    out = list(grid)
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "ageLimit":
+            continue
+        code = target[0]
+        if code in has_age or code in not_covered or pct.get(code) in (None, "", "0"):
+            continue
+        has_age.add(code)
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{field['key']} (covered, no age stated: 99)", "label": field["label"]})
     return out
 
 

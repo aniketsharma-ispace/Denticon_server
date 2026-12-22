@@ -1217,18 +1217,19 @@ check("Star Cigna: family deductible that also lists Orthodontics → Family Pre
        field(_ro, "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
 _cgo["financials"]["deductible_records"] = [
     dict(r, classCode="4", classDesc="Orthodontics") for r in _cgo["financials"]["deductible_records"]]
-check("Star Cigna: only an ortho-only deductible → Family Preventative / Diagnostic blank (no default)",
+# User 12/22: Family Preventative / Diagnostic? are always No on Cigna.
+check("Star Cigna: only an ortho-only deductible → Family Preventative / Diagnostic No (user 12/22)",
       [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], [None, None])
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
 _cgo["financials"]["deductible_records"] = [
     {"desc": "Individual Calendar Year Deductible", "amount": "$50.00", "covers": "IND", "networkId": "P0010",
      "networkName": "TOTAL", "classCode": "1,2,3", "classDesc": "Diagnostic and Preventive,Basic Restorative,Major Restorative"}]
-check("Star Cigna: no family deductible → the Deductible box's classes from the individual one (1 listed → Yes)",
+check("Star Cigna: class 1 under the deductible → Family Preventative / Diagnostic still No (user 12/22)",
       [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["Yes", "Yes"])
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
 _cgo["financials"]["deductible_records"] = []
-check("Star Cigna: no deductible at all → Family Preventative / Diagnostic blank",
-      field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"), None)
+check("Star Cigna: no deductible at all → Family Preventative / Diagnostic No (user 12/22)",
+      field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"), "No")
 _cg18["procedures"]["results"][-1] = _ns["_cigna_proc"]("D9944", False, "", "")
 for _rel, _dob, _want in (("Dependent", "04/08/2013", "Child"), ("Dependent", "10/13/2005", None),
                           ("Child", "01/01/2010", "Child"), ("Spouse", "01/01/1980", "Spouse")):

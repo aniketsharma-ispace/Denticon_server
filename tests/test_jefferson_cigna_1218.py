@@ -80,7 +80,8 @@ check("Family Max Used from FAM", f.get("benefitsInfo.familyMaxUsed"), "450")
 check("no predetermination: blank", f.get("insuranceDetails.preAuthRequiredAmount"), None)
 
 print("Ortho age rows")
-for age, want in (("None", ("99", "99", "Yes")), ("NAL", ("99", "99", "Yes")), ("19", ("19", "0", "No")),
+# "19": Subscriber blank, not 0, since this plan covers ortho (D8080 / D8090; BPO 12/22).
+for age, want in (("None", ("99", "99", "Yes")), ("NAL", ("99", "99", "Yes")), ("19", ("19", None, "No")),
                   (None, (None, None, None))):
     f, q, g = read(payload(age=age))
     got = (g.get(("DependentAgeLimit?", "ageLimit")), g.get(("SubscriberAgeLimit?", "ageLimit")),

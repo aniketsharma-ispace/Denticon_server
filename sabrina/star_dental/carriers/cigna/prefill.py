@@ -114,24 +114,26 @@ def form_only(view: dict, values: dict) -> list[dict]:
         add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "plan_details.plan_renews",
             "Calendar/Fiscal Year")
 
-    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? (user 12/18) — from the portal's
-    # Deductible box: its class list (e.g. "Basic Restorative, Major
-    # Restorative, Orthodontics, Implants") is the deductible's classCode /
-    # classDesc. Diagnostic and Preventive (class 1) listed → Yes, else No.
-    # The family deductible's own record; no family record → the individual
-    # deductible's (same box, same classes); no deductible at all → blank.
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? (user 12/22): always No on the
+    # prefill, whatever the Deductible box lists. Replaces the 12/18 reading
+    # of the box's classes (class 1 listed → Yes).
     financials = raw.get("financials") or {}
-    deductibles = _cigna_matching_records(financials.get("deductible_records") or [], network)
-    family = _plan_wide_first([r for r in deductibles if str(r.get("covers") or "").upper() == "FAM"])
-    single = _plan_wide_first([r for r in deductibles if str(r.get("covers") or "").upper() == "IND"])
-    record = (family or single or [None])[0]
-    if record:
-        desc = str(record.get("classDesc") or "").lower()
-        classes = _cigna_class_codes(record)
-        for word, name, label in (("preventive", "familyDeductibleAppliesPrev", "Family Preventative?"),
-                                  ("diagnostic", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
-            add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
-                "plan", f"financials.deductible_records[{record.get('covers')}].classCode", label)
+    for name, label in (("familyDeductibleAppliesPrev", "Family Preventative?"),
+                        ("familyDeductibleAppliesDiag", "Family Diagnostic?")):
+        out.append({"name": f"insuranceDetails.{name}", "value": "No", "level": "plan",
+                    "source": "Cigna: always No (user 12/22)", "label": label, "replace": True})
+
+    # INDIVIDUAL / FAMILY DEDUCTIBLE and their met amounts (user 12/22): the
+    # portal's amount when it states one; none on the portal → 0. An export
+    # that never read the deductibles (no deductible data at all) stays blank.
+    if "deductible_records" in financials:
+        from ...prefill import FORM_FIELDS, _money
+        for key in ("indiv_ded", "indiv_ded_paid", "family_ded", "family_ded_paid"):
+            if _money(values.get(key) or "") is None:
+                name, level = FORM_FIELDS[key]
+                out.append({"name": name, "value": "0", "level": level,
+                            "source": f"{key}: no deductible on the portal, 0 (user 12/22)",
+                            "label": key, "replace": True})
 
     # Ortho Maximum Covered — Orthodontics under the yearly maximum → Yearly;
     # its own Lifetime maximum → Lifetime.
@@ -203,7 +205,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # FAMILY MAX / FAMILY MAX USED (BPO 12/18, UAT 506642): Cigna's family
     # maximum where it lists one, else 0 / 0 (as Star's Aetna and MetLife).
-    from ...prefill import _money
+    from ...prefill import MONEY_CAP, _money
     fam = next(iter(_plan_wide_first([r for r in _cigna_matching_records(financials.get("maximum_records") or [], network)
                                       if str(r.get("covers") or "").upper() == "FAM"])), None)
     total = _money(fam.get("amount")) if fam else None
@@ -212,6 +214,18 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "maximum_records[FAM]" if total else "default 0", "label": "FAMILY MAX"})
     out.append({"name": "benefitsInfo.familyMaxUsed", "value": used or "0", "level": "appointment",
                 "source": "maximum_records[FAM].met" if used else "default 0", "label": "FAMILY MAX USED"})
+
+    # YEARLY MAX (BPO 12/22): no yearly maximum on the website, or an unlimited
+    # one ("Unlimited", "No Maximum"), is 99999, Sabrina's largest amount. A
+    # stated amount is read as before (9999999.99 is capped to 99999 by _money).
+    # An export with no maximum data at all (the crawl never read Benefit
+    # Maximums) stays blank.
+    if "maximum_records" in financials:
+        stated = _money(values.get("yearly_max") or "")
+        if stated is None:
+            out.append({"name": "insuranceDetails.yearlyMaxAmount", "value": str(MONEY_CAP), "level": "plan",
+                        "source": "no / unlimited yearly maximum: 99999", "label": "Yearly Max",
+                        "replace": True})
 
     # PRE-AUTHORIZE OVER (BPO 12/18, UAT 506642): Predetermination of Benefits,
     # "advised ... when charges exceed $200" → 200. Extension builds from 12/18

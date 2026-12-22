@@ -1382,6 +1382,35 @@ Zip "EASTERN DENTAL PREFILL UNFILLED FIELDS" (Aetna, Cigna, DD INS, DD MO, DD NJ
   - Subscriber Age: Toolkit 135, DD MO 28, DD RI 20, UCCI 10.
   - Toolkit plan name 175; DD RI family deductible 16 (11 get 150); DD NJ Age 0 on 89 cells and 17 percentages; MetLife Major 0 on 5; UCCI Expiration Date on 6.
 
+# Star Dental (ClientID 19): Cigna BPO feedback [12/22]
+
+BPO list of 12/22, Star Cigna. Fill Form, except the deductible and ortho maximum readers (`portals/cigna.py`), which the audit shares. Star only. Test: `tests/test_star_cigna_1222.py` (synthetic).
+- **Age Limit 99** on a covered code (Percentage above 0, Frequency not NC) whose age Cigna doesn't state: D1206, D1208, D1351 (`_covered_ages_99`, `COVERED_AGE_99_CARRIERS`). A stated age is kept; a Not Covered code keeps 0; a code not looked up stays blank.
+- **Are major paid at prep or seat date?** blank when D2740 is Not Covered / 0%, as MetLife (`PREP_SEAT_BLANK_CARRIERS`).
+- **Yearly Max 99999** when Cigna lists no yearly maximum or an unlimited one (`carriers/cigna/prefill.py`). An export with no maximum data at all stays blank.
+- **History with two or more dates** (D1110, D4910): Cigna's reader lists the dates one per line, and Star's `_history` split on `,` / `;` only, so such a code read as no date and got NH. It now splits on new lines too, as every other client. This applies to every Star carrier.
+- **Deductibles and met amounts:** only a description with "Calendar Year" or "Policy Year" was read. Now any IND / FAM deductible is read ("Plan Year", "Benefit Year", "Lifetime", or no description), yearly before lifetime. An ortho-only deductible is never taken (`_cigna_plan_deductible_record`).
+- **Ortho Maximum / used:** Smile's 12/09 reading is ported. Class 4 alone or with other non-general classes ("4,7", "4,5" TMJ) is the ortho record, for the maximum and the ortho deductible. A record stating no network is also read when the selected network has none.
+- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always No on the prefill. This replaces the 12/18 reading of the Deductible box's classes.
+- **Deductibles and met amounts** (user 12/22): the portal's amount where it states one; none on the portal → 0 (Individual / Family Deductible, Individual / Family Met). An export with no deductible data at all stays blank. The 3 × individual family deductible is unchanged.
+- **Open:** D9947 filled "No Frequency" / 60% where the website shows no benefit. The extension marks a code Not Covered only when Cigna's code search flags it `msgCode N`, and that flag is cached per code across patients (`cigna_description_<code>`). Needs the export to confirm.
+
+# Jefferson (ClientID 11): Cigna BPO feedback [12/22, extension 1.102]
+
+BPO list of 12/22, Jefferson Cigna, and user 12/22. Fill Form, except the deductible / ortho maximum readers and the D1206 / D1208 / D1351 fallback (`portals/cigna.py`, `carriers/cigna/rules.py`), which the audit shares. Test: `tests/test_jefferson_cigna_1222.py` (synthetic).
+- **Age Limit 99** on a covered code (Percentage above 0, Frequency not NC) with no age stated: D1206, D1208, D1351, D1354, D2991, D8090 (`_covered_ages_99`, `COVERED_AGE_99_CARRIERS`). D4341 / D4921 / D6010 keep their 12/18 rule.
+- **Subscriber Age Limit?** blank, not 0, when ortho is covered (Coverage % above 0, or D8080 / D8090 covered) and the ortho age is a number. 0 when ortho isn't covered.
+- **Dependent / Subscriber Age Limit? never NAL** on Cigna: NAL → 99 (`bpo_blanks`). Each of Cigna's `form_only` readings now runs on its own (`_safe`). One error used to drop all of them: ORTHO MAXIMUM COVERED, the ortho ages (leaving the spec's NAL) and the age rows.
+- **D1206 / D1208 / D1351 %:** D0120's %, and the Frequency & Limitations limit and age, also when the lookup gave no answer (failed, tooth needed, not looked up). Before, only a Not Covered answer did. A stated % is kept.
+- **D6069:** its own answer; else the % of D6068 / D6067 / D6066 / D6065 / D6059, the first Cigna answered (Cigna's `FORM_ONLY_SPEC`). A Not Covered D6069 stays 0.
+- **Deductibles and met amounts:** read whatever period Cigna names, as Star 12/22. They read as 0 for "Plan Year" / "Lifetime" deductibles. None on the portal → 0 (already so: `_CIGNA_ZERO_WHEN_ABSENT`).
+- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always No.
+- **Yearly Max 99999** when Cigna lists no yearly maximum or an unlimited one.
+- **Ortho maximum:** Smile's "4,7" reading ported, as Star. A "4,7" ortho maximum read as 0 before.
+- **Prep? / Seat?** blank when D2740 is Not Covered: already so since 12/18 (`bpo_blanks`); test added.
+- **ORTHO MAXIMUM COVERED, panel (extension 1.102, every client):** a plain field found by its label (`field_labels`) that isn't on the open tab is tried again on each SPECIALITIES tab, as grid cells are. Before, it was listed "not on this form" when the dropdown sat on another tab. Labels also tried: "Ortho Max Covered*", "*Ortho Maximum Covered*".
+- `tests/test_jefferson_cigna_1218.py`: ortho age 19 on a plan covering ortho now expects Subscriber blank. `tests/test_jefferson_cigna_1211.py`: Family Preventative / Diagnostic now No.
+
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
 BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to deductible") and ² ("Amount does not apply to maximum") after "Contract benefit level percentage covered by Delta Dental" on each procedure card. The extension already exports them as `applies_to_deductible` / `applies_to_maximum` (No where the marker is shown). Audit and Fill Form, Smile only. Tests: `tests/test_ddins_markers_1214_review.py` (no patient data).
