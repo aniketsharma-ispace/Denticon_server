@@ -182,7 +182,7 @@ QUESTION_LABELS: dict[str, list[str]] = {
     "D0120andD0140sharefreq?":             ["D0120 and D0140 share freq?*"],
     "FMXandPanosharefreq?":                ["FMX and Pano share freq?*"],
     "ProphyandPeriomaintenancesharefreq?": ["Prophy and Perio maintenance share freq?*"],
-    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*"],
+    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*", "Is this for Bruxism Only?*", "*Bruxism only*"],
     "SRPQuadsperday?":                     ["SRP Quads per day?*"],
 }
 ROW_LABELS: dict[str, list[str]] = {

@@ -37,7 +37,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     Relation to Insured, Plan Type, Calendar/Fiscal Year and Ortho Maximum
     Covered, from the Patient and Plan Detail and Benefit Maximums cards
     (business rules, 11/2026); Family Preventative / Diagnostic? from the
-    family deductible and a Not Covered D1510's cells (12/11).
+    family deductible and a Not Covered D1510's cells (12/11); since 12/22
+    Family Preventative / Diagnostic? are always 0 and Is this for Bruxism
+    Only? always Yes.
     """
     from .rules import _cigna_export
     from ...portals.cigna import _cigna_class_codes, _cigna_matching_records
@@ -111,15 +113,22 @@ def form_only(view: dict, values: dict) -> list[dict]:
     add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
         "financials.maximum_records", "Ortho Maximum Covered")
 
-    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? (user 12/22): always No on the
+    # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? (user 12/22): always 0 on the
     # prefill, whatever the Deductible card lists. Replaces the 12/11 reading
-    # of the family deductible's classes. (The deductibles and met amounts
-    # are already 0 when the portal lists none: portal.py
-    # _CIGNA_ZERO_WHEN_ABSENT.)
+    # of the family deductible's classes, and the first 12/22 "No" (left
+    # "Still blank" on the live form). A dropdown with no "0" takes "No"
+    # (`option_fallback`). (The deductibles and met amounts are already 0
+    # when the portal lists none: portal.py _CIGNA_ZERO_WHEN_ABSENT.)
     for name, label in (("familyDeductibleAppliesPrev", "Family Preventative?"),
                         ("familyDeductibleAppliesDiag", "Family Diagnostic?")):
-        out.append({"name": f"insuranceDetails.{name}", "value": "No", "level": "plan",
-                    "source": "Cigna: always No (user 12/22)", "label": label, "replace": True})
+        out.append({"name": f"insuranceDetails.{name}", "value": "0", "option_fallback": "No",
+                    "level": "plan", "source": "Cigna: always 0 (user 12/22)", "label": label,
+                    "replace": True})
+
+    # Is this for Bruxism Only? (user 12/22): always Yes on Cigna.
+    out.append({"question": "IsthisforBruxismOnly?", "value": "Yes", "level": "plan",
+                "source": "Cigna: always Yes (user 12/22)", "label": "Is this for Bruxism Only?",
+                "form_labels": ["Is this for Bruxism Only?*", "*Bruxism Only*"], "replace": True})
 
     # Each reading on its own (Jefferson Cigna BPO 12/22): the engine drops
     # all of form_only's cells when it raises, so one unreadable corner of an
@@ -215,8 +224,8 @@ def _star_bpo_1218(raw: dict, max_records: list, ortho_covered: bool = False) ->
                                         (Subscriber blank, not 0, when ortho
                                         is covered: BPO 12/22)
           no ortho age row           -> all three left blank
-        (Star's D8090 Yes/No, Adult Ortho Coverage and Bruxism: blank on
-        Jefferson, BPO 12/18 below.)
+        (Star's D8090 Yes/No and Adult Ortho Coverage: blank on Jefferson,
+        BPO 12/18 below. Bruxism Only: always Yes since 12/22, form_only.)
     Frequencies already stay in Cigna's months on Jefferson (1X12Months,
     1X60Months, 1XLifetime); Relation to Insured and SRP Quads stay blank by
     Jefferson's own BPO 12/17 rule.
@@ -301,7 +310,7 @@ _BLANK_QUESTIONS = (
     "D4267bedoneonthesamedayasextractions", "D4266bedoneonthesamedayasextractions",
     "IsD2740(AllCeramic/PorcelainCrown)DowngradedToD2791(BaseMetalCrown)orsimilar?",
     "Ceramic/PorcelainCrownsCovered?", "Ceramic/PorcelainCrownsdowngraded?",
-    "DoPartialDenturessharefrequencywithDentures?", "IsthisforBruxismOnly?",
+    "DoPartialDenturessharefrequencywithDentures?",
     "AreBonegraftcoveredonteeth1,16,17,32(D6104)",
     "Doesthepatienthavetohaveanimplanttreatmentplanned?(D6104)",
     "IsBonegraftcoveredonsamedayasextraction(D6104)",
@@ -322,8 +331,11 @@ _PREP_SEAT = ("AreMajorServicesPaidonPrep?", "-or-Seat?")
 # IND DIAGNOSTIC? is filled (user 12/18: Diagnostic not listed under the
 # Deductible card → No), as IND PREVENTATIVE?.
 _BLANK_FIELDS: tuple = ()
+# D4910's Yes/No is filled (user 12/22: "D4910 – Perio Maintenance – must be
+# at least 90 days after SRP" was Still blank): from D4910's %, or D4341's
+# when D4910 has none (`bpo_blanks`).
 _BLANK_CELLS = {
-    ("D4910", "covered"), ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
+    ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
     ("IsArestinCoveredSameDayasSRPs?", "history"),
     ("DoPartialDenturessharefrequencywithDentures?", "percentage"),
 }
@@ -338,15 +350,17 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
 
       * Blank: Does it share
         Freq with Routine Exams?; D0351; Pre-Molars Covered?; D2391-D2394;
-        both Arestin questions; D9310 same day; D4910's and D8040's Yes/No;
+        both Arestin questions; D9310 same day; D8040's Yes/No;
         D4266 / D4267 same day as extractions; the D2740 downgrade and both
         Ceramic / Porcelain crown questions; Partial Dentures share
-        frequency; Bruxism Only; the six bone graft questions (D6104, D7953);
+        frequency; the six bone graft questions (D6104, D7953);
         Endo / Perio / If Yes Covered as Major / Oral Surgery covered;
         Medical EOB; ortho Waiting Period (and Months); Full time student;
         Adult Ortho Coverage; D8080 and D8090 covered.
       * Are Major Services Paid on Prep? / Seat: blank when D2740 is Not
         Covered ("2740 NC - blank").
+      * Filled since 12/22 (user): D4910's Yes/No (from D4910's %, else
+        D4341's) and Is this for Bruxism Only? (always Yes, form_only).
       * Posterior composites, from a covered D2391: "Alternate benefit may
         apply" → Covered on Posterior Teeth? No, downgraded on Bicuspids Yes,
         on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not
@@ -375,6 +389,20 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
             out_grid.append(dict(g, value="99", source=f'{g.get("source")} (NAL → 99)'))
         else:
             out_grid.append(g)
+
+    # D4910's Yes/No (user 12/22): the engine answers it from D4910's %; with
+    # no % for D4910, from D4341's (perio maintenance follows SRP).
+    if not any((g["code"], g["column"]) == ("D4910", "covered") and g.get("value") for g in out_grid):
+        from ...prefill import _pct_state
+        pct = {g["code"]: g.get("value") for g in out_grid if g["column"] == "percentage"}
+        for code in ("D4910", "D4341"):
+            state = _pct_state(pct.get(code))
+            if state is not None:
+                out_grid = [g for g in out_grid if (g["code"], g["column"]) != ("D4910", "covered")]
+                out_grid.append({"code": "D4910", "column": "covered", "value": "Yes" if state else "No",
+                                 "level": "plan", "source": f"{code.lower()} coverage (user 12/22)",
+                                 "label": "D4910 covered benefit?"})
+                break
 
     d2740_nc = any(g["code"] == "D2740" and g["column"] == "frequency" and g.get("value") == "NC" for g in grid) \
         or any(g["code"] == "D2740" and g["column"] == "percentage" and str(g.get("value")) in ("0", "0%")

@@ -86,18 +86,18 @@ print("── INSURANCE DETAILS: what the live form has ──")
 check("Plan Type sent, with the form's label",
       (f["insuranceDetails.planType"]["value"], f["insuranceDetails.planType"].get("field_labels")),
       ("PPO", ["PLAN TYPE"]))
-check("Family Preventative / Diagnostic? No when the family deductible's classes leave out class 1",
+check("Family Preventative / Diagnostic? 0 when the family deductible's classes leave out class 1",
       (f["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
-       f["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("No", "No"))
+       f["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("0", "0"))
 _f1 = fields(build_prefill(payload(family_classes="1,2,3"), ""))
-# User 12/22: always No on Cigna (was Yes with class 1, blank with no family deductible).
-check("… still No when class 1 (Diagnostic and Preventive) is under it (user 12/22)",
+# User 12/22: always 0 on Cigna (No at first) (was Yes with class 1, blank with no family deductible).
+check("… still 0 when class 1 (Diagnostic and Preventive) is under it (user 12/22)",
       (_f1["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
-       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("No", "No"))
+       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("0", "0"))
 _f0 = fields(build_prefill(payload(), ""))
-check("… No without a family deductible (user 12/22)",
+check("… 0 without a family deductible (user 12/22)",
       [_f0[n]["value"] for n in sorted(_f0) if n.startswith("insuranceDetails.familyDeductibleApplies")],
-      ["No", "No"])
+      ["0", "0"])
 check("Family Preventative / Diagnostic? carry the form's labels",
       (f["insuranceDetails.familyDeductibleAppliesPrev"].get("field_labels"),
        f["insuranceDetails.familyDeductibleAppliesDiag"].get("field_labels")),

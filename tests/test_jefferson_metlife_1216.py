@@ -325,8 +325,9 @@ check("selected MetLife questions are absent from Fill Form",
        if q["question"] in metlife_question_names], [])
 check("D4910 shared-frequency question remains available",
       any(q["question"] == "D4910_Shared_Freq_Prophy" for q in r["questions"]), True)
-check("Ortho Covered stays Yes / No", [f["value"] for f in r["fields"]
-                                       if f["name"] == "benefitsInfo.orthoMaximumCovered"], ["Yes"])
+check("ORTHO MAXIMUM COVERED: Lifetime / Yearly only, never Yes / No (12/22)",
+      all(f["value"] in ("Lifetime", "Yearly") for f in r["fields"]
+          if f["name"] == "benefitsInfo.orthoMaximumCovered"), True)
 smile = copy.deepcopy(export())
 from sabrina.smile_partners.prefill import build_prefill as smile_prefill  # noqa: E402
 check("Smile's MetLife fill doesn't get Jefferson's questions",

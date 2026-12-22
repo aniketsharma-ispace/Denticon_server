@@ -152,8 +152,8 @@ f5 = fill(_unscoped)[0]
 check("ortho max with no network fields → 1500 / 300",
       (f5.get("benefitsInfo.orthoMaximumAmount"), f5.get("benefitsInfo.orthoUsedAmount")), ("1500", "300"))
 f5 = fill(export())[0]
-check("the yearly maximum is never taken as the ortho maximum",
-      f5.get("benefitsInfo.orthoMaximumAmount"), None)
+check("the yearly maximum is never taken as the ortho maximum (none: 0, user 12/22)",
+      f5.get("benefitsInfo.orthoMaximumAmount"), "0")
 
 print("── 6. YEARLY MAXIMUM NOT AVAILABLE / UNLIMITED → 99999 ──")
 check("stated $2,000 kept", f.get("insuranceDetails.yearlyMaxAmount"), "2000")
@@ -174,16 +174,16 @@ check("D0120 one date", g.get(("D0120", "history")), "03/02/2026")
 check("_history: new lines and commas", _history("06/10/2026\n01/12/2026, 2025-11-03"),
       "06/10/2026, 01/12/2026, 11/03/2025")
 
-print("── FAMILY PREVENTATIVE? / DIAGNOSTIC? ALWAYS NO (user 12/22) ──")
+print("── FAMILY PREVENTATIVE? / DIAGNOSTIC? ALWAYS 0 (user 12/22) ──")
 FAMILY_QS = ("insuranceDetails.familyDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesDiag")
 _cls1 = export()
 for rec in _cls1["financials"]["deductible_records"]:
     rec.update(classCode="1,2,3", classDesc="Diagnostic and Preventive,Basic Restorative,Major Restorative")
-check("class 1 under the deductible: still No / No", [fill(_cls1)[0].get(k) for k in FAMILY_QS], ["No", "No"])
+check("class 1 under the deductible: still 0 / 0", [fill(_cls1)[0].get(k) for k in FAMILY_QS], ["0", "0"])
 _noded = export()
 _noded["financials"]["deductible_records"] = []
 f8 = fill(_noded)[0]
-check("no deductible: No / No", [f8.get(k) for k in FAMILY_QS], ["No", "No"])
+check("no deductible: 0 / 0", [f8.get(k) for k in FAMILY_QS], ["0", "0"])
 
 print("── DEDUCTIBLES: NONE ON THE PORTAL → 0 (user 12/22) ──")
 check("no deductible on the portal: deductibles and met 0", [f8.get(k) for k in AMOUNTS], ["0", "0", "0", "0"])
@@ -197,6 +197,35 @@ del _nodata["financials"]["deductible_records"]
 # (Family Met there was already 0 before 12/22; not this rule.)
 check("no deductible data in the export at all → deductibles and individual met blank",
       [fill(_nodata)[0].get(k) for k in AMOUNTS[:3]], [None, None, None])
+
+print("── OTHER AMOUNTS: A NUMBER ON THE PORTAL IS FILLED, NONE → 0 (user 12/22) ──")
+ORTHO = ("benefitsInfo.orthoMaximumAmount", "benefitsInfo.orthoUsedAmount",
+         "benefitsInfo.orthoDedAmount", "benefitsInfo.orthoDedMetAmount")
+check("no ortho maximum / deductible on the portal → 0", [f.get(k) for k in ORTHO], ["0", "0", "0", "0"])
+fo = fill(export(ortho_max={**_lifetime, "classCode": "4", "classDesc": "Orthodontics"}))[0]
+check("a stated ortho maximum is filled (1500 / 300)", [fo.get(k) for k in ORTHO[:2]], ["1500", "300"])
+check("Yearly Max Used stated: 222.20", f.get("benefitsInfo.yearlyMaxUsed"), "222.20")
+check("no yearly maximum: Yearly Max 99999, Used 0",
+      [fill(export(annual=False))[0].get(k) for k in ("insuranceDetails.yearlyMaxAmount",
+                                                      "benefitsInfo.yearlyMaxUsed")], ["99999", "0"])
+check("no maximum data in the export at all → ortho maximum blank",
+      fill(_nofin)[0].get("benefitsInfo.orthoMaximumAmount"), None)
+
+print("── FAMILY ? LABELS; BRUXISM ONLY ALWAYS YES (user 12/22) ──")
+_r = build_prefill(export(), "")
+_fam = {x["name"]: x for x in _r["fields"]}
+FAMILY_QS = ("insuranceDetails.familyDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesDiag")
+check("Family ? carry the form's label and No as a dropdown's second choice",
+      [(_fam[k].get("field_labels", [])[:1], _fam[k].get("option_fallback")) for k in FAMILY_QS],
+      [(["FAMILY PREVENTATIVE?*"], "No"), (["FAMILY DIAGNOSTIC?*"], "No")])
+check("D9944 Bruxism only? Yes", q.get("D9944Bruxismonly?"), "Yes")
+_nc9944 = export()
+_nc9944["procedures"]["results"].append(proc("D9944", False))
+check("D9944 Bruxism only? Yes even with D9944 Not Covered", fill(_nc9944)[2].get("D9944Bruxismonly?"), "Yes")
+_bq = [x for x in _r["questions"] if x["question"] == "D9944Bruxismonly?"]
+check("Bruxism carries both wordings of the label",
+      bool(_bq) and {"D9944 Bruxism only?*", "Is this for Bruxism Only?*"} <= set(_bq[0].get("form_labels", [])),
+      True)
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

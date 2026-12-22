@@ -158,7 +158,7 @@ for classes in ("4", "4,7"):
     fo = fill(export(ortho_classes=classes))[0]
     check(f"classes {classes}: ortho max 1500 / used 300, Lifetime",
           (fo.get("benefitsInfo.orthoMaximumAmount"), fo.get("benefitsInfo.orthoUsedAmount"),
-           fo.get("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly")), ("1500", "300", "Lifetime"))
+           fo.get("benefitsInfo.orthoMaximumCovered")), ("1500", "300", "Lifetime"))
 
 print("── D1206 / D1208 / D1351 % WHEN THE LOOKUP GAVE NO ANSWER ──")
 check("Not Covered answers → D0120's 100%",
@@ -219,28 +219,50 @@ finally:
 check("one reading failing: the spec's no-limit Dependent is 99, not NAL",
       gb.get(("DependentAgeLimit?", "ageLimit")), "99")
 check("one reading failing: ORTHO MAXIMUM COVERED still Lifetime",
-      fb.get("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"), "Lifetime")
+      fb.get("benefitsInfo.orthoMaximumCovered"), "Lifetime")
 check("one reading failing: D1354 still 99", gb.get(("D1354", "ageLimit")), "99")
 
 print("── ORTHO MAXIMUM COVERED ──")
 _r = build_prefill(export(), "In")
-_omc = next(x for x in _r["fields"] if x["name"] == "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly")
-check("sent with its labels for the panel", (_omc["value"], _omc.get("field_labels", [])[:1]),
-      ("Lifetime", ["Ortho Maximum Covered*"]))
+_omc = [x for x in _r["fields"] if x["name"] == "benefitsInfo.orthoMaximumCovered"]
+check("Lifetime by name, its label as a fallback; no Yes sent to it (fill 12/22: 'kept existing')",
+      [(x["value"], x.get("field_labels", [])[:1]) for x in _omc], [("Lifetime", ["Ortho Maximum Covered*"])])
 
-print("── FAMILY PREVENTATIVE? / DIAGNOSTIC? ALWAYS NO; NO DEDUCTIBLE → 0 (user 12/22) ──")
+print("── FAMILY PREVENTATIVE? / DIAGNOSTIC? ALWAYS 0; NO DEDUCTIBLE → 0 (user 12/22) ──")
 FAMILY_QS = ("insuranceDetails.familyDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesDiag")
 _cls1 = export()
 for rec in _cls1["financials"]["deductible_records"]:
     rec.update(classCode="1,2,3", classDesc="Diagnostic and Preventive,Basic Restorative,Major Restorative")
-check("class 1 under the family deductible: still No / No",
-      [fill(_cls1)[0].get(k) for k in FAMILY_QS], ["No", "No"])
+check("class 1 under the family deductible: still 0 / 0",
+      [fill(_cls1)[0].get(k) for k in FAMILY_QS], ["0", "0"])
 _noded = export()
 _noded["financials"]["deductible_records"] = []
 fd = fill(_noded)[0]
-check("no deductible: No / No", [fd.get(k) for k in FAMILY_QS], ["No", "No"])
+check("no deductible: 0 / 0", [fd.get(k) for k in FAMILY_QS], ["0", "0"])
 check("no deductible on the portal: deductibles and met 0", [fd.get(k) for k in AMOUNTS], ["0", "0", "0", "0"])
 check("stated deductibles kept", [f.get(k) for k in AMOUNTS], ["50", "20", "150", "40"])
+_fam = {x["name"]: x for x in build_prefill(export(), "In")["fields"]}
+check("Family ? carry the form's label and No as a dropdown's second choice",
+      [(_fam[k].get("field_labels", [])[:1], _fam[k].get("option_fallback")) for k in FAMILY_QS],
+      [(["FAMILY PREVENTATIVE?*"], "No"), (["FAMILY DIAGNOSTIC?*"], "No")])
+
+print("── IS THIS FOR BRUXISM ONLY? ALWAYS YES; D4910 YES/NO FILLED (user 12/22) ──")
+check("Bruxism Only Yes", q.get("IsthisforBruxismOnly?"), "Yes")
+_d9944_nc = export()
+_d9944_nc["procedures"]["results"].append(proc("D9944", False))
+check("Bruxism Only Yes even with D9944 Not Covered", fill(_d9944_nc)[2].get("IsthisforBruxismOnly?"), "Yes")
+_bq = [x for x in build_prefill(export(), "In")["questions"] if x["question"] == "IsthisforBruxismOnly?"]
+check("Bruxism Only carries the form's label", bool(_bq) and "Is this for Bruxism Only?*" in _bq[0].get("form_labels", []), True)
+check("no D4910 or D4341 looked up: D4910 Yes/No blank (nothing to read)", g.get(("D4910", "covered")), None)
+_p = export()
+_p["procedures"]["results"].append(proc("D4910", True, "20%", "Four Per Calendar Year"))
+check("D4910 covered 80% → Yes", fill(_p)[1].get(("D4910", "covered")), "Yes")
+_p = export()
+_p["procedures"]["results"].append(proc("D4910", False))
+check("D4910 Not Covered → No", fill(_p)[1].get(("D4910", "covered")), "No")
+_p = export()
+_p["procedures"]["results"].append(proc("D4341", True, "20%", "Once Per 24 Consecutive Months"))
+check("D4910 not looked up, D4341 covered → Yes", fill(_p)[1].get(("D4910", "covered")), "Yes")
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

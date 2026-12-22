@@ -1391,11 +1391,13 @@ BPO list of 12/22, Star Cigna. Fill Form, except the deductible and ortho maximu
 - **History with two or more dates** (D1110, D4910): Cigna's reader lists the dates one per line, and Star's `_history` split on `,` / `;` only, so such a code read as no date and got NH. It now splits on new lines too, as every other client. This applies to every Star carrier.
 - **Deductibles and met amounts:** only a description with "Calendar Year" or "Policy Year" was read. Now any IND / FAM deductible is read ("Plan Year", "Benefit Year", "Lifetime", or no description), yearly before lifetime. An ortho-only deductible is never taken (`_cigna_plan_deductible_record`).
 - **Ortho Maximum / used:** Smile's 12/09 reading is ported. Class 4 alone or with other non-general classes ("4,7", "4,5" TMJ) is the ortho record, for the maximum and the ortho deductible. A record stating no network is also read when the selected network has none.
-- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always No on the prefill. This replaces the 12/18 reading of the Deductible box's classes.
-- **Deductibles and met amounts** (user 12/22): the portal's amount where it states one; none on the portal → 0 (Individual / Family Deductible, Individual / Family Met). An export with no deductible data at all stays blank. The 3 × individual family deductible is unchanged.
+- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always 0 on the prefill (first No; the live form left that "Still blank"). This replaces the 12/18 reading of the Deductible box's classes. Sent with the form's labels (`field_labels`) and No as a dropdown's second choice (`option_fallback`, extension 1.103).
+- **Deductibles and met amounts** (user 12/22): the portal's amount where it states one; none on the portal → 0 (Individual / Family Deductible, Individual / Family Met, Ortho Deductible / Met). An export with no deductible data at all stays blank. The 3 × individual family deductible is unchanged.
+- **Ortho Maximum / Used and Yearly Max Used** (user 12/22: "if there is an empty then take 0"): the portal's amount, else 0. An export with no maximum data at all stays blank. Yearly Max itself is 99999 (above).
+- **D9944 Bruxism only?** (user 12/22): always Yes on Cigna, whatever D9944's lookup says (was Yes / No from it, blank when not looked up). Its labels now also take "Is this for Bruxism Only?" (every Star carrier).
 - **Open:** D9947 filled "No Frequency" / 60% where the website shows no benefit. The extension marks a code Not Covered only when Cigna's code search flags it `msgCode N`, and that flag is cached per code across patients (`cigna_description_<code>`). Needs the export to confirm.
 
-# Jefferson (ClientID 11): Cigna BPO feedback [12/22, extension 1.102]
+# Jefferson (ClientID 11): Cigna BPO feedback [12/22, extension 1.103]
 
 BPO list of 12/22, Jefferson Cigna, and user 12/22. Fill Form, except the deductible / ortho maximum readers and the D1206 / D1208 / D1351 fallback (`portals/cigna.py`, `carriers/cigna/rules.py`), which the audit shares. Test: `tests/test_jefferson_cigna_1222.py` (synthetic).
 - **Age Limit 99** on a covered code (Percentage above 0, Frequency not NC) with no age stated: D1206, D1208, D1351, D1354, D2991, D8090 (`_covered_ages_99`, `COVERED_AGE_99_CARRIERS`). D4341 / D4921 / D6010 keep their 12/18 rule.
@@ -1404,12 +1406,15 @@ BPO list of 12/22, Jefferson Cigna, and user 12/22. Fill Form, except the deduct
 - **D1206 / D1208 / D1351 %:** D0120's %, and the Frequency & Limitations limit and age, also when the lookup gave no answer (failed, tooth needed, not looked up). Before, only a Not Covered answer did. A stated % is kept.
 - **D6069:** its own answer; else the % of D6068 / D6067 / D6066 / D6065 / D6059, the first Cigna answered (Cigna's `FORM_ONLY_SPEC`). A Not Covered D6069 stays 0.
 - **Deductibles and met amounts:** read whatever period Cigna names, as Star 12/22. They read as 0 for "Plan Year" / "Lifetime" deductibles. None on the portal → 0 (already so: `_CIGNA_ZERO_WHEN_ABSENT`).
-- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always No.
+- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always 0 (first No; the live form left that "Still blank"). A dropdown with no 0 takes No (`option_fallback`, extension 1.103).
+- **Is this for Bruxism Only?** (user 12/22): always Yes (no longer in `_BLANK_QUESTIONS`).
+- **D4910 – Perio Maintenance – must be at least 90 days after SRP** (its Yes/No; user 12/22: Still blank): filled, Yes when D4910 is covered above 0%, No when Not Covered; D4341's when D4910 has no % (no longer in `_BLANK_CELLS`). Neither looked up: blank.
 - **Yearly Max 99999** when Cigna lists no yearly maximum or an unlimited one.
 - **Ortho maximum:** Smile's "4,7" reading ported, as Star. A "4,7" ortho maximum read as 0 before.
 - **Prep? / Seat?** blank when D2740 is Not Covered: already so since 12/18 (`bpo_blanks`); test added.
+- **ORTHO MAXIMUM COVERED is `benefitsInfo.orthoMaximumCovered`** (fill of 12/22: "Is Orthodontics a Covered Benefit?: kept existing (Lifetime (portal: Yes))"): that input is the Lifetime / Yearly dropdown, as on Smile's and Star's forms. Cigna's Lifetime / Yearly goes to it by name; a Yes / No is never sent there (`_ortho_covered_field`). This reverses the 12/15 UCCI reading, which took it for "Is Orthodontics a Covered Benefit?".
 - **ORTHO MAXIMUM COVERED, panel (extension 1.102, every client):** a plain field found by its label (`field_labels`) that isn't on the open tab is tried again on each SPECIALITIES tab, as grid cells are. Before, it was listed "not on this form" when the dropdown sat on another tab. Labels also tried: "Ortho Max Covered*", "*Ortho Maximum Covered*".
-- `tests/test_jefferson_cigna_1218.py`: ortho age 19 on a plan covering ortho now expects Subscriber blank. `tests/test_jefferson_cigna_1211.py`: Family Preventative / Diagnostic now No.
+- `tests/test_jefferson_cigna_1218.py`: ortho age 19 on a plan covering ortho now expects Subscriber blank. `tests/test_jefferson_cigna_1211.py`: Family Preventative / Diagnostic now 0. `tests/test_jefferson_cigna_1218.py`: D4910's Yes/No and Bruxism Only no longer blank. `tests/test_jefferson_1215.py`, `tests/test_jefferson_metlife_1216.py`: `benefitsInfo.orthoMaximumCovered` holds Lifetime / Yearly only.
 
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
