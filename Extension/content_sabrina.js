@@ -52,7 +52,8 @@
                          "24": "Willis Dentistry",
                          "7": "Affinity Dental",
                          "20": "Chord SDP",
-                         "27": "Park Place Dental" };
+                         "27": "Park Place Dental",
+                         "18": "Dentologie" };
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -113,7 +114,9 @@
                           // Chord SDP (12/21): "Chord SDP", "Chord Dental".
                           [/^chord(\s+(sdp|dental))?(\s*-?\s*test)?$/i, "20"],
                           // Park Place Dental (12/21): "Park Place Dental", "Park Dental".
-                          [/^park(\s+place)?(\s+dental)?(\s+group)?(\s*-?\s*test)?$/i, "27"]];
+                          [/^park(\s+place)?(\s+dental)?(\s+group)?(\s*-?\s*test)?$/i, "27"],
+                          // Dentologie (12/21).
+                          [/^dentologie(\s+dental)?(\s*-?\s*test)?$/i, "18"]];
   function clientByHeader() {
     for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
       if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
@@ -180,18 +183,8 @@
     }
     return rows;
   }
-  function ddNjSmilePartnersMismatchMessage(carrier, clientId) {
-    if (String(carrier || "").toLowerCase() !== "delta_dental_nj" ||
-        String(clientId || "") !== "26") {
-      return null;
-    }
-    return "DETAILS MISMATCH: Patient details on Sabrina and Delta Dental NJ differ. Review Details to Check before saving.";
-  }
   if (typeof window.__IAP_SABRINA_TEST_HOOK__ === "function") {
-    window.__IAP_SABRINA_TEST_HOOK__({
-      identityMismatchDetails,
-      ddNjSmilePartnersMismatchMessage,
-    });
+    window.__IAP_SABRINA_TEST_HOOK__({ identityMismatchDetails });
     return;
   }
   // The Fill Form page itself, whether or not its sections are open yet.
@@ -978,6 +971,7 @@
                 <option value="affinity">Affinity Dental</option>
                 <option value="chord">Chord SDP</option>
                 <option value="park_dental">Park Place Dental</option>
+                <option value="dentologie">Dentologie</option>
               </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
@@ -1408,10 +1402,7 @@
           rows.push({ label: "Patient identity", status: "mismatch", value: r.error || "Patient details differ." });
         }
         showDetails(rows, { carrier: mismatch.carrier }, { onlyMismatches: true });
-        const mismatchMessage = ddNjSmilePartnersMismatchMessage(mismatch.carrier, clientId);
-        return mismatchMessage
-          ? say(mismatchMessage, "warn")
-          : say(`${r.error} Mismatch details are listed under Details to Check.`, "err");
+        return say(`${r.error} Mismatch details are listed under Details to Check.`, "err");
       }
       return say(r.error, "err");
     }
@@ -1425,10 +1416,6 @@
     const portalDob = normDate(c.patient_dob);
     const dobKnown = !!(portalDob && dob);
     const dobSame = dobKnown && portalDob === dob;
-    const identityMismatchMessage = ddNjSmilePartnersMismatchMessage(
-      prefill.carrier,
-      prefill.sabrina_client_id || clientId
-    );
     if ((dobKnown && !dobSame) || (!memberSame && !dobSame)) {
       if (String(prefill.carrier || "").toLowerCase() === "delta_dental_nj") {
         const rows = identityMismatchDetails(memberId, dob, c.member_id, c.patient_dob);
@@ -1442,7 +1429,6 @@
         }
         showDetails(rows, prefill, { onlyMismatches: true });
       }
-      if (identityMismatchMessage) return say(identityMismatchMessage, "warn");
       const family = memberSame && dobKnown
         ? ` (born ${dob}): another family member on the same member ID. Scrape this patient on the portal first.`
         : ".";
@@ -1488,13 +1474,15 @@
     }
     // Star Dental's SPECIALITIES tabs: only the open one is on the page.
     // Jefferson's form (12/03) is tried the same way; a form without tabs
-    // just lists the cells it could not find.
+    // just lists the cells it could not find. Dentologie (12/22): its
+    // Endodontics / Periodontics / Oral Surgery % stayed blank until its
+    // ClientID was added here.
     let tabsNote = "";
     // Jefferson: every tab, for a copy of a filled row too (12/14).
     const copies = String(prefill.sabrina_client_id) === "11";
     // Star: every tab, to list its blank cells under Details too (BPO 12/18).
     const scanBlanks = String(prefill.sabrina_client_id) === "19";
-    if (["19", "11", "17", "23", "16", "12", "24", "7"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length) || scanBlanks)) {
+    if (["19", "11", "17", "23", "16", "12", "24", "7", "18"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length) || scanBlanks)) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
       const { opened, seen } = await fillOnTabs(log, copies, scanBlanks);
@@ -1560,11 +1548,7 @@
     const blank = showDetails(log, prefill);
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
-    if (identityMismatchMessage && !memberSame) {
-      say(identityMismatchMessage, "warn");
-    } else {
-      say(text, n("no matching option") || !memberSame || wrongClient || blank ? "warn" : "ok");
-    }
+    say(text, n("no matching option") || !memberSame || wrongClient || blank ? "warn" : "ok");
     // Sabrina ticks checkboxes late, with no event the list listens for: look again.
     setTimeout(recheckDetails, 1500);
   }
