@@ -1382,6 +1382,26 @@ Zip "EASTERN DENTAL PREFILL UNFILLED FIELDS" (Aetna, Cigna, DD INS, DD MO, DD NJ
   - Subscriber Age: Toolkit 135, DD MO 28, DD RI 20, UCCI 10.
   - Toolkit plan name 175; DD RI family deductible 16 (11 get 150); DD NJ Age 0 on 89 cells and 17 percentages; MetLife Major 0 on 5; UCCI Expiration Date on 6.
 
+# Pearl Street (ClientID 16): yes/no rows from what the website states; DD RI family deductible 3 x individual [12/22]
+
+User 12/22: Pearl Street DD RI stayed at 78% filled after the 12/16 fixes, because nothing had changed for it since 12/17. The user first chose the DD RI family deductible, then "fill what the website states for every Pearl carrier" for the yes/no (C) rows, reversing Madhu's 12/15 blank rule **for Pearl Street only** (Marquee keeps its yes/no rows blank, user 12/22). A row the website doesn't state stays blank. Fill Form only; the audit reads none of these rows. Code: `sabrina/pearl_street/prefill.py` (`_website_answers`, `_covered_answers`), each carrier's own reading in `sabrina/pearl_street/carriers/<carrier>/prefill.py`. Tests: `tests/test_pearl_yesno_1222.py`, `tests/test_pearl_ddri_family_1222.py` (synthetic); Madhu's `tests/test_pearl_street_1215.py` checks updated.
+
+- **FAMILY DEDUCTIBLE:$ (DD RI):** 3 x the individual deductible when the portal lists only an individual one (or a family one of $0), as Smile's DD RI; FAMILY DEDUCTIBLE MET? follows from the amounts. A stated family deductible is kept. `carriers/delta_dental_ri/portal.py`, which the audit reads too.
+- **Does Missing Tooth Clause Apply? (CDQ1101):** each carrier's clause reading (DD NJ its own).
+- **Are Major Services Paid on Prep? / -or- Seat?:** the paid-on date the website gives (Seat / delivery → Prep No, Seat Yes; Prep → Yes / No). DD RI, MetLife, Toolkit.
+- **Are crowns (D2740) downgraded? and Are D2620 / D2630 / D2642 / D2643 Downgraded?:** the carrier's crown reading first; else the code's own downgrade wording → Yes; the code listed with a % or Not Covered and no downgrade wording → No (the 12/16 UCCI / Toolkit fill reports: "50%, no alternate benefit listed on the code -> No"). Carriers with no downgrade field (Guardian, MetLife codes, DD MO) and codes the website doesn't list → blank.
+- **Are Composite Fillings Covered on Posterior Teeth?:** D2391-D2394 covered → Yes, Not Covered / 0 → No.
+- **Deductible applies to D0210?:** D0210's own deductible wording, else the plan's Deductible Applies to Diagnostic.
+- **Is Endodontic / Periodontic Treatment / Oral Surgery a Covered Benefit?** and the Covered cells of D0431, D1354, D4381 and PAs: from the codes' coverage.
+- **If Yes Covered as Major?:** D4260 at the Major % (Basic differs) → Yes; any other % → No; Basic = Major → blank.
+- **IS ORTHO A COVERED BENEFIT?** (sent as `benefitsInfo.orthoMaximumCovered` with its label) and **Is D8670 … adult dentition a covered benefit?:** from the ortho codes' coverage, the ortho maximum and the ortho age (Subscriber Age Limit 0 → adult No).
+- **D0150 and D0120 share the same Freq? / Does D0150/D0120 share frequency with D0140? / D4910_Shared_Freq_Prophy:** the codes' limitations naming each other or one group limit (Aetna's shared-frequency list, DD NJ "Similar Procedures", DD INS / Toolkit wording); DD RI from its benefit lines (separate lines → No), UCCI from its limitation text, MetLife from its provisions / footnote.
+- **Pre-Molars Covered?:** D1351's wording only (premolars / bicuspids → Yes; molars only or "Not covered" → No). D1351 merely at 0% answers nothing (it can be an age limit).
+- **Does the Birthday rule apply?:** only where the website states the benefit order (Toolkit, UCCI).
+- **Left blank (no carrier states them):** OON benefits, same-day treatment with D0140, Medical EOB for oral surgery, bruxism only (D9944), Mode of Payment, Ortho Payment Timing.
+- **Form input names:** only CDQ1101 is known on Pearl's form; every other row goes out with its label patterns for the panel's label search. The first real fill report shows whether any row fails to land.
+- **Stored scrapes** (2,583, Pearl Street, master against this change): no new errors; every Pearl fill gains yes/no rows (about 12-19 cells per fill; Aetna 12, Cigna 12, DD INS 18, DD RI 19, Toolkit 18, UCCI 16, MetLife 16). Outside the yes/no rows only DD RI changes: family deductible blank → 150 on 12, blank → 0 on 6 (individual $0); FAMILY DEDUCTIBLE MET? blank → No on 12.
+
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
 BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to deductible") and ² ("Amount does not apply to maximum") after "Contract benefit level percentage covered by Delta Dental" on each procedure card. The extension already exports them as `applies_to_deductible` / `applies_to_maximum` (No where the marker is shown). Audit and Fill Form, Smile only. Tests: `tests/test_ddins_markers_1214_review.py` (no patient data).

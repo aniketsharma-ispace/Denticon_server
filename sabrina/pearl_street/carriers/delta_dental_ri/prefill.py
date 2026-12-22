@@ -64,6 +64,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _frequency_not_available(view, values)
     out += _not_covered_cells(view, values)
     out += _no_ortho_amounts(view, values)
+    out += _website_questions_1222(view)
     return out
 
 
@@ -268,3 +269,53 @@ def _no_ortho_amounts(view: dict, values: dict) -> list[dict]:
             for key, name, label in (("ortho_max", "benefitsInfo.orthoMaximumAmount", "Lifetime Maximum $"),
                                      ("ortho_max_paid", "benefitsInfo.orthoUsedAmount", "Ortho Used Amount"))
             if not str(values.get(key) or "").strip()]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# DD RI states a code's deductible as "deductible_applies".
+FORM_ONLY_SPEC = [
+    {"key": "q_d0210_ded", "label": "D0210 · deductible", "kind": "text", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "deductible_applies", "D0210")},
+]
+
+
+def _q_shares_line(procedures: dict, code_a: str, code_b: str) -> str | None:
+    """
+    DD RI prints each limit once, on a benefit line ("Oral exam: Twice per
+    calendar year"), and the export records which line a code's limit is read
+    from (frequency_source). Two paid codes on one line share it → Yes; on two
+    lines → No (Riccobene's reading, 12/15). A code not paid, or with no line,
+    settles nothing.
+    """
+    from .portal import _pays
+    a, b = procedures.get(code_a), procedures.get(code_b)
+    if not (a and b and _pays(a.get("coverage_percentage")) and _pays(b.get("coverage_percentage"))):
+        return None
+    line_a, line_b = (str(p.get("frequency_source") or "").strip().lower() for p in (a, b))
+    if not line_a or not line_b:
+        return None
+    return "Yes" if line_a == line_b else "No"
+
+
+def _website_questions_1222(view: dict) -> list[dict]:
+    """The exam and prophy sharing rows, from the benefit line each code's limit is on."""
+    procs = _procedures(view)
+    out = []
+    for key, value, source in (
+            ("exam_share", _q_shares_line(procs, "D0120", "D0150"), "D0120 / D0150 benefit line"),
+            ("exam_d0140_share", _q_shares_line(procs, "D0150", "D0140") or _q_shares_line(procs, "D0120", "D0140"),
+             "D0150 / D0120 / D0140 benefit line")):
+        if value:
+            out.append({"question": key, "value": value, "level": "plan", "source": source})
+    prophy = _q_shares_line(procs, "D1110", "D4910")
+    if prophy:
+        out.append({"code": "Sabrina007", "column": "covered", "value": prophy, "level": "plan",
+                    "source": "D1110 / D4910 benefit line", "label": "D4910_Shared_Freq_Prophy"})
+    return out

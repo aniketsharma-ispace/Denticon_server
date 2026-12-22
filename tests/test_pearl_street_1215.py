@@ -75,7 +75,8 @@ _src = open(os.path.join(HERE, "test_jefferson_prefill_1207.py"), encoding="utf-
 _ns = {"os": os, "HERE": HERE, "sys": sys, "import_module": import_module}
 exec(_src[_src.index("_src = open("):_src.index("# Names other clients' forms")], _ns)
 EXPORTS = _ns["EXPORTS"]
-QUESTIONS = set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
+QUESTIONS = (set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
+             | set(getattr(RP, "WEBSITE_QUESTION_NAMES", {}).values()))   # 12/22 yes/no rows
 results = {}
 for carrier, (export, network) in EXPORTS.items():
     r = build_prefill(export, network)
@@ -93,21 +94,29 @@ for carrier, (export, network) in EXPORTS.items():
 ae = {(g["code"], g["column"]): g["value"] for g in results["aetna"]["grid"]}
 check("Aetna: D0120 Frequency / % / History on its own row",
       [ae.get(("D0120", c)) for c in ("frequency", "percentage", "history")], ["2X1Year", "100%", "03/04/2026"])
-check("no C question and no Covered cell on any carrier, but Aetna's Missing Tooth (Mad 12/21)",
-      {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
-       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])},
-      {"aetna": (["CDQ1101"], [])})
+# User 12/22 ("fill what the website states for every Pearl carrier") reverses
+# Madhu's 12/15 blank C questions for Pearl Street: each is Yes / No from what
+# the website states (tests/test_pearl_yesno_1222.py checks the readings).
+check("C questions and Covered cells: Yes / No only, on Pearl Street's own rows (user 12/22)",
+      sorted({(c, x.get("question") or x.get("code"), x["value"]) for c, r in results.items()
+              for x in r["questions"] + [g for g in r["grid"] if g["column"] == "covered"]
+              if x["value"] not in ("Yes", "No")}), [])
+check("Aetna's Missing Tooth still Yes (Mad 12/21)",
+      [q["value"] for q in results["aetna"]["questions"] if q["question"] == "CDQ1101"], ["Yes"])
 # 12/16 fill reports: rows naming two codes are filled from what their codes
 # state alike (D2930/D2931, D9910/D9911, the denture pairs; blank when they
 # differ), and the PAs row off D0220, else D0230. Not from anything else.
 check("rows with two codes: only from their own codes (pair_<code>, PAs off D0220 / D0230) (12/16)",
       sorted({str(g["source"]) for r in results.values() for g in r["grid"]
               if (g["code"] in ("D2930", "D9910", "D0220") or "/" in g["code"])
-              and not str(g["source"]).startswith(("pair_", "pas_d0220_d0230"))}),
+              and not str(g["source"]).startswith(("pair_", "pas_d0220_d0230", "d0220 coverage"))}),
       [])
-check("no IS ORTHO A COVERED BENEFIT? and no CALENDAR/FISCAL YEAR (C / not on the form)",
-      {c for c, r in results.items() for f in r["fields"]
-       if f["name"] in ("benefitsInfo.orthoMaximumCovered", "insuranceDetails.calendarorfiscal")}, set())
+check("no CALENDAR/FISCAL YEAR (not on the form)",
+      {c for c, r in results.items() for f in r["fields"] if f["name"] == "insuranceDetails.calendarorfiscal"}, set())
+check("IS ORTHO A COVERED BENEFIT? (orthoMaximumCovered): Yes / No only, found by its label (user 12/22)",
+      sorted({(c, f["value"], tuple(f.get("field_labels") or ())) for c, r in results.items() for f in r["fields"]
+              if f["name"] == "benefitsInfo.orthoMaximumCovered"
+              and (f["value"] not in ("Yes", "No") or not f.get("field_labels"))}), [])
 check("OON benefits under Pearl Street's name (oonBenefits), never planHasOonBenefits",
       {c for c, r in results.items() for f in r["fields"] if f["name"] == "insuranceDetails.planHasOonBenefits"}, set())
 check("each row from its own code: no D1510 on D1516-less rows, no D0272 on D0274",
@@ -148,8 +157,9 @@ check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Ci
        if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
-check("no ORTHO MAXIMUM COVERED (not on Pearl Street's form)",
-      {c for c, (f, q, g) in sent.items() if "benefitsInfo.orthoMaximumCovered" in f}, set())
+check("no ORTHO MAXIMUM COVERED amount: only IS ORTHO A COVERED BENEFIT? Yes / No (user 12/22)",
+      {c: f["benefitsInfo.orthoMaximumCovered"] for c, (f, q, g) in sent.items()
+       if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Yes", "No")}, {})
 check("no PRE-AUTHORIZE OVER (no carrier states it; Smile's was a fixed table)",
       {c for c, (f, q, g) in sent.items() if "insuranceDetails.preAuthRequiredAmount" in f}, set())
 
@@ -179,8 +189,9 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 16 → Pearl Street's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "pearl_street", 16))
-check("…and only Aetna's Missing Tooth among the questions (Mad 12/21)",
-      [(q["question"], q["value"]) for q in body.get("questions") or []], [("CDQ1101", "Yes")])
+check("…with Aetna's Missing Tooth Yes (Mad 12/21) and only Yes / No answers (user 12/22)",
+      (("CDQ1101", "Yes") in [(q["question"], q["value"]) for q in body.get("questions") or []],
+       {q["value"] for q in body.get("questions") or []} <= {"Yes", "No"}), (True, True))
 
 print("all passed" if not _failed else f"{_failed} failed")
 sys.exit(1 if _failed else 0)
