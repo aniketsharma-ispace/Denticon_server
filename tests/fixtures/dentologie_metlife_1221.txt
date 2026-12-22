@@ -1,0 +1,298 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Dentologie- Bucktown
+Provider Name 
+Test Provider
+Provider Speciality 
+DENTIST
+Appointment Date 
+12/08/2026 09:00 PM
+Patient/Subscriber Information
+Patient Name 
+Jane Sample
+Date of Birth 
+02/03/1990
+Member ID# 
+000111222
+Relation to Subscriber 
+Dependent
+Subscriber Name 
+John Sample
+Date of Birth 
+04/05/1988
+SSN# 
+Insurance Information
+Insurance Name 
+MetLife
+Insurance Plan Name 
+2000/50/100/80/60
+Group Name 
+TEST EMPLOYER
+Group Number 
+123456
+Fee Schedule 
+Insurance Address 
+PO BOX 981282, El Paso, TX - 
+79998
+Insurance Phone 
+8776383379
+Payor ID 
+65978
+In Network 
+In
+Patient Eff Date 
+Eligibility Term Date 
+Does plan has OON Benefits? 
+Yes
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+Coverage
+Yearly Maximum 
+2000
+Paid to Date 
+Individual Deductible 
+50
+Paid to Date 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+Pre-Authorize Over $ 
+300
+Pre-Auth Required 
+Suggested
+Coordination of Benefits 
+Standard
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+60%
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+General Breakdown
+Diagnostic (D0220)%
+100%
+D0220 and D0230 PA's
+100%
+Yes
+Does Missing Tooth Clause Apply?
+No
+Are major paid at prep or seat date?
+Seat
+D2391 downgraded to D2140?
+80%
+No
+D2392 downgraded to D2150?
+80%
+No
+D2393 downgraded to D2160?
+80%
+No
+D2394 downgraded to D2161?
+80%
+No
+Is D2740 Downgraded? and to what code?
+Yes
+$2791
+D2961
+1X5Years
+60%
+D6740
+60%
+D5925
+0
+D9223(Deep Sedation/General Aesthesia)
+80%
+D4267
+80%
+Analgesia/Nitrous D9230 %
+0
+Full mouth debridement D4355
+1XLifetime
+80%
+D5810
+0
+D4381 Arestine
+80%
+Yes
+Scaling in presence of Gingival Inflammation D4346 %
+2X1Year
+100%
+D9945 Occlusal Guard
+No 
+Frequency
+60%
+Is this for Bruxism Only?
+Yes
+D0150 Exams
+2X1Year
+Periodic Exam D0120
+2X1Year
+Limited Exam D0140
+2X1Year
+D1510 Space Maintainer Fixed Unilateral
+No 
+Frequency
+100%
+14
+D1110 Prophylaxis
+2X1Year
+D0210 Full Mouth Xray
+1X60Months
+100%
+Yes
+D0330 Panoramic Xray
+1X60Months
+D0274 Bitewings
+2X1Year
+D1351 Sealants
+2X19Years
+19
+Pre-Molars Covered?
+No
+D1208 Fluoride
+1X1Year
+100%
+19
+DD4341 Scaling & Root Planning
+1X24Months
+80%
+2
+Perio Maintenance D4910 %
+80%
+Yes
+D4910 Combined with D1110?
+80%
+Yes
+D9310 Consultation
+2X1Year
+80%
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Replacment Frequency: Crown(D2740)
+1X5Years
+60%
+D6057 (Abutment)
+No 
+Frequency
+60%
+Implant Crown/Bridge (D6058) %
+1X5Years
+60%
+Core Buildup (D2950) %
+No 
+Frequency
+60%
+D5511 %
+No 
+Frequency
+80%
+Fillings (D2391)
+No 
+Frequency
+80%
+Bridges (D6250)
+1X5Years
+60%
+Dentures(D5110)
+1X5Years
+60%
+Partials(D5120)
+1X5Years
+60%
+Endodontics
+Is Endodontic Treatment a Covered Benefit?
+Yes
+D3110
+60%
+D3120
+80%
+D3220
+80%
+D3320 Endodontic therapy, bicuspid tooth
+60%
+D3330 Endodontic therapy, molar
+60%
+Periodontics
+Is Periodontic Treatment a Covered Benefit?
+Yes
+D0180 Comprehensive periodontal evaluation
+100%
+D4260 Guided tissue regeneration ? resorbable barrier, per 
+site %
+80%
+D4266
+80%
+D4277
+80%
+D6010
+60%
+OralSurgery
+Is Oral Surgery a Covered Benefit?
+Yes
+Is a Medical EOB Required to Process Oral Surgery Claims
+Yes
+D7140 Extraction, erupted tooth or exposed root %:
+80%
+D7210 Extraction, erupted tooth requiring removal of bone 
+and/or sectioning of tooth %:
+80%
+D7220 Removal of impacted tooth soft tissue %:
+80%
+D7241
+80%
+D7310
+80%
+D7953 Bone replacement graft for ridge preservation ? per 
+site %:
+60%
+Orthodontics
+Coverage
+50%
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Ortho Used Amount
+Ortho Ded Met Amount
+Orthodontics Deductible Amount
+Lifetime Maximum
+Full Time Student Age Limit
+26
+Is Orthodontics A Covered Benefit?
+Subscriber Age Limit?
+NAL
+Dependent Age Limit?
+NAL
+Is D8090 Comprehensive orthodontic treatment of the adult 
+dentition a covered benefit?
+Yes
+Payment Timing
+M
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 11/30/2026 06:43:42
+

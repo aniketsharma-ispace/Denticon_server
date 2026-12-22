@@ -55,7 +55,7 @@ CLIENTS = {
     15: ("Beacon Dental", ["Beacon Dental"], None),
     16: ("Pearl Street Dental Partners", ["Pearl Street Dental"], "pearl_street"),
     17: ("Riccobene Brush and Floss", ["Riccobene Dental"], "riccobene"),
-    18: ("Dentologie", ["Dentologie"], None),
+    18: ("Dentologie", ["Dentologie"], "dentologie"),
     20: ("Chord SDP", ["Chord Dental"], "chord"),
     21: ("Henritze Dental Group", ["Henritze Dental"], None),
     23: ("Eastern Dental", ["Eastern Dental"], "eastern"),

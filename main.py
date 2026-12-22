@@ -218,6 +218,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 27,
     },
+    "dentologie": {
+        "label":    "Dentologie",
+        "system":   "Sabrina",
+        "package":  "sabrina.dentologie",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/dentologie/prefill.py (12/21), from the
+        # "Dentologie" tab and the live Fill Form (five tabs).
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 18,
+    },
 }
 
 # What each capability is called in an error the user will read.

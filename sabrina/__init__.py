@@ -6,6 +6,7 @@ The Sabrina clients — one folder each.
       star_dental/      Star Dental      (Sabrina ClientID 19)
       jefferson/        Jefferson        (Sabrina ClientID 11)
       park_dental/      Park Dental
+      dentologie/       Dentologie       (Sabrina ClientID 18)
 
 Every client folder has the same shape and keeps all of its own logic:
 
