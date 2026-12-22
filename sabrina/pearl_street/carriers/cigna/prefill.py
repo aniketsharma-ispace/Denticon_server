@@ -141,3 +141,19 @@ def _d1510_not_covered(raw: dict) -> list[dict]:
              "source": "procedures.results[D1510] (Not a covered service)", "label": f"{label} · {name}"}
             for column, value, name in (("percentage", "0", "Percentage"), ("frequency", "NC", "Frequency"),
                                         ("history", history, "History"))]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# Cigna's alternate benefit is a field of its own.
+FORM_ONLY_SPEC = [
+    {"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_cigna_alternate_benefit", code)}
+    for code in ("D2620", "D2630", "D2642", "D2643", "D2740")
+]

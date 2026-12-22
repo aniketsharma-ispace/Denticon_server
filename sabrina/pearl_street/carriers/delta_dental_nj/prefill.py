@@ -215,3 +215,18 @@ def _no_ortho_deductible(raw: dict) -> list[dict]:
              "source": "eligible_benefits[Orthodontics].deductible (No)", "label": label}
             for name, label in (("benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
                                 ("benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount"))]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# DD NJ's missing-tooth reader is its own (Neha, PR #81).
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "_missing_tooth"},
+]

@@ -136,6 +136,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
     out += _fill_report_1216(view, export, meta, values)
+    out += _website_questions_1222(view, export)
     return out
 
 
@@ -227,4 +228,76 @@ def _fill_report_1216(view: dict, export: dict, meta: dict, values: dict) -> lis
         age = _subscriber_ortho_age(export)
         if age:
             out += subscriber_age_cell(age, "procedures.D8080.policy_details (Canceled Enrollment)")
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# UCCI prints a code's alternate benefit and deductible in fields of its own.
+FORM_ONLY_SPEC = [
+    *[{"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "_ucci_limitations", code)}
+      for code in ("D2620", "D2630", "D2642", "D2643", "D2740")],
+    {"key": "q_d0210_ded", "label": "D0210 · deductible", "kind": "text", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "_ucci_applies_to_deductible", "D0210")},
+    {"key": "q_lim_d1351", "label": "D1351 · limitation", "kind": "text", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "_ucci_limitations", "D1351")},
+]
+
+# A frequency the code's limitations state ("2X12Months"), not NOT COVERED or
+# "Frequency not available" (Riccobene's UCCI reading, 12/16).
+_Q_STATED_FREQUENCY = re.compile(r"^\d+X\d*\s*[A-Za-z]+$")
+
+
+def _q_procedures(view: dict) -> dict:
+    rows = ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+    return {str(p.get("procedure_code") or "").upper(): p for p in rows if isinstance(p, dict)}
+
+
+def _q_shares(proc: dict | None, codes: tuple[str, ...]) -> str | None:
+    """Yes when the code's frequency group (the related procedures UCCI lists
+    under its limitation) holds any of `codes`, No when it leaves them out;
+    None when the code states no frequency (Riccobene, 12/16)."""
+    if not proc or not _Q_STATED_FREQUENCY.match(str(proc.get("frequency_limit") or "").strip()):
+        return None
+    group = {str(c).upper() for c in proc.get("_ucci_history_codes") or []}
+    return "Yes" if group & set(codes) else "No"
+
+
+def _website_questions_1222(view: dict, export: dict) -> list[dict]:
+    """
+    D0150 / D0120 share frequency?, … with D0140?, D4910_Shared_Freq_Prophy
+    ("In Addition To Routine Prophylaxis" → No; "In Combination With Routine
+    Cleanings" → Yes; else D4910's group), and Does the Birthday rule apply?
+    ("COB Benefit Order ~ Birthday Rule ~ Will Apply" → Yes).
+    """
+    procs = _q_procedures(view)
+    out = []
+
+    def question(key, value, source):
+        if value in ("Yes", "No"):
+            out.append({"question": key, "value": value, "level": "plan", "source": source})
+
+    question("exam_share", _q_shares(procs.get("D0120"), ("D0150",)) or _q_shares(procs.get("D0150"), ("D0120",)),
+             "D0120 / D0150 related procedures")
+    question("exam_d0140_share", _q_shares(procs.get("D0140"), ("D0120", "D0150")), "D0140 related procedures")
+    perio = procs.get("D4910")
+    lines = " ".join(str(line) for line in (perio or {}).get("_ucci_limitations") or [])
+    prophy = ("No" if perio and re.search(r"in\s+addition\s+to\s+routine\s+prophylaxis", lines, re.I)
+              else "Yes" if perio and re.search(r"in\s+combination\s+with\s+routine\s+cleanings", lines, re.I)
+              else _q_shares(perio, ("D1110", "D1120")))
+    if prophy:
+        out.append({"code": "Sabrina007", "column": "covered", "value": prophy, "level": "plan",
+                    "source": "D4910 related procedures", "label": "D4910_Shared_Freq_Prophy"})
+    for line in (export or {}).get("coordination_and_other_benefits") or []:
+        m = re.search(r"benefit\s+order\W+birthday\s+rule\W+will\s+(not\s+)?apply", str(line), re.I)
+        if m:
+            question("birthday_rule", "No" if m.group(1) else "Yes", "coordination_and_other_benefits")
+            break
     return out

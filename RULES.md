@@ -1382,39 +1382,25 @@ Zip "EASTERN DENTAL PREFILL UNFILLED FIELDS" (Aetna, Cigna, DD INS, DD MO, DD NJ
   - Subscriber Age: Toolkit 135, DD MO 28, DD RI 20, UCCI 10.
   - Toolkit plan name 175; DD RI family deductible 16 (11 get 150); DD NJ Age 0 on 89 cells and 17 percentages; MetLife Major 0 on 5; UCCI Expiration Date on 6.
 
-# Star Dental (ClientID 19): Cigna BPO feedback [12/22]
+# Pearl Street (ClientID 16): yes/no rows from what the website states; DD RI family deductible 3 x individual [12/22]
 
-BPO list of 12/22, Star Cigna. Fill Form, except the deductible and ortho maximum readers (`portals/cigna.py`), which the audit shares. Star only. Test: `tests/test_star_cigna_1222.py` (synthetic).
-- **Age Limit 99** on a covered code (Percentage above 0, Frequency not NC) whose age Cigna doesn't state: D1206, D1208, D1351 (`_covered_ages_99`, `COVERED_AGE_99_CARRIERS`). A stated age is kept; a Not Covered code keeps 0; a code not looked up stays blank.
-- **Are major paid at prep or seat date?** blank when D2740 is Not Covered / 0%, as MetLife (`PREP_SEAT_BLANK_CARRIERS`).
-- **Yearly Max 99999** when Cigna lists no yearly maximum or an unlimited one (`carriers/cigna/prefill.py`). An export with no maximum data at all stays blank.
-- **History with two or more dates** (D1110, D4910): Cigna's reader lists the dates one per line, and Star's `_history` split on `,` / `;` only, so such a code read as no date and got NH. It now splits on new lines too, as every other client. This applies to every Star carrier.
-- **Deductibles and met amounts:** only a description with "Calendar Year" or "Policy Year" was read. Now any IND / FAM deductible is read ("Plan Year", "Benefit Year", "Lifetime", or no description), yearly before lifetime. An ortho-only deductible is never taken (`_cigna_plan_deductible_record`).
-- **Ortho Maximum / used:** Smile's 12/09 reading is ported. Class 4 alone or with other non-general classes ("4,7", "4,5" TMJ) is the ortho record, for the maximum and the ortho deductible. A record stating no network is also read when the selected network has none.
-- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always 0 on the prefill (first No; the live form left that "Still blank"). This replaces the 12/18 reading of the Deductible box's classes. Sent with the form's labels (`field_labels`) and No as a dropdown's second choice (`option_fallback`, extension 1.103).
-- **Deductibles and met amounts** (user 12/22): the portal's amount where it states one; none on the portal → 0 (Individual / Family Deductible, Individual / Family Met, Ortho Deductible / Met). An export with no deductible data at all stays blank. The 3 × individual family deductible is unchanged.
-- **Ortho Maximum / Used and Yearly Max Used** (user 12/22: "if there is an empty then take 0"): the portal's amount, else 0. An export with no maximum data at all stays blank. Yearly Max itself is 99999 (above).
-- **D9944 Bruxism only?** (user 12/22): always Yes on Cigna, whatever D9944's lookup says (was Yes / No from it, blank when not looked up). Its labels now also take "Is this for Bruxism Only?" (every Star carrier).
-- **Open:** D9947 filled "No Frequency" / 60% where the website shows no benefit. The extension marks a code Not Covered only when Cigna's code search flags it `msgCode N`, and that flag is cached per code across patients (`cigna_description_<code>`). Needs the export to confirm.
+User 12/22: Pearl Street DD RI stayed at 78% filled after the 12/16 fixes, because nothing had changed for it since 12/17. The user first chose the DD RI family deductible, then "fill what the website states for every Pearl carrier" for the yes/no (C) rows, reversing Madhu's 12/15 blank rule **for Pearl Street only** (Marquee keeps its yes/no rows blank, user 12/22). A row the website doesn't state stays blank. Fill Form only; the audit reads none of these rows. Code: `sabrina/pearl_street/prefill.py` (`_website_answers`, `_covered_answers`), each carrier's own reading in `sabrina/pearl_street/carriers/<carrier>/prefill.py`. Tests: `tests/test_pearl_yesno_1222.py`, `tests/test_pearl_ddri_family_1222.py` (synthetic); Madhu's `tests/test_pearl_street_1215.py` checks updated.
 
-# Jefferson (ClientID 11): Cigna BPO feedback [12/22, extension 1.103]
-
-BPO list of 12/22, Jefferson Cigna, and user 12/22. Fill Form, except the deductible / ortho maximum readers and the D1206 / D1208 / D1351 fallback (`portals/cigna.py`, `carriers/cigna/rules.py`), which the audit shares. Test: `tests/test_jefferson_cigna_1222.py` (synthetic).
-- **Age Limit 99** on a covered code (Percentage above 0, Frequency not NC) with no age stated: D1206, D1208, D1351, D1354, D2991, D8090 (`_covered_ages_99`, `COVERED_AGE_99_CARRIERS`). D4341 / D4921 / D6010 keep their 12/18 rule.
-- **Subscriber Age Limit?** blank, not 0, when ortho is covered (Coverage % above 0, or D8080 / D8090 covered) and the ortho age is a number. 0 when ortho isn't covered.
-- **Dependent / Subscriber Age Limit? never NAL** on Cigna: NAL → 99 (`bpo_blanks`). Each of Cigna's `form_only` readings now runs on its own (`_safe`). One error used to drop all of them: ORTHO MAXIMUM COVERED, the ortho ages (leaving the spec's NAL) and the age rows.
-- **D1206 / D1208 / D1351 %:** D0120's %, and the Frequency & Limitations limit and age, also when the lookup gave no answer (failed, tooth needed, not looked up). Before, only a Not Covered answer did. A stated % is kept.
-- **D6069:** its own answer; else the % of D6068 / D6067 / D6066 / D6065 / D6059, the first Cigna answered (Cigna's `FORM_ONLY_SPEC`). A Not Covered D6069 stays 0.
-- **Deductibles and met amounts:** read whatever period Cigna names, as Star 12/22. They read as 0 for "Plan Year" / "Lifetime" deductibles. None on the portal → 0 (already so: `_CIGNA_ZERO_WHEN_ABSENT`).
-- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** (user 12/22): always 0 (first No; the live form left that "Still blank"). A dropdown with no 0 takes No (`option_fallback`, extension 1.103).
-- **Is this for Bruxism Only?** (user 12/22): always Yes (no longer in `_BLANK_QUESTIONS`).
-- **D4910 – Perio Maintenance – must be at least 90 days after SRP** (its Yes/No; user 12/22: Still blank): filled, Yes when D4910 is covered above 0%, No when Not Covered; D4341's when D4910 has no % (no longer in `_BLANK_CELLS`). Neither looked up: blank.
-- **Yearly Max 99999** when Cigna lists no yearly maximum or an unlimited one.
-- **Ortho maximum:** Smile's "4,7" reading ported, as Star. A "4,7" ortho maximum read as 0 before.
-- **Prep? / Seat?** blank when D2740 is Not Covered: already so since 12/18 (`bpo_blanks`); test added.
-- **ORTHO MAXIMUM COVERED is `benefitsInfo.orthoMaximumCovered`** (fill of 12/22: "Is Orthodontics a Covered Benefit?: kept existing (Lifetime (portal: Yes))"): that input is the Lifetime / Yearly dropdown, as on Smile's and Star's forms. Cigna's Lifetime / Yearly goes to it by name; a Yes / No is never sent there (`_ortho_covered_field`). This reverses the 12/15 UCCI reading, which took it for "Is Orthodontics a Covered Benefit?".
-- **ORTHO MAXIMUM COVERED, panel (extension 1.102, every client):** a plain field found by its label (`field_labels`) that isn't on the open tab is tried again on each SPECIALITIES tab, as grid cells are. Before, it was listed "not on this form" when the dropdown sat on another tab. Labels also tried: "Ortho Max Covered*", "*Ortho Maximum Covered*".
-- `tests/test_jefferson_cigna_1218.py`: ortho age 19 on a plan covering ortho now expects Subscriber blank. `tests/test_jefferson_cigna_1211.py`: Family Preventative / Diagnostic now 0. `tests/test_jefferson_cigna_1218.py`: D4910's Yes/No and Bruxism Only no longer blank. `tests/test_jefferson_1215.py`, `tests/test_jefferson_metlife_1216.py`: `benefitsInfo.orthoMaximumCovered` holds Lifetime / Yearly only.
+- **FAMILY DEDUCTIBLE:$ (DD RI):** 3 x the individual deductible when the portal lists only an individual one (or a family one of $0), as Smile's DD RI; FAMILY DEDUCTIBLE MET? follows from the amounts. A stated family deductible is kept. `carriers/delta_dental_ri/portal.py`, which the audit reads too.
+- **Does Missing Tooth Clause Apply? (CDQ1101):** each carrier's clause reading (DD NJ its own).
+- **Are Major Services Paid on Prep? / -or- Seat?:** the paid-on date the website gives (Seat / delivery → Prep No, Seat Yes; Prep → Yes / No). DD RI, MetLife, Toolkit.
+- **Are crowns (D2740) downgraded? and Are D2620 / D2630 / D2642 / D2643 Downgraded?:** the carrier's crown reading first; else the code's own downgrade wording → Yes; the code listed with a % or Not Covered and no downgrade wording → No (the 12/16 UCCI / Toolkit fill reports: "50%, no alternate benefit listed on the code -> No"). Carriers with no downgrade field (Guardian, MetLife codes, DD MO) and codes the website doesn't list → blank.
+- **Are Composite Fillings Covered on Posterior Teeth?:** D2391-D2394 covered → Yes, Not Covered / 0 → No.
+- **Deductible applies to D0210?:** D0210's own deductible wording, else the plan's Deductible Applies to Diagnostic.
+- **Is Endodontic / Periodontic Treatment / Oral Surgery a Covered Benefit?** and the Covered cells of D0431, D1354, D4381 and PAs: from the codes' coverage.
+- **If Yes Covered as Major?:** D4260 at the Major % (Basic differs) → Yes; any other % → No; Basic = Major → blank.
+- **IS ORTHO A COVERED BENEFIT?** (sent as `benefitsInfo.orthoMaximumCovered` with its label) and **Is D8670 … adult dentition a covered benefit?:** from the ortho codes' coverage, the ortho maximum and the ortho age (Subscriber Age Limit 0 → adult No).
+- **D0150 and D0120 share the same Freq? / Does D0150/D0120 share frequency with D0140? / D4910_Shared_Freq_Prophy:** the codes' limitations naming each other or one group limit (Aetna's shared-frequency list, DD NJ "Similar Procedures", DD INS / Toolkit wording); DD RI from its benefit lines (separate lines → No), UCCI from its limitation text, MetLife from its provisions / footnote.
+- **Pre-Molars Covered?:** D1351's wording only (premolars / bicuspids → Yes; molars only or "Not covered" → No). D1351 merely at 0% answers nothing (it can be an age limit).
+- **Does the Birthday rule apply?:** only where the website states the benefit order (Toolkit, UCCI).
+- **Left blank (no carrier states them):** OON benefits, same-day treatment with D0140, Medical EOB for oral surgery, bruxism only (D9944), Mode of Payment, Ortho Payment Timing.
+- **Form input names:** only CDQ1101 is known on Pearl's form; every other row goes out with its label patterns for the panel's label search. The first real fill report shows whether any row fails to land.
+- **Stored scrapes** (2,583, Pearl Street, master against this change): no new errors; every Pearl fill gains yes/no rows (about 12-19 cells per fill; Aetna 12, Cigna 12, DD INS 18, DD RI 19, Toolkit 18, UCCI 16, MetLife 16). Outside the yes/no rows only DD RI changes: family deductible blank → 150 on 12, blank → 0 on 6 (individual $0); FAMILY DEDUCTIBLE MET? blank → No on 12.
 
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
@@ -1424,3 +1410,11 @@ BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to de
 - **Preventative Included in Yearly Max:** D1110's ² → No, no ² → Yes (D0120's when there is no D1110 card). It wins over the Annual maximum's category list, which is still read for exports without the markers.
 - **Unchanged:** a $0 deductible (or none) is still No for both deductible questions, and a plan with no annual maximum is still No for Yearly Max (12/11, appt 369082). The plan start month / year rules are unchanged (user 12/14).
 - **Star and Jefferson (user 12/21):** the same three readings, audit and Fill Form (`portals/delta_dental.py`, `carriers/delta_dental/portal.py`). Neither Fill Form has a Preventative Included in Yearly Max row, so there the markers change only the two deductible answers (and Jefferson's Family Preventative / Diagnostic?, which follow them). Test: `tests/test_ddins_markers_1221_star_jeff.py`.
+
+# Sabrina Fill Form: Star Toolkit fillings, Smile DD INS Plan Type [12/22]
+
+Fill Form only; the audit is unchanged. Tests: `tests/test_star_toolkit_smile_ins_1222.py` (synthetic).
+
+- **Star Toolkit, D2140 / D2331 / D2391** (user 12/22; `star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): covered with no stated frequency → "No Frequency", as D0220 / D0230 / D0240 since 12/17. A stated frequency and NC fill as before, and every other code keeps "Frequency not available".
+- **Smile DD INS, Plan Type** (user 12/22; `smile_partners/carriers/delta_dental/prefill.py` `_plan_type`): a plan the website names "DPO" (Delta Dental's PPO in Texas) → PPO; it was left blank. Premier, DeltaCare and other products are still left to the user.
+  - **Every other client too** (user 12/22; each client's `carriers/delta_dental/prefill.py`): Star, Jefferson, Affinity, Dentologie, Eastern, Park Dental, Pearl Street, Riccobene and Willis. Chord's and Marquee's readers have the same change, but their forms have no Plan Type, so nothing is sent there.

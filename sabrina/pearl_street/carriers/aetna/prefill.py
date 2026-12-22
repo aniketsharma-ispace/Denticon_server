@@ -200,3 +200,19 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
         elif g.get("column") == "history":
             out.append({**g, "existing_only": True})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# Aetna lists, under each code, the codes it shares its frequency with.
+FORM_ONLY_SPEC = [
+    {"key": f"q_lim_{code.lower()}", "label": f"{code} · shares frequency with", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_aetna_shares_frequency_with", code)}
+    for code in ("D0120", "D0150", "D0140", "D4910", "D1110")
+]
