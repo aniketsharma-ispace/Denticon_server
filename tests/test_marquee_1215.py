@@ -145,9 +145,12 @@ check("NH only from the portal's own no-history, but on Delta and MetLife (Smile
 check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
       sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
       ['D0120', 'D0210', 'D1351', 'D2160', 'D2740', 'D4910'])
-check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
+# User 12/22 (fill reports "coverage less than 80"): an ortho amount the portal
+# doesn't give is 0 as on Smile, every carrier (was: left blank, Madhu 12/15).
+check("ortho deductible the portal didn't give is 0, as Smile (user 12/22; Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
-       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
+       if c in ("aetna", "cigna", "ucci", "delta_dental_ri")},
+      {"aetna": "0", "cigna": "0", "ucci": "0", "delta_dental_ri": "0"})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
 check("no ORTHO MAXIMUM COVERED (not on Marquee's form)",

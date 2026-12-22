@@ -64,6 +64,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _frequency_not_available(view, values)
     out += _not_covered_cells(view, values)
     out += _no_ortho_amounts(view, values)
+    out += _unstated_ortho_amounts(view, values, out)
     return out
 
 
@@ -244,6 +245,39 @@ def _not_covered_cells(view: dict, values: dict) -> list[dict]:
         done.add((code, column))
         out.append({"code": code, "column": column, "value": value, "level": "plan", "replace": True,
                     "source": field["key"], "label": field["label"]})
+    return out
+
+
+def _unstated_ortho_amounts(view: dict, values: dict, done: list) -> list[dict]:
+    """
+    Smile's DD RI rule (user 12/22, "0 like Smile"): an ortho maximum / used /
+    deductible / met the export doesn't give is 0 once its table was read
+    (maximums / deductibles), or when the ortho codes are Not Covered. An
+    unlimited maximum is not 0; a table the crawl never read says nothing.
+    """
+    from ...prefill import _money
+    from .portal import _is_not_covered, _procedure
+
+    have = {item.get("name") for item in done}
+    ortho = [_procedure(view, code) for code in ("D8080", "D8090", "D8010")]
+    covered = any(str((p or {}).get("coverage_status") or "").strip().casefold() == "covered" for p in ortho)
+    not_covered = not covered and any(_is_not_covered(p) for p in ortho)
+    tables = _raw(view).get("financials") or {}
+    out = []
+    for key, table, name, label in (
+        ("ortho_max", "maximums", "benefitsInfo.orthoMaximumAmount", "Lifetime Maximum $"),
+        ("ortho_max_paid", "maximums", "benefitsInfo.orthoUsedAmount", "Ortho Used Amount"),
+        ("ortho_ded", "deductibles", "benefitsInfo.orthoDedAmount", "Orthodontics Ded Amount $"),
+        ("ortho_ded_paid", "deductibles", "benefitsInfo.orthoDedMetAmount", "Ortho Ded Met Amount"),
+    ):
+        value = values.get(key)
+        text = str(value or "").strip().casefold()
+        if name in have or _money(value) is not None or re.search(
+                r"\b(?:unlimited|no\s+(?:(?:annual|lifetime)\s+)?maximum|no\s+limit)\b", text):
+            continue
+        if not (tables.get(table) or not_covered):
+            continue
+        out.append({"name": name, "value": "0", "level": "appointment", "source": key, "label": label})
     return out
 
 
