@@ -1424,3 +1424,10 @@ Fill Form only; the audit is unchanged. Tests: `tests/test_star_toolkit_smile_in
 - **Star Toolkit, D2140 / D2331 / D2391** (user 12/22; `star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): covered with no stated frequency → "No Frequency", as D0220 / D0230 / D0240 since 12/17. A stated frequency and NC fill as before, and every other code keeps "Frequency not available".
 - **Smile DD INS, Plan Type** (user 12/22; `smile_partners/carriers/delta_dental/prefill.py` `_plan_type`): a plan the website names "DPO" (Delta Dental's PPO in Texas) → PPO; it was left blank. Premier, DeltaCare and other products are still left to the user.
   - **Every other client too** (user 12/22; each client's `carriers/delta_dental/prefill.py`): Star, Jefferson, Affinity, Dentologie, Eastern, Park Dental, Pearl Street, Riccobene and Willis. Chord's and Marquee's readers have the same change, but their forms have no Plan Type, so nothing is sent there.
+
+# Sabrina Fill Form: Aetna D1351, D1206 and D1208 blank when Not Covered (every client) [12/22]
+
+- **Rule (Mad, 12/22):** on Aetna, D1351, D1206 and D1208 fill as before when the code is covered, and are left blank when Aetna says Not Covered, for every client going forward.
+- **What is blank:** every cell of a Not Covered row (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan. Not Covered = Frequency NC, Percentage 0 or Age Limit "Not Covered".
+- **Before:** Smile already blanked them when Not Covered but kept History NH on an existing plan; the other clients sent 0 / NC / age 0 or "Not Covered" / NH.
+- **Code:** `BLANK_WHEN_NOT_COVERED_ALL` in each client's `carriers/aetna/prefill.py`, applied in `adjust_grid`. Star had no `adjust_grid`; its engine (`sabrina/star_dental/prefill.py`) now calls the hook like the others. The audit (sheet compare) is unchanged.
