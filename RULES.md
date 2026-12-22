@@ -1390,3 +1390,10 @@ BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to de
 - **Preventative Included in Yearly Max:** D1110's ² → No, no ² → Yes (D0120's when there is no D1110 card). It wins over the Annual maximum's category list, which is still read for exports without the markers.
 - **Unchanged:** a $0 deductible (or none) is still No for both deductible questions, and a plan with no annual maximum is still No for Yearly Max (12/11, appt 369082). The plan start month / year rules are unchanged (user 12/14).
 - **Star and Jefferson (user 12/21):** the same three readings, audit and Fill Form (`portals/delta_dental.py`, `carriers/delta_dental/portal.py`). Neither Fill Form has a Preventative Included in Yearly Max row, so there the markers change only the two deductible answers (and Jefferson's Family Preventative / Diagnostic?, which follow them). Test: `tests/test_ddins_markers_1221_star_jeff.py`.
+
+# Sabrina Fill Form: Star Toolkit fillings, Smile DD INS Plan Type [12/22]
+
+Fill Form only; the audit is unchanged. Tests: `tests/test_star_toolkit_smile_ins_1222.py` (synthetic).
+
+- **Star Toolkit, D2140 / D2331 / D2391** (user 12/22; `star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): covered with no stated frequency → "No Frequency", as D0220 / D0230 / D0240 since 12/17. A stated frequency and NC fill as before, and every other code keeps "Frequency not available".
+- **Smile DD INS, Plan Type** (user 12/22; `smile_partners/carriers/delta_dental/prefill.py` `_plan_type`): a plan the website names "DPO" (Delta Dental's PPO in Texas) → PPO; it was left blank. Premier, DeltaCare and other products are still left to the user.

@@ -258,7 +258,8 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
     Web Extension Tracker, 12/17 (App 529010), besides the engine's defaults:
 
       * D0220 / D0230 / D0240 with no frequency on the website: "No Frequency"
-        ("as per team"); every other code keeps "Frequency not available".
+        ("as per team"), and D2140 / D2331 / D2391 too (user 12/22); every
+        other code keeps "Frequency not available".
       * D0150 freq per provider? with none stated: "Frequency not available".
       * Does Missing Tooth Clause Apply?: No where the plan covers no tooth
         replacement. The website prints the sentence that answers it only for a
@@ -277,7 +278,7 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
         out.append({"code": code, "column": "frequency", "value": value, "replace": True,
                     "level": "plan", "source": source, "label": label})
 
-    for code in ("D0220", "D0230", "D0240"):
+    for code in ("D0220", "D0230", "D0240", "D2140", "D2331", "D2391"):
         if unstated(f"{code.lower()}__freq"):
             cell(code, "No Frequency", f"{code.lower()}__freq", f"{code} Frequency")
     if unstated("d0150_fee_per_provider"):
