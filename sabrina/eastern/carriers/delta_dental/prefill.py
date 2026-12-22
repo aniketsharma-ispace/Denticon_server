@@ -35,11 +35,14 @@ _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", r
 
 
 def _plan_type(raw: dict) -> str | None:
-    """The member's plan ("Delta Dental PPO") → PPO. Other products are left to the user."""
+    """
+    The member's plan ("Delta Dental PPO") → PPO, and "DPO", Delta Dental's name
+    for its PPO in Texas (user 12/22). Other products are left to the user.
+    """
     plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
     plans += [str(m.get("plan") or "") for m in ((raw.get("tabs") or {}).get("family_members") or [])
               if isinstance(m, dict)]
-    return "PPO" if any(re.search(r"\bPPO\b", p, re.IGNORECASE) for p in plans) else None
+    return "PPO" if any(re.search(r"\b(?:PPO|DPO)\b", p, re.IGNORECASE) for p in plans) else None
 
 
 def _calendar_or_fiscal(raw: dict) -> str | None:

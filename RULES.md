@@ -1397,3 +1397,4 @@ Fill Form only; the audit is unchanged. Tests: `tests/test_star_toolkit_smile_in
 
 - **Star Toolkit, D2140 / D2331 / D2391** (user 12/22; `star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`): covered with no stated frequency → "No Frequency", as D0220 / D0230 / D0240 since 12/17. A stated frequency and NC fill as before, and every other code keeps "Frequency not available".
 - **Smile DD INS, Plan Type** (user 12/22; `smile_partners/carriers/delta_dental/prefill.py` `_plan_type`): a plan the website names "DPO" (Delta Dental's PPO in Texas) → PPO; it was left blank. Premier, DeltaCare and other products are still left to the user.
+  - **Every other client too** (user 12/22; each client's `carriers/delta_dental/prefill.py`): Star, Jefferson, Affinity, Dentologie, Eastern, Park Dental, Pearl Street, Riccobene and Willis. Chord's and Marquee's readers have the same change, but their forms have no Plan Type, so nothing is sent there.
