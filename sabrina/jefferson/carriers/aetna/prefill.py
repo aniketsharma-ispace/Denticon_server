@@ -82,8 +82,61 @@ def _cob(raw: dict) -> str | None:
     return None
 
 
+# The form's option for a covered code whose frequency Aetna does not state
+# (Jefferson only, Mad 12/22: "If frequency is not available in the Aetna
+# website - Update - Frequency not available").
+FREQUENCY_NOT_AVAILABLE = "Frequency not available"
+
+# What Aetna puts in a covered row's Frequency cell when it states none.
+_NO_FREQUENCY_STATED = {"", "-", "\u2014", "\u2013", "n/a", "na", "none",
+                        "not applicable", "not available", "no frequency"}
+
+
+def _frequency_not_available(view: dict, values: dict) -> list[dict]:
+    """
+    "Frequency not available" for every Frequency cell of a code Aetna covers
+    but states no frequency for (its Frequency cell N/A or empty). Until
+    12/22 these filled "No Frequency".
+
+    Left as they were: a stated frequency (2X1Year, 1XLifetime, ...), a Not
+    Covered code (NC), a code Aetna has no row for or whose row states
+    nothing at all (blank), and a row whose own words say it has no limit
+    ("Unlimited", "No limit": still "No Frequency").
+    """
+    from shared.portals.aetna import _aetna_row, _aetna_row_covered
+    from ...prefill import FORM_ONLY_SPEC, _grid_target
+    from .spec import _SPEC
+
+    spec = list(_SPEC) + [f for f in FORM_ONLY_SPEC if f["key"] not in {s["key"] for s in _SPEC}]
+    by_key = {f["key"]: f for f in spec}
+    out, done = [], set()
+    for field in spec:
+        if field.get("aspect") != "freq" or field["key"] not in values:
+            continue
+        src = field.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 2 and src[0] == "codefield"):
+            continue
+        target = _grid_target(field, by_key)
+        if not target or target in done:
+            continue
+        row = next((r for r in (_aetna_row(view, str(c)) for c in src[2:]) if r), None)
+        if not row or not _aetna_row_covered(row):
+            continue
+        stated = re.sub(r"[\s.]+$", "", str(row.get("frequency") or "").strip()).lower()
+        if stated not in _NO_FREQUENCY_STATED:
+            continue
+        done.add(target)
+        out.append({"code": target[0], "column": "frequency", "value": FREQUENCY_NOT_AVAILABLE,
+                    "level": "plan", "replace": True, "source": f"{field['key']} (not stated)",
+                    "label": field.get("form_label") or field["label"]})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
-    """Relation to Insured, COB, Plan Type, Calendar/Fiscal Year, Ortho Maximum Covered."""
+    """
+    Relation to Insured, COB, Plan Type, Calendar/Fiscal Year, Ortho Maximum
+    Covered, and Frequency not available.
+    """
     from shared.portals.aetna import _aetna_export, _aetna_is_medicare_export, _aetna_rows
 
     raw = _aetna_export(view) or {}
@@ -137,6 +190,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                    else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None)
         add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
             "maximums[Orthodontics].message", "Ortho Maximum Covered")
+    out += _frequency_not_available(view, values)
     return out
 
 
