@@ -1347,6 +1347,41 @@ Fill reports "coverage less than 80" (Aetna 56.8%, DD MO 75.2%, 12/21). Two user
 - **Not changed, by design or with no data:** Aetna History on Not Covered codes (Marquee's Aetna fills only what the page states; NH there is Smile's rule for Delta and MetLife only), patient address / phone / SSN, FAMILY MAX USED, "If 2 quads only…", Eligibility Notes, Full Time Student (input name unknown). The Aetna report's "kept value differs" rows (D9222 / D9223 / D5511 / D5750 80%, D4341 2X1Year) were values already on the form; the website says 50% and 1 per 2 years, as the server sends.
 - **Stored scrapes** (Marquee, all 2,530, master against this change): only the four ortho fields change, blank → 0: Cigna 1,015 fills, Aetna 361, DD INS 288, Toolkit 133, UCCI 30, DD MO 28, DD NJ 16, DD RI 1. On 20 Cigna fills the maximum is the real $2,000 / $1,400 instead. Marquee's four ortho amounts now equal Smile's on every stored scrape. `tests/test_marquee_1215.py`'s "no 0 ortho deductible" check now expects 0.
 
+# Eastern Dental (ClientID 23): the 12/16-17 fill reports [12/22]
+
+Zip "EASTERN DENTAL PREFILL UNFILLED FIELDS" (Aetna, Cigna, DD INS, DD MO, DD NJ, DD RI, Toolkit, UCCI, MetLife; reports of 12/16-17, received 12/22). Fill Form, Eastern only (the audit is unchanged but for the ortho amounts and DD RI's family deductible). Test: `tests/test_eastern_zip_1222.py` (synthetic).
+- **User decisions 12/22:**
+  - SRP Quads per day? is 4 when the website states no count, as Smile, on every carrier (`_srp_quads_default`). A stated count stays (DD NJ's "4 full quads"); the Toolkit uses Smile's own Toolkit reading: the stated per-day cap, else 2 when D4341 is covered. No Quads when D4341 is 0% / NC.
+  - DD RI: with only an Individual deductible listed, the family deductible is 3 × individual and its met amount is the individual's, as Smile's DD RI.
+  - MetLife ortho stays as Smile reads it: when every ortho code says NOT COVERED, Ortho Coverage / D8090 are 0 and the Dependent age is 0, even if the provisions list ortho ages. Subscriber Age stays blank there.
+- **Ortho amounts 0, as Smile (and as Marquee, user 12/22):** Lifetime Maximum $, Ortho Used, Orthodontics Ded Amount $ and Ortho Ded Met are 0 when the website doesn't give them. The same files as Marquee's 12/22 change, plus Marquee's 12/16 DD RI readers (`_not_covered_cells`, `_no_ortho_amounts`, `_unstated_ortho_amounts`).
+- **Day:** 1 on a Calendar-year plan (`_plan_day`); a Fiscal plan's day is left to the user. Input `insuranceDetails.planDay`, label "Day".
+- **Subscriber Age Limit? (BOT-CDQ-004):**
+  - DD MO: "No age limit." → NAL; "Dependents through age N." → 0. Only on a plan with ortho.
+  - DD RI: no ortho age stated (the scraper's 99, "For all covered members") and D8090 paid → NAL (Jefferson's 12/08 reading).
+  - Toolkit: `orthoAgeLimitConfig` subscriberMaxAge less one ("covered for age 18 and under" → 18; 99 → NAL; 0 or 1 → 0), when the plan covers ortho.
+  - UCCI: ortho codes for dependents only ("Dependent ~ Age 19 And Older ~ Ortho Related") → 0.
+- **Questions:** "Are composites downgraded on premolars?" is No when posterior composites aren't downgraded (any carrier). A Yes there leaves it to the user. Pre-Molars Covered? from the sealant text on the Toolkit and UCCI: bicuspids / premolars / all permanent teeth → Yes, molars only → No.
+- **Other cells:**
+  - Toolkit: INS PLAN NAME from Client Benefit Information's product.
+  - UCCI: Expiration Date is the end date of `coverage_effective`; "- Present" gives none.
+  - DD RI: Frequency NC on a NOT COVERED code (D1352).
+  - DD NJ: with PPO picked and the All Networks table unread, the procedure lookup's own value is the PPO one (`plan_pays_default_network`; D2160 90% → Basic 90, D2740 60% → Major 60). Premier and out of network still need the table. A Not Covered code's Age Limit is 0, as on the other Delta carriers.
+  - MetLife: BASIC / MAJOR 0 when the class % wasn't read and D2160 / D2740 is at 0% / Not Covered (Jefferson reads it the same way; Smile leaves it blank).
+- **Not changed:**
+  - Cigna (Nicholas Wood) is a DHMO plan: the website gives no coinsurance % for any code (all "N/A") and no deductible or maximum, so there is nothing to fill and a re-scrape won't change it. D4381's "1 Consecutive Years" (no count; "0 of 8" used) occurs once in 1,077 stored Cigna scrapes, so it is left to the BPO.
+  - Aetna DMO (Jenna Dattolo) lists no maximum, so Yearly Max stays blank. Smile writes 99999 / 0 there; Eastern's Aetna fills only what the page states. Eastern's Aetna also still leaves Prep / Seat, the composite questions, and Age / History on Not Covered codes blank.
+  - UCCI D8090 % stays blank when the patient is past the ortho age (Smile BPO 11/25: blank, not 0). The report asked for 0%.
+  - The Aetna report's member ID differs from Sabrina's by one digit (W202025220 vs W202025250, DOB matches). That is for the BPO to confirm.
+  - Payer name / ID / claim address are type-to-search fields, offered as hints. No data: pre-authorization, DD INS ortho ages ("Click here for age limits"), the DD NJ plan dates, deductibles and maximums.
+- **Stored scrapes** (Eastern, all 2,568, master against this change; no new errors, no value replaced, only blanks filled):
+  - Day 1: Cigna 1,041, Aetna 374, DD INS 363, MetLife 314, Toolkit 189, UCCI 53, DD MO 33, DD RI 19, DD NJ 16, Guardian 3.
+  - SRP Quads: 4 on Cigna 1,073, Aetna 404, DD INS 360, UCCI 75, DD MO 34, MetLife 1; Toolkit 2 on 182.
+  - Ortho deductible / met 0: Cigna 1,026, Aetna 408, DD INS 343, Toolkit 190, UCCI 66, DD NJ 47, DD MO 27. Ortho maximum / used: Cigna 207 (187 get 0, 20 the real $2,000 / $1,400 from class "4,7"), Aetna ~150, DD MO 9, DD RI 3.
+  - Premolars No: Cigna 323, DD INS 238, MetLife 177, Toolkit 171, UCCI 69. Pre-Molars Covered?: Toolkit 189 (170 No, 19 Yes), UCCI 74.
+  - Subscriber Age: Toolkit 135, DD MO 28, DD RI 20, UCCI 10.
+  - Toolkit plan name 175; DD RI family deductible 16 (11 get 150); DD NJ Age 0 on 89 cells and 17 percentages; MetLife Major 0 on 5; UCCI Expiration Date on 6.
+
 # DD INS (Smile Partners): the ¹ ² markers on D0120 and D1110 [12/14]
 
 BPO guideline (12/12), user 12/14. Delta prints ¹ ("Amount does not apply to deductible") and ² ("Amount does not apply to maximum") after "Contract benefit level percentage covered by Delta Dental" on each procedure card. The extension already exports them as `applies_to_deductible` / `applies_to_maximum` (No where the marker is shown). Audit and Fill Form, Smile only. Tests: `tests/test_ddins_markers_1214_review.py` (no patient data).

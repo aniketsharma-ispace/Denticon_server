@@ -250,6 +250,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _fill_report_1216(raw, values)
     return out
 
 
@@ -272,4 +273,78 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
             continue
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  EASTERN TOOLKIT FILL REPORT (12/16, zip of 12/22)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _pct_covered(value) -> bool | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if re.search(r"not\s*covered", text, re.IGNORECASE):
+        return False
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group()) > 0 if m else None
+
+
+def _subscriber_ortho_age(raw: dict) -> str | None:
+    """
+    The subscriber's ortho age: orthoAgeLimitConfig's subscriberMaxAge for the
+    export's network, less one ("subscriberMaxAge 19, Birth Day" is the page's
+    "covered for age 18 and under"), as Jefferson / Riccobene read it. 99 is no
+    ceiling (NAL, as Eastern's Dependent row prints it); 0 or 1 is no ortho for
+    the subscriber (0, Eastern's not-covered age).
+    """
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    try:
+        top = int(str((config or {}).get("subscriberMaxAge")).strip())
+    except (TypeError, ValueError):
+        return None
+    if top >= 99:
+        return "NAL"
+    return str(top - 1) if top > 1 else "0"
+
+
+def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
+    """
+    Eastern's Toolkit fill report (Ron Horton, 12/16):
+      * INS PLAN NAME: Client Benefit Information's product ("Delta Dental PPO
+        (Point-of-Service)"), as Riccobene's.
+      * Pre-Molars Covered?: D1351's limitation ("permanent bicuspids and
+        molars" → Yes; molars only → No; Not Covered → No).
+      * Subscriber Age Limit?: orthoAgeLimitConfig's subscriber age, when the
+        plan covers ortho ("covered for age 18 and under" → 18).
+    """
+    from ...prefill import FORM_QUESTIONS, premolar_answer
+
+    out = []
+    benefit = (raw.get("more_information") or {}).get("client_benefit_information") or {}
+    product = str((benefit.get("display_fields") or {}).get("product") or "").strip()
+    if product:
+        out.append({"name": "insuranceDetails.planName", "value": product, "level": "plan",
+                    "source": "client_benefit_information.product", "label": "INS Plan Name"})
+
+    search = (raw.get("coverages") or {}).get("procedure_code_search") or {}
+    sealant = next((r for r in search.get("results") or [] if isinstance(r, dict)
+                    and str(r.get("procedureCode") or "").upper() == "D1351"), None)
+    covered = _pct_covered(values.get("d1351"))
+    if sealant is not None and covered is not None:
+        text = " ".join(str(x) for x in sealant.get("applicable_limitations") or [] if x)
+        answer = premolar_answer(text, covered)
+        if answer:
+            name, label = FORM_QUESTIONS["pre_molars_covered"]
+            out.append({"question": name, "value": answer, "level": "plan",
+                        "source": "D1351 limitation", "label": label})
+
+    age = _subscriber_ortho_age(raw)
+    if age is not None and _pct_covered(values.get("ortho_coverage")):
+        out.append({"code": "BOT-CDQ-004", "column": "ageLimit", "value": age, "level": "plan",
+                    "source": "orthoAgeLimitConfig.subscriberMaxAge", "label": "Subscriber Age Limit?"})
     return out

@@ -181,4 +181,26 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
+    out += _subscriber_ortho_age(member)
     return out
+
+
+def _subscriber_ortho_age(member: dict) -> list[dict]:
+    """
+    Subscriber Age Limit? (Eastern's DD MO fill report, 12/17): the plan's ortho
+    age when it covers every member. "No age limit." → NAL, as Eastern's
+    Dependent row prints it; an age for dependents only ("Dependents through
+    age 18.") → 0, the subscriber has no ortho (Riccobene's reading, Eastern's
+    not-covered age). Only on a plan with ortho.
+    """
+    if str(member.get("has_ortho") or "").strip().lower() != "yes":
+        return []
+    text = str(member.get("ortho_age") or "").strip()
+    if re.search(r"\bno\s+age\s+limit", text, re.IGNORECASE):
+        value = "NAL"
+    elif re.search(r"^\s*dependents?\b|\bchildren\b", text, re.IGNORECASE):
+        value = "0"
+    else:
+        return []
+    return [{"code": "BOT-CDQ-004", "column": "ageLimit", "value": value, "level": "plan",
+             "source": "member_details.ortho_age", "label": "Subscriber Age Limit?"}]

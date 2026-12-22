@@ -135,4 +135,60 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
+    out += _fill_report_1217(export)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  EASTERN UCCI FILL REPORT (12/17, zip of 12/22)
+# ══════════════════════════════════════════════════════════════════════════════
+
+_ORTHO_CODES = ("D8080", "D8090", "D8010", "D8070")
+# "Dependent ~ Age 19 And Older ~ Ortho Related": ortho stops for dependents at 19
+# and is for dependents only.
+_DEPENDENTS_ONLY_RE = re.compile(r"^\s*dependent\b.*\bage\s+\d+\s+and\s+older\b.*ortho", re.IGNORECASE)
+
+
+def _lines(record) -> list[str]:
+    details = (record or {}).get("details") or {}
+    lines = details.get("limitations") or []
+    return [str(x) for x in ([lines] if isinstance(lines, str) else lines) if x]
+
+
+def _fill_report_1217(export: dict) -> list[dict]:
+    """
+    Eastern's UCCI fill report (Kaitlin Lauer, 12/17):
+      * EXPIRATION DATE: the end date of the patient's coverage_effective
+        ("08/11/2024 - 01/01/2027" → 01/01/2027). An open coverage ("- Present")
+        has none.
+      * Pre-Molars Covered?: D1351's limitation ("Under 19 Years Of Age ~
+        Permanent Molars" → No; bicuspids / premolars → Yes).
+      * Subscriber Age Limit?: 0 when the ortho codes are for dependents only
+        ("Dependent ~ Age 19 And Older ~ Ortho Related"): the subscriber has no
+        ortho (Eastern's not-covered age).
+    """
+    from ...prefill import FORM_QUESTIONS, premolar_answer
+
+    out = []
+    procedures = export.get("procedures") or {}
+    if not isinstance(procedures, dict):
+        procedures = {}
+
+    dates = re.findall(r"\d{2}/\d{2}/\d{4}", str((export.get("patient_info") or {}).get("coverage_effective") or ""))
+    if len(dates) == 2:
+        out.append({"name": "benefitsInfo.expirationDate", "value": dates[1], "level": "appointment",
+                    "source": "patient_info.coverage_effective", "label": "Expiration Date"})
+
+    sealant = procedures.get("D1351")
+    if isinstance(sealant, dict) and not sealant.get("error"):
+        answer = premolar_answer(" ".join(_lines(sealant)), None)
+        if answer:
+            name, label = FORM_QUESTIONS["pre_molars_covered"]
+            out.append({"question": name, "value": answer, "level": "plan",
+                        "source": "procedures.D1351.limitations", "label": label})
+
+    ortho = [procedures.get(code) for code in _ORTHO_CODES if isinstance(procedures.get(code), dict)]
+    if ortho and any(_DEPENDENTS_ONLY_RE.search(line) for rec in ortho for line in _lines(rec)):
+        out.append({"code": "BOT-CDQ-004", "column": "ageLimit", "value": "0", "level": "plan",
+                    "source": "ortho codes: dependents only", "label": "Subscriber Age Limit?"})
     return out

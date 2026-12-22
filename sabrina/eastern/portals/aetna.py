@@ -115,13 +115,15 @@ def _apply_aetna_output_rules(data, normalized):
         'major_on_prep': '',
         'or_seat': '',
         'missing_tooth': _aetna_missing_tooth(remarks),
-        # Eastern: only what the page states (Smile: pre-auth 350, NAL, 0.00).
+        # Eastern: only what the page states (Smile: pre-auth 350, NAL).
         'pre_auth': '',
         'dep_age_limit': meta.get('dependent_age') or '',
-        'ortho_ded': _dollar(meta.get('ortho_ded_total'), default=''),
-        'ortho_ded_paid': _dollar(meta.get('ortho_ded_used'), default=''),
-        'ortho_max': data.get('ortho_max') if meta.get('ortho_max_present') else '',
-        'ortho_max_paid': data.get('ortho_max_paid') if meta.get('ortho_max_present') else '',
+        # Ortho amounts the page doesn't give: 0.00 as Smile's (user 12/22,
+        # "0 like Smile", every carrier).
+        'ortho_ded': _dollar(meta.get('ortho_ded_total'), default='0.00'),
+        'ortho_ded_paid': _dollar(meta.get('ortho_ded_used'), default='0.00'),
+        'ortho_max': data.get('ortho_max') if meta.get('ortho_max_present') else '0.00',
+        'ortho_max_paid': data.get('ortho_max_paid') if meta.get('ortho_max_present') else '0.00',
         'ortho_payment_frequency': '-',
         'd4341_number_of_quads': '-',
     })

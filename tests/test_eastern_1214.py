@@ -96,9 +96,10 @@ ae = {(g["code"], g["column"]): g for g in results["aetna"]["grid"]}
 check("Aetna: D0120 Frequency / % / History on its own row",
       [ae.get(("D0120", c), {}).get("value") for c in ("frequency", "percentage", "history")],
       ["2X1Year", "100%", "03/04/2026"])
-check("Aetna: SRP Frequency / % / History; no Quads (not stated)",
+# SRP Quads 4 when not stated, as Smile (user 12/22, Eastern's 12/16-17 fill reports).
+check("Aetna: SRP Frequency / % / History; Quads 4 (not stated: Smile's 4, user 12/22)",
       [ae.get(("D4341", c), {}).get("value") for c in ("frequency", "percentage", "history", "quads")],
-      ["No Frequency", "80%", "NH", None])
+      ["No Frequency", "80%", "NH", "4"])
 check("Aetna: Missing Tooth → BOT-CDQ-007", {q["question"]: q["value"] for q in results["aetna"]["questions"]},
       {"BOT-CDQ-007": "Yes"})
 ri = {q["question"]: q["value"] for q in results["delta_dental_ri"]["questions"]}
@@ -122,16 +123,19 @@ sent = {c: ({f["name"]: f["value"] for f in r["fields"]},
             {(g["code"], g["column"]): g["value"] for g in r["grid"]}) for c, r in results.items()}
 check("Prep / Seat only where the export states it (DD RI: major_services_paid_on; Smile: Seat for the rest)",
       {c: q.get("CDQ1101") for c, (f, q, g) in sent.items() if q.get("CDQ1101")}, {"delta_dental_ri": "Seat"})
-check("no SRP Quads 4 (Smile's standard answer for Aetna, Cigna, UCCI, DD RI)",
-      {c: g[("D4341", "quads")] for c, (f, q, g) in sent.items() if ("D4341", "quads") in g}, {})
+# User 12/22: SRP Quads 4 when the portal states none, as Smile, on every carrier;
+# the Toolkit keeps Smile's own reading (2 when D4341 is covered).
+check("SRP Quads 4 where not stated, as Smile (user 12/22); the Toolkit by its own reading",
+      {c: g.get(("D4341", "quads")) for c, (f, q, g) in sent.items()},
+      {c: (None if c == "delta_toolkit" else "4") for c in sent})
 check("no COB Standard where the portal names no COB rule (Smile: Cigna, DD RI)",
       {c: f.get("insuranceDetails.coordinationOfBenefits") for c in ("cigna", "delta_dental_ri")
        for f in [sent[c][0]]}, {"cigna": None, "delta_dental_ri": None})
 # NH stays where the portal itself shows no history: Cigna "No history on file",
 # UCCI's empty history list, DD NJ's empty Treatment History cell, Aetna NH.
-check("no Age Limit 0 the portal didn't give, but on Delta and MetLife (Smile's BPO rule: 0 for any Not Covered code)",
+check("no Age Limit 0 the portal didn't give, but on Delta, DD NJ (12/22) and MetLife (Smile's BPO rule: 0 for any Not Covered code)",
       [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items()
-       if k[1] == "ageLimit" and v == "0" and c not in SMILE_RULES], [])
+       if k[1] == "ageLimit" and v == "0" and c not in SMILE_RULES | {"delta_dental_nj"}], [])
 check("NH only from the portal's own no-history, but on Delta and MetLife (Smile's rule for every answered code)",
       sorted(c for c, (f, q, g) in sent.items() if c not in SMILE_RULES
              and any(k[1] == "history" and v == "NH" for k, v in g.items())),
@@ -141,9 +145,12 @@ check("NH only from the portal's own no-history, but on Delta and MetLife (Smile
 check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
       sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
       ['D0120', 'D0210', 'D1351', 'D4910'])
-check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
+# User 12/22 (Eastern's fill reports, as Marquee): an ortho deductible the portal
+# doesn't give is 0, as Smile.
+check("ortho deductible the portal didn't give is 0, as Smile (user 12/22; Aetna, Cigna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
-       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
+       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")},
+      {"aetna": "0", "cigna": "0", "ucci": "0", "delta_dental_ri": "0"})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
 check("no ORTHO MAXIMUM COVERED (not on Eastern's form)",

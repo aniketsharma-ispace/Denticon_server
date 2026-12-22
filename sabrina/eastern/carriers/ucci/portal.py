@@ -214,9 +214,12 @@ def _no_ortho_deductible(portal_raw: dict) -> bool:
     No orthodontic deductible: ortho not covered, or an ortho maximum beside a
     deductible table that lists no ortho deductible.
     """
-    # Eastern: only when UCCI states ortho is not covered. A deductible
-    # table without an ortho line states nothing (Smile read it as 0.00).
-    return bool(_ortho_not_covered(portal_raw))
+    # As Smile's (user 12/22, "0 like Smile"; Eastern had kept only the Not
+    # Covered case): a deductible table without an ortho line is 0.00.
+    if _ortho_not_covered(portal_raw):
+        return True
+    meta = _ucci_meta(portal_raw)
+    return bool(meta.get("ortho_max_present") and meta.get("deductibles_listed"))
 
 
 def _portal_ortho_ded(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
