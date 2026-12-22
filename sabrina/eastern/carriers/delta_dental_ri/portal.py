@@ -150,8 +150,8 @@ def _financial_entry(raw: dict, collection: str, *terms: str) -> dict | None:
 
 
 def _family_deductible_default(raw: dict):
-    """Eastern: no family deductible on the portal stays blank (Smile: 3 x individual)."""
-    return None
+    """3 x the individual deductible when the portal lists no family one, as
+    Smile's DD RI (user 12/22, Eastern's 12/16 DD RI fill report)."""
     individual = _value(_financial_entry(raw, "deductibles", "individual"), "total")
     if individual is None:
         return None
@@ -523,7 +523,7 @@ def _field_value(field: dict, raw: dict):
     if source == "_perio_after_srp":
         return _value(plan, "perio_maintenance_after_srp")
     if source == "_d4341_quads":
-        return _value(plan, "d4341_quadrants")     # Eastern: no default 4
+        return _value(plan, "d4341_quadrants") or "4"     # 4 as Smile's (user 12/22)
     if source == "_ortho_age":
         return _value(plan, "orthodontic_age_limit")     # Eastern: no default 99
     # Jefferson (12/08): Subscriber Age Limit? is no limit (99) when the ortho

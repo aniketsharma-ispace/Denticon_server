@@ -74,6 +74,9 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planType":                    ["PLAN TYPE"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
+    # On Eastern's form (fill reports 12/16-17): the plan year's start day, the plan name.
+    "insuranceDetails.planDay":                     ["Day*", "Day"],
+    "insuranceDetails.planName":                    ["INS PLAN NAME*"],
 }
 
 # Read for the form only (the sheet doesn't print them).
@@ -783,6 +786,13 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
+    # DD NJ (fill report 12/16): a Not Covered code's Age Limit is 0, as on the
+    # other Delta carriers (user 12/16); NJ keeps its other cells as it reads them.
+    if carrier == "delta_dental_nj":
+        grid = _not_covered_ages(spec, by_key, grid)
+    fields = _plan_day(fields)
+    grid = _srp_quads_default(grid, carrier)
+    questions = _premolar_composites(questions)
     # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
     if carrier == "metlife" and _major_not_covered(grid):
         questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
@@ -936,6 +946,73 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
     return out
+
+
+def _plan_day(fields: list[dict]) -> list[dict]:
+    """
+    Day (the plan year's start day, Eastern's fill reports 12/16-17): 1 on a
+    Calendar year plan, which always starts January 1. A Fiscal plan's day is
+    left to the user unless the carrier read one.
+    """
+    if any(f["name"] == "insuranceDetails.planDay" for f in fields):
+        return fields
+    cal = next((f for f in fields if f["name"] == "insuranceDetails.calendarorfiscal"), None)
+    if not cal or str(cal.get("value") or "").strip().lower() != "calendar":
+        return fields
+    return fields + [{"name": "insuranceDetails.planDay", "value": "1", "level": "plan",
+                      "source": f'Calendar year ({cal.get("source") or "calendarorfiscal"})', "label": "Day"}]
+
+
+def _srp_quads_default(grid: list[dict], carrier: str) -> list[dict]:
+    """
+    SRP Quads per day? (D4341's Quads): 4 when the portal states no count, as
+    Smile fills it (user 12/22). A count the carrier read (DD NJ's "4 full
+    quads", the Toolkit's 2) stays; D4341 at 0% / NC gets none. The Toolkit
+    has Smile's own reading (2 when D4341 is covered, carriers/delta_toolkit).
+    """
+    if carrier == "delta_toolkit":
+        return grid
+    cells = [g for g in grid if g["code"] == "D4341"]
+    if any(g["column"] == "quads" and str(g.get("value") or "").strip() for g in cells):
+        return grid
+    if any((g["column"] == "percentage" and _pct_state(g["value"]) is False)
+           or (g["column"] == "frequency" and str(g["value"]).strip().upper() == "NC") for g in cells):
+        return grid
+    return grid + [{"code": "D4341", "column": "quads", "value": "4", "level": "plan",
+                    "source": "default 4 (as Smile, user 12/22)", "label": "Scaling Root Planing D4341 · Quads"}]
+
+
+def _premolar_composites(questions: list[dict]) -> list[dict]:
+    """
+    Are composites downgraded on premolars?: No when posterior composites are
+    not downgraded (Toolkit / UCCI fill reports 12/16-17: "the Posterior
+    composites Downgraded question already shows No"). A Yes there says
+    nothing about premolars, so it is left to the user.
+    """
+    name = FORM_QUESTIONS["premolar_composite_downgrade"][0]
+    posterior = next((q for q in questions if _SMILE_QUESTIONS.get(q["question"], q["question"])
+                      == FORM_QUESTIONS["posterior_composite_downgrade"][0]), None)
+    if (not posterior or str(posterior.get("value") or "").strip().lower() != "no"
+            or any(q["question"] == name for q in questions)):
+        return questions
+    return questions + [{"question": name, "value": "No", "level": "plan",
+                         "source": "posterior composites not downgraded",
+                         "label": FORM_QUESTIONS["premolar_composite_downgrade"][1]}]
+
+
+def premolar_answer(text: str, covered: bool | None) -> str | None:
+    """
+    Pre-Molars Covered? from what a portal says about sealants (Riccobene's
+    reading): a limitation naming bicuspids / premolars, or "all permanent
+    teeth" → Yes; one naming molars only ("Permanent Molars") → No; Not
+    Covered → No; nothing said → None.
+    """
+    text = str(text or "")
+    if re.search(r"pre-?\s*molar|bicuspid|all\s+permanent\s+teeth", text, re.IGNORECASE):
+        return "Yes"
+    if re.search(r"\bmolars?\b", text, re.IGNORECASE):
+        return "No"
+    return "No" if covered is False else None
 
 
 def _ortho_not_covered_age(by_key: dict, grid: list) -> list[dict]:
