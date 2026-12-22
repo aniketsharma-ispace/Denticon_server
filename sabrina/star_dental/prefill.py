@@ -740,6 +740,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
     fields += _met_flags(values, zero_is_met=smile_rules)
+    grid_hook = _hook(hooks, "adjust_grid")
+    if grid_hook:
+        grid = grid_hook(grid)
     reader = _hook(hooks, "form_only")
     if reader:
         try:

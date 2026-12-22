@@ -166,8 +166,10 @@ check("unlimited max 9999999.99 → 99999", _money("$9,999,999.99"), "99999")
 check("ordinary amounts untouched by the cap", _money("$2,500.00"), "2500")
 hist = {g["code"]: g["value"] for g in r_in["grid"] if g["column"] == "history"}
 _h1206 = next((g for g in r_in["grid"] if g["code"] == "D1206" and g["column"] == "history"), {})
-check("Aetna: Not Covered D1206 History NH, existing plan only (12/03)",
-      (_h1206.get("value"), _h1206.get("existing_only")), ("NH", True))
+# 12/22 (Aetna, every client): a Not Covered D1351 / D1206 / D1208 is left
+# fully blank, so the 12/03 NH-for-an-existing-plan is gone for them.
+check("Aetna: Not Covered D1206 History blank (12/22, was NH existing plan only 12/03)",
+      (_h1206.get("value"), _h1206.get("existing_only")), (None, None))
 check("answered code without a service date → NH",
       [hist.get(c) for c in ("D0274",) if c in hist], ["NH"])
 check("a service date still wins over NH", hist.get("D0120"), "03/04/2026")
@@ -373,9 +375,9 @@ fb["in_network"]["service_level_benefits"] += [
 r_fb = build_prefill(fb, "In")
 check("Aetna: Not Covered D1351 left blank, its printed age too (12/02)",
       [cell(r_fb, "D1351", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
-check("Aetna: Not Covered D1351 History NH, existing plan only (12/03)",
+check("Aetna: Not Covered D1351 History blank (12/22, was NH existing plan only 12/03)",
       [(g["value"], g.get("existing_only")) for g in r_fb["grid"]
-       if g["code"] == "D1351" and g["column"] == "history"], [("NH", True)])
+       if g["code"] == "D1351" and g["column"] == "history"], [])
 check("Aetna: Not Covered D1510 left blank too (12/03)",
       [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
 check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
@@ -481,8 +483,10 @@ _neg["out_of_network"]["service_level_benefits"] += [
 _want_pct = cell(build_prefill(_neg, "In"), "D2160", "percentage")
 check("Aetna Out: negotiated-fees row without % keeps the In-and-Out % (12/18)",
       cell(build_prefill(_neg, "Out"), "D2160", "percentage"), _want_pct)
-check("only these codes are existing_only",
-      sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
+check("no existing_only codes left (Not Covered D1206 / D1351 blank since 12/22)",
+      sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), [])
+check("Aetna 12/22: covered D1208 still fills",
+      [cell(r_fb, "D1208", c) for c in ("percentage", "frequency")], ["100%", "1X1Year"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
 check("D4341's age column is Quads, not touched", cell(r_fb, "D4341", "quads"), "4")
 check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime")
@@ -1603,4 +1607,4 @@ check("a scrape saved for Star Dental fills a Smile form, and says whose it was 
       (200, {"id": 19, "name": "Star Dental"}, 26))
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
-sys.exit(1 if _failed else 0)
+sys.exit(1 if _failed else 0)
