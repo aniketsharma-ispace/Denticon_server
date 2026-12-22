@@ -80,7 +80,8 @@ check("Family Max Used from FAM", f.get("benefitsInfo.familyMaxUsed"), "450")
 check("no predetermination: blank", f.get("insuranceDetails.preAuthRequiredAmount"), None)
 
 print("Ortho age rows")
-for age, want in (("None", ("99", "99", "Yes")), ("NAL", ("99", "99", "Yes")), ("19", ("19", "0", "No")),
+# "19": Subscriber blank, not 0, since this plan covers ortho (D8080 / D8090; BPO 12/22).
+for age, want in (("None", ("99", "99", "Yes")), ("NAL", ("99", "99", "Yes")), ("19", ("19", None, "No")),
                   (None, (None, None, None))):
     f, q, g = read(payload(age=age))
     got = (g.get(("DependentAgeLimit?", "ageLimit")), g.get(("SubscriberAgeLimit?", "ageLimit")),
@@ -93,16 +94,19 @@ for name in ("DoesitshareFreqwithRoutineExams?", "Pre-MolarsCovered?", "IsAresti
              "IsArestinCoveredSameDayasSRPs?", "IsD9310CoveredtheSameDayAsOtherService",
              "IsD2740(AllCeramic/PorcelainCrown)DowngradedToD2791(BaseMetalCrown)orsimilar?",
              "Ceramic/PorcelainCrownsCovered?", "Ceramic/PorcelainCrownsdowngraded?",
-             "DoPartialDenturessharefrequencywithDentures?", "IsthisforBruxismOnly?",
+             "DoPartialDenturessharefrequencywithDentures?",
              "IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
              "IsOralSurgeryaCoveredBenefit?", "AdultOrthoCoverage", "D4910_Shared_Freq_Prophy",
              "AreCompositeFillingsCoveredonPosteriorTeeth?"):  # no D2391 looked up
     check(f"{name} blank", name in q, False)
-for cell in (("D4910", "covered"), ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
+for cell in (("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
              ("D0351", "percentage")):
     check(f"{cell} blank", cell in g, False)
 check("IND DIAGNOSTIC? No (Diagnostic not under the deductible)", f.get("insuranceDetails.individualDeductibleAppliesDiag"), "No")
 check("D4910 % still filled", g.get(("D4910", "percentage")), "80%")
+# User 12/22: D4910's Yes/No and Bruxism Only are filled now.
+check("D4910 covered Yes (user 12/22)", g.get(("D4910", "covered")), "Yes")
+check("Is this for Bruxism Only? Yes (user 12/22)", q.get("IsthisforBruxismOnly?"), "Yes")
 check("Prep still answered when D2740 covered", q.get("AreMajorServicesPaidonPrep?") is not None, True)
 f, q, g = read(payload(d2740=False))
 check("D2740 NC: Prep blank", "AreMajorServicesPaidonPrep?" in q, False)
@@ -127,7 +131,7 @@ p["financials"]["maximum_records"].append(
      "planPeriodCode": "LFT"})
 f, q, g = read(p)
 check("Missing Tooth Yes by its input name", f.get("insuranceDetails.missingTooth"), "Yes")
-check("Ortho Maximum Covered Lifetime (by its label)", f.get("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"),
+check("Ortho Maximum Covered Lifetime (by name, 12/22)", f.get("benefitsInfo.orthoMaximumCovered"),
       "Lifetime")
 
 print("Age Limit: D1354 / D4341 / D4921 / D2991 / D6010 (user 12/18)")

@@ -156,21 +156,20 @@ FIELD_LABELS: dict[str, list[str]] = {
 ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
 FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 
-# Sabrina's Ortho Maximum Covered input is labelled "IS ORTHODONTICS A COVERED
-# BENEFIT?" on Jefferson's form, under BENEFIT INFO (UCCI fill report, 12/15:
-# "Lifetime" was filled there, and the portal's Yes was then refused as "kept
-# as entered"). It gets the Yes / No of "Is Orthodontics a Covered Benefit?";
-# a carrier's Lifetime / Yearly is not sent (`_ortho_covered_field`).
+# Sabrina's Ortho Maximum Covered input (`benefitsInfo.orthoMaximumCovered`)
+# IS the ORTHO MAXIMUM COVERED dropdown (Lifetime / Yearly) on Jefferson's
+# form, as on Smile's and Star's. Jefferson Cigna fill, 12/22: the panel
+# found it by the label "Ortho Maximum Covered" and filled Lifetime; the
+# "Is Orthodontics a Covered Benefit?" Yes then sent to the same input was
+# "kept existing (Lifetime (portal: Yes))", and that question's own row was
+# "not on this form". This reverses the 12/15 reading (UCCI report), which
+# took the input for "Is Orthodontics a Covered Benefit?". The carrier's
+# Lifetime / Yearly goes to it by name; a Yes / No never does
+# (`_ortho_covered_field`).
 ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
 ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
-FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Orthodontics a Covered Benefit*"]
-# The form also has an "ORTHO MAXIMUM COVERED" dropdown (Lifetime / Yearly;
-# Cigna fill, 12/18: left blank). Its input name isn't known, so the
-# carrier's Lifetime / Yearly goes under this name, which no input has, and
-# the panel finds the dropdown by its label.
-ORTHO_LIFETIME_YEARLY_FIELD = "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"
+FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Ortho Maximum Covered*", "Ortho Max Covered*", "*Ortho Maximum Covered*"]
 MISSING_TOOTH_FIELD = "insuranceDetails.missingTooth"     # the live form's input (console, 12/18)
-FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -1128,6 +1127,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+    if carrier in COVERED_AGE_99_CARRIERS:
+        grid = _covered_ages_99(spec, by_key, grid)
 
     # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
     if carrier == "metlife" and _major_not_covered(grid):
@@ -1307,6 +1308,37 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         done.add(target[0])
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
+    return out
+
+
+# Age Limit 99 on a covered code whose age the portal doesn't state (Jefferson
+# Cigna BPO 12/22: "If code is covered and no age mentioned, then the age is 99").
+COVERED_AGE_99_CARRIERS = ("cigna",)
+
+
+def _covered_ages_99(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Age Limit "99" on every age cell of the spec (D1206, D1208, D1351, D1354,
+    D2991, D8090) whose code is covered (a Percentage above 0, Frequency not
+    NC) and has no age of its own. Not Covered codes keep their 0
+    (_not_covered_ages); a code with no Percentage (not looked up, a failed
+    lookup) stays blank. Cigna's own age rows (D4341, D4921, D6010) are read
+    in its form_only.
+    """
+    pct = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "percentage"}
+    not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    has_age = {g["code"] for g in grid if g["column"] == "ageLimit"}
+    out = list(grid)
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "ageLimit":
+            continue
+        code = target[0]
+        if code in has_age or code in not_covered or pct.get(code) in (None, "", "0"):
+            continue
+        has_age.add(code)
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{field['key']} (covered, no age stated: 99)", "label": field["label"]})
     return out
 
 
@@ -1574,26 +1606,19 @@ def _question_row_cells(values: dict, grid: list) -> list[dict]:
 
 def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
     """
-    ORTHO_COVERED_FIELD gets the answer to "Is Orthodontics a Covered
-    Benefit?" (its label on Jefferson's form). A carrier's Lifetime / Yearly
-    goes to the ORTHO MAXIMUM COVERED dropdown, found by its label (12/18);
-    with no answer, the field is left blank.
+    ORTHO_COVERED_FIELD is the ORTHO MAXIMUM COVERED dropdown (12/22): it
+    gets the carrier's Lifetime / Yearly, by name (its label as a fallback).
+    A Yes / No meant for "Is Orthodontics a Covered Benefit?" is never sent
+    there; that question keeps its own row. With no Lifetime / Yearly the
+    field is left blank.
     """
-    answer = next((q["value"] for q in questions
-                   if q["question"] == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
-    out, dropped, level = [], [], "appointment"
+    out, dropped = [], []
     for f in fields:
         if f["name"] != ORTHO_COVERED_FIELD:
             out.append(f)
-            continue
-        level = f.get("level") or level
-        if f.get("value") in ("Lifetime", "Yearly"):
-            # The ORTHO MAXIMUM COVERED dropdown, by its label (12/18).
-            out.append(dict(f, name=ORTHO_LIFETIME_YEARLY_FIELD, label="Ortho Maximum Covered"))
-        elif f.get("value") not in ("Yes", "No"):
+        elif f.get("value") in ("Lifetime", "Yearly"):
+            out.append(dict(f, label="Ortho Maximum Covered"))
+        else:
             dropped.append({"item": f["name"], "value": f.get("value"),
-                            "why": "this field asks 'Is Orthodontics a Covered Benefit?' on Jefferson's form"})
-    if answer:
-        out.append({"name": ORTHO_COVERED_FIELD, "value": answer, "level": level,
-                    "source": ORTHO_COVERED_QUESTION, "label": "Is Orthodontics a Covered Benefit?"})
+                            "why": "ORTHO MAXIMUM COVERED takes Lifetime / Yearly on Jefferson's form"})
     return out, dropped

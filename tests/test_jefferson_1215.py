@@ -77,14 +77,17 @@ check("…nothing for a code the portal did not answer",
 f, dropped = _ortho_covered_field(
     [{"name": "benefitsInfo.orthoMaximumCovered", "value": "Lifetime", "level": "appointment"}],
     [{"question": "IsOrthodonticsaCoveredBenefit?", "value": "Yes"}])
-check("Is Orthodontics a Covered Benefit?: Yes; Lifetime to the ORTHO MAXIMUM COVERED dropdown (12/18)",
-      [(x["name"], x["value"]) for x in f],
-      [("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly", "Lifetime"), ("benefitsInfo.orthoMaximumCovered", "Yes")])
+# 12/22 (Jefferson Cigna fill): benefitsInfo.orthoMaximumCovered is the ORTHO MAXIMUM
+# COVERED dropdown; it gets Lifetime / Yearly by name, never the Yes / No.
+check("ORTHO MAXIMUM COVERED: Lifetime by name, no Yes sent to it (12/22)",
+      [(x["name"], x["value"]) for x in f], [("benefitsInfo.orthoMaximumCovered", "Lifetime")])
 check("…nothing listed as not sent", [d["value"] for d in dropped], [])
 f, dropped = _ortho_covered_field(
     [{"name": "benefitsInfo.orthoMaximumCovered", "value": "Yearly", "level": "appointment"}], [])
-check("…no ortho answer: only the Yearly dropdown",
-      [(x["name"], x["value"]) for x in f], [("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly", "Yearly")])
+check("…Yearly the same way",
+      [(x["name"], x["value"]) for x in f], [("benefitsInfo.orthoMaximumCovered", "Yearly")])
+f, dropped = _ortho_covered_field([], [{"question": "IsOrthodonticsaCoveredBenefit?", "value": "Yes"}])
+check("…no Lifetime / Yearly: the field stays blank (the Yes keeps its own row)", f, [])
 
 
 print("── DD RI ──")
@@ -159,10 +162,8 @@ check("PAs row Percentage 100% by its label, beside D0220's own cell",
       [G.get((PAS_ROW, "percentage")), G.get(("D0220", "percentage"))], ["100%", "100%"])
 check("PAs row is found by its label", next(g["form_labels"] for g in r["grid"] if g["code"] == PAS_ROW),
       ["PAs - D0220 and D0230 %*", "PAs*D0220*D0230*"])
-check("Is Orthodontics a Covered Benefit? (BENEFIT INFO): Yes, not Lifetime",
-      [F.get("benefitsInfo.orthoMaximumCovered"), Q.get("IsOrthodonticsaCoveredBenefit?")], ["Yes", "Yes"])
-check("…Lifetime to the ORTHO MAXIMUM COVERED dropdown (12/18)",
-      F.get("benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"), "Lifetime")
+check("ORTHO MAXIMUM COVERED Lifetime; Is Orthodontics a Covered Benefit? Yes on its own row (12/22)",
+      [F.get("benefitsInfo.orthoMaximumCovered"), Q.get("IsOrthodonticsaCoveredBenefit?")], ["Lifetime", "Yes"])
 
 
 print("── UCCI ──")
@@ -243,8 +244,8 @@ check("…and its Percentage 50% (D5211)", G.get((PARTIALS, "percentage")), "50%
 check("crown downgrade rows not answered (D2791 carries the same alternate-benefit line)",
       [Q.get("IsD2740(AllCeramic/PorcelainCrown)DowngradedToD2791(BaseMetalCrown)orsimilar?"),
        Q.get("Ceramic/PorcelainCrownsdowngraded?")], [None, None])
-check("Is Orthodontics a Covered Benefit? (BENEFIT INFO): Yes, not Lifetime",
-      F.get("benefitsInfo.orthoMaximumCovered"), "Yes")
+check("ORTHO MAXIMUM COVERED: never the Yes / No (12/22)",
+      F.get("benefitsInfo.orthoMaximumCovered") in (None, "Lifetime", "Yearly"), True)
 check("Arestin same day as SRPs? History NH (D4381 covered, no date)", G.get((ARESTIN, "history")), "NH")
 check("PAs row Percentage 80% by its label", G.get((PAS_ROW, "percentage")), "80%")
 check("nothing asked for is dropped as 'not on Jefferson's form'",

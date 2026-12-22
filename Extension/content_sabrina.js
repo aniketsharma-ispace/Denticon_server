@@ -443,7 +443,9 @@
   let written = {};
   const OPTION_FALLBACK = { child: "Dependent" };
 
-  function fillOne(el, value, key, label, overwrite, log) {
+  // `alt`: the item's own second choice for a dropdown that lacks its value
+  // (Cigna FAMILY PREVENTATIVE? / DIAGNOSTIC?, 12/22: "0", else "No").
+  function fillOne(el, value, key, label, overwrite, log, alt) {
     if (!el) return log.push({ status: "not on this form", label, value });
     if (el.disabled || el.readOnly) return log.push({ status: "read-only", label, value });
     const ours = written[key] !== undefined && el.value === written[key];
@@ -456,6 +458,7 @@
       // A form with no "Child" option takes "Dependent" (DD MO relation, 12/03).
       const fallback = OPTION_FALLBACK[String(value).trim().toLowerCase()];
       if (v === undefined && fallback) v = pickOption(el, fallback);
+      if (v === undefined && alt) v = pickOption(el, alt);
       if (v === undefined) return log.push({ status: "no matching option", label, value });
       setVal(el, v);
     } else {
@@ -596,7 +599,7 @@
       const el = findCell(m);
       if (!el) offPage.push(Object.assign(m, { at: log.length }));
       else if (m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
-      fillOne(el, m.value, m.key, m.label, m.overwrite, log);
+      fillOne(el, m.value, m.key, m.label, m.overwrite, log, m.alt);
     };
     const isSelect = f => fieldEl(f)?.tagName === "SELECT";
     // Existing plan: the plan amounts a filled used / met amount needs, where
@@ -607,7 +610,19 @@
     // Dropdowns first: changing one can reset the amounts after it.
     [...planAmounts, ...(prefill.fields || []).filter(wanted)]
       .sort((a, b) => (isSelect(a) ? 0 : 1) - (isSelect(b) ? 0 : 1))
-      .forEach(f => fillOne(fieldEl(f), f.value, f.name, f.label || f.name, existing && f.level === "appointment", log));
+      .forEach(f => {
+        const el = fieldEl(f);
+        // A plain field found by its label may sit on a SPECIALITIES tab not
+        // open yet (Jefferson Cigna BPO 12/22: ORTHO MAXIMUM COVERED left
+        // blank): tried again on each tab, as the grid cells are.
+        if (!el && f.field_labels && f.field_labels.length) {
+          return cell({ byName: () => byName(f.name), byLabel: () => fieldByFormLabel(f.field_labels),
+                        value: f.value, key: f.name, label: f.label || f.name,
+                        overwrite: existing && f.level === "appointment", alt: f.option_fallback });
+        }
+        fillOne(el, f.value, f.name, f.label || f.name, existing && f.level === "appointment", log,
+                f.option_fallback);
+      });
     (prefill.questions || []).filter(wanted)
       .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
                            byLabel: () => byFormLabel(q.form_labels, null) || fieldByFormLabel(q.field_labels),

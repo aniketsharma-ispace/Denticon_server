@@ -182,7 +182,7 @@ QUESTION_LABELS: dict[str, list[str]] = {
     "D0120andD0140sharefreq?":             ["D0120 and D0140 share freq?*"],
     "FMXandPanosharefreq?":                ["FMX and Pano share freq?*"],
     "ProphyandPeriomaintenancesharefreq?": ["Prophy and Perio maintenance share freq?*"],
-    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*"],
+    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*", "Is this for Bruxism Only?*", "*Bruxism only*"],
     "SRPQuadsperday?":                     ["SRP Quads per day?*"],
 }
 ROW_LABELS: dict[str, list[str]] = {
@@ -457,11 +457,17 @@ def _date(value) -> str | None:
 
 
 def _history(value) -> str | None:
-    """One or more service dates, or NH. A dash means nothing to fill."""
+    """
+    One or more service dates, or NH. A dash means nothing to fill.
+
+    Cigna's reader lists a code's dates one per line ("06/10/2026\\n01/12/2026"),
+    so a new line separates dates too, as on every other client (BPO 12/22,
+    Star Cigna: D1110 / D4910 with two or more visits read as no date, NH).
+    """
     text = str(value).strip()
     if text.upper() in ("NH", "NO HISTORY"):
         return "NH"
-    dates = [_date(d) for d in re.split(r"[,;]\s*", text)]
+    dates = [_date(d) for d in re.split(r"[,;\n]\s*", text)]
     dates = [d for d in dates if d]
     return ", ".join(dates) if dates else None
 
@@ -609,6 +615,14 @@ SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 # rule too (_major_not_covered).
 SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
 
+# "Are major paid at prep or seat date?" blank when Major (D2740) is not
+# covered: MetLife (user 12/17, Smile's 12/08 rule) and Cigna (BPO 12/22).
+PREP_SEAT_BLANK_CARRIERS = ("metlife", "cigna")
+
+# Age Limit 99 on a covered code whose age the portal doesn't state (BPO 12/22,
+# Star Cigna: "If code is covered and no age mentioned, then the age is 99").
+COVERED_AGE_99_CARRIERS = ("cigna",)
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PUBLIC ENTRY POINT
@@ -750,8 +764,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
-    # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
-    if carrier == "metlife" and _major_not_covered(grid):
+    if carrier in COVERED_AGE_99_CARRIERS:
+        grid = _covered_ages_99(spec, by_key, grid)
+    # Major not covered leaves Prep or Seat blank (MetLife 12/17, Cigna 12/22).
+    if carrier in PREP_SEAT_BLANK_CARRIERS and _major_not_covered(grid):
         questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields = _relation_self_or_spouse(fields)
     grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
@@ -809,7 +825,8 @@ _PREP_SEAT_KEYS = ("major_paid_on", "major_paid_prep", "major_paid_seat")
 def _major_not_covered(grid: list) -> bool:
     """
     D2740 filled as NC / 0%: Major is not covered, so Prep or Seat is left blank
-    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17).
+    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17, and
+    Cigna, BPO 12/22).
     """
     return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
                (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
@@ -883,6 +900,30 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         done.add(target[0])
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
+    return out
+
+
+def _covered_ages_99(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Age Limit "99" on every age cell whose code is covered (a Percentage above
+    0, Frequency not NC) and has no age of its own (BPO 12/22, Star Cigna).
+    Not Covered codes keep their 0 (_not_covered_ages); D4341's age is Quads;
+    a code with no Percentage (not looked up) stays blank.
+    """
+    pct = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "percentage"}
+    not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    has_age = {g["code"] for g in grid if g["column"] == "ageLimit"}
+    out = list(grid)
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "ageLimit":
+            continue
+        code = target[0]
+        if code in has_age or code in not_covered or pct.get(code) in (None, "", "0"):
+            continue
+        has_age.add(code)
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{field['key']} (covered, no age stated: 99)", "label": field["label"]})
     return out
 
 
