@@ -476,6 +476,7 @@ DD NJ had the audit only: the extension downloaded the JSON and never sent it to
   - **Plan Type:** PPO when the plan type says PPO ("PPO Plus Premier"); HMO for DeltaCare / DHMO; any other plan type is left blank.
   - **Calendar/Fiscal:** the service year. Jan 1 – Dec 31 is Calendar; any other year is Fiscal ("May 1, 2026 through Apr 30, 2027").
   - **Ortho Maximum Covered and "Are Major Services Paid on Prep or Seat date?":** the audit's own readings, which NJ's spec keeps under keys the shared form map doesn't know.
+- **D2740 — Are Posterior Crowns Downgraded?:** left blank on the Fill Form per the 12/22 observation, even though a covered D2740 makes the portal reader return No. This does not change the audit.
 - **Not filled:** waiting-period rows. NJ's Eligible Benefits table labels its rows "Unknown", and no real export with a wait has been seen, so there is no Basic / Major mapping yet. "Is there a waiting period" is still answered, and the panel lists the details when it is Yes. The downgrade questions, which the NJ audit doesn't state either. Ortho Payment Timing (not on the portal).
 - **Star Dental** has no DD NJ folder; a Star form refuses an NJ scrape, as before.
 
@@ -1141,6 +1142,8 @@ BPO, MetLife New Plan, on Star's form. App 431369 is stored scrape 4972 (12/16, 
 - **IND / FAMILY PREVENTATIVE? and DIAGNOSTIC?:** No when the Deductibles footnote reads "No deductible applies for Diagnostic & Preventive services". This fills them when Covered Services never loaded ("Fields are blank"). As in Smile's reading, the footnote wins over Covered Services rows. Family answers still need a family deductible.
 - **DOES PLAN HAS OON BENEFITS?:** Yes when the export doesn't say ("Default Yes"). Every stored MetLife export that states it says Yes; it goes unread only when Covered Services never loaded (8 of 244).
 - **FAMILY MAX:$:** 0 ("Default 0"). MetLife shows no family maximum; the value goes in `insuranceDetails.familyMaxAmount`, as on Star's DD RI.
+- **PRE-AUTHORIZE OVER:** left blank per the Star MetLife observation; do not apply the DD INS / Toolkit default of 300.
+- **Crown Downgrade based on material?:** left blank per the Star MetLife observation, even when the portal provides an answer.
 - **Stored scrapes** (244 MetLife, all run through Star's engine, before vs after): no errors.
   - 2,651 frequency cells go from years to months (1X5Year → 1X60Months 725, 1X2Year → 1X24Months 439, 1X1Year → 1X12Months 390). 1X6Month → 1X6Months 382 is the same option to the panel.
   - FAMILY MAX 0 on all 244.
@@ -1238,11 +1241,14 @@ Source: the "DD INS" and "Toolkit" tabs of the Jefferson and Star Web Extension 
 - **Star DD INS and Toolkit:** SRP Quads per day? is 4 when D4341 is covered and no count is stated.
 - **Star MetLife:** SRP Quads per day? stays blank per the user's observation; suppress MetLife's default 4 only for this client/carrier.
 - **Star DD INS:**
-  - D0230 / D0430 PA-additional frequencies left blank (12/21, App 527432).
-  - D0150 freq per provider? left blank.
-  - D2391-D2394 composite/resin rows left blank.
+  - D0430 PA-additional Frequency left blank (12/21, App 527432).
+  - D0230 PA-additional Frequency keeps the portal-stated value when available (12/22 observation).
+  - D0150 freq per provider? defaults to 1XProvider (12/22 observation).
+  - Family Deductible is always 3 × the Individual Deductible, even if the portal lists a different family amount (12/22: $50 → $150, $10 → $30).
+  - D2391-D2394 composite/resin Percentage and Frequency fill from the portal; other composite/resin cells remain left blank.
   - Crown Downgrade based on material? left blank.
   - D8080/D8090 comprehensive orthodontic covered answers left blank.
+  - Orthodontics Deductible Amount and Orthodontics Deductible Met Amount fill only when DD INS explicitly lists an orthodontic deductible; do not derive them from the general individual deductible.
   - Subscriber / Dependent Age Limit? 99 when D8090 / D8080 is covered with age limits "None" and no other age is stated.
 - **Star Toolkit:**
   - D0220, D0230 and D0240 with no stated frequency → "No Frequency". D0150 freq per provider? → "Frequency not available".
