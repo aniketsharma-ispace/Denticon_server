@@ -469,6 +469,18 @@ for _msg, _want in (("Contract Year", "Fiscal"), ("Calendar Year", "Calendar")):
                         _m["message"] = _msg
     check(f"Aetna: Maximums message {_msg} → {_want} (12/16)",
           field(build_prefill(_cy, "In"), "insuranceDetails.calendarorfiscal"), _want)
+# 12/18: an Out-of-Network row that only says "PAYMENT IS BASED ON THE PREFERRED
+# GENERAL DENTIST'S NEGOTIATED FEES" (no %) does not blank the % from the
+# "In and Out of Network" row for the same code.
+_neg = _c25.deepcopy(EXPORT)
+_neg["out_of_network"] = _c25.deepcopy(_neg["in_network"])
+for _r in _neg["out_of_network"]["service_level_benefits"]:
+    _r["source"] = "in_and_out"
+_neg["out_of_network"]["service_level_benefits"] += [
+    _row("D2160", message="PAYMENT IS BASED ON THE PREFERRED GENERAL DENTIST'S NEGOTIATED FEES")]
+_want_pct = cell(build_prefill(_neg, "In"), "D2160", "percentage")
+check("Aetna Out: negotiated-fees row without % keeps the In-and-Out % (12/18)",
+      cell(build_prefill(_neg, "Out"), "D2160", "percentage"), _want_pct)
 check("only these codes are existing_only",
       sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
