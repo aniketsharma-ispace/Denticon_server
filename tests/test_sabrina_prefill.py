@@ -1171,8 +1171,8 @@ check("Star Cigna: no frequency groups in the export → no share answers",
       [None, None])
 check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
       [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
-check("Star Cigna: ortho age 19 → Subscriber Age Limit? 0, Is D8090 … No (user 12/18)",
-      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], ["0", "No"])
+check("Star Cigna: ortho age 19 → Subscriber Age Limit? blank, Is D8090 … No (BPO 12/23, was 0)",
+      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], [None, "No"])
 for _age in ("None", "NAL", "99"):
     _r = star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
                                                   "age": _age}]}, "")

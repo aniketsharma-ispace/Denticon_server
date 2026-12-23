@@ -185,15 +185,18 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Ortho age rows (BPO 12/18, Prod 567542; user 12/18), from Cigna's
     # "Ortho Age Limitation":
     #   None / NAL / 99 / No limit -> Dependent 99, Subscriber 99, Is D8090 … Yes
-    #   a number (19)              -> Dependent 19, Subscriber 0,  Is D8090 … No
-    # No ortho age row: all three left blank.
+    #   a number (19)              -> Dependent 19, Subscriber blank, Is D8090 … No
+    # No ortho age row: all three left blank. Subscriber was 0 for a number
+    # until BPO 12/23 (appt 441252: "Do not update Subscriber age limit 0 when
+    # Ortho is covered. Either update the dependent age or leave it completely
+    # blank"), as Jefferson since 12/18.
     ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
                       if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
     no_limit = re.sub(r"[^a-z0-9]", "", ortho_age.lower()) in ("none", "nal", "99", "nolimit", "nolimitations")
     if no_limit:
         dep, sub, adult = "99", "99", "Yes"
     elif re.fullmatch(r"\d{1,3}", ortho_age):
-        dep, sub, adult = ortho_age, "0", "No"
+        dep, sub, adult = ortho_age, None, "No"
     else:
         dep = sub = adult = None
     source = "age_limits[Ortho Age Limitation]"
@@ -245,7 +248,27 @@ def form_only(view: dict, values: dict) -> list[dict]:
     pre = _money((raw.get("notes") or {}).get("predetermination_amount") or "")
     add("insuranceDetails.preAuthRequiredAmount", pre, "plan", "notes.predetermination_amount",
         "PRE-AUTHORIZE OVER")
+
+    # Codes the website shows no dental benefit for (BPO 12/23, appt 572925:
+    # "D9947 benefit is not available on website but incorrectly updated 'No
+    # Frequency' & '60%'"). Cigna's code search flags them msgCode "M" (D9947
+    # Sleep Apnea Appliance, D7962) and the website gives no benefit, but the
+    # benefits API still answers with the class's coinsurance (Major 40% → 60%,
+    # "Not Applicable" → No Frequency). Every cell of such a code is left blank.
+    for code in _medical_flagged(raw):
+        for column in ("percentage", "frequency", "ageLimit", "history", "covered"):
+            out.append({"code": code, "column": column, "value": None, "replace": True,
+                        "level": "plan", "source": "code search msgCode M: no benefit on the website",
+                        "label": f"{code} · {column}"})
     return out
+
+
+def _medical_flagged(raw: dict) -> list[str]:
+    """The looked-up codes Cigna's code search flags msgCode "M"."""
+    return [str(r.get("procedure_code") or "").upper()
+            for r in (raw.get("procedures") or {}).get("results") or []
+            if isinstance(r, dict) and r.get("procedure_code")
+            and str((r.get("api_details") or {}).get("search_msg_code") or "").strip().upper() == "M"]
 
 
 def _age(raw: dict) -> int | None:

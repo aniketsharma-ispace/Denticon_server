@@ -2,8 +2,8 @@
 Star Dental (ClientID 19) Cigna Fill Form: BPO feedback of 12/22.
 
   1. A covered code with no age stated: Age Limit 99.
-  2. (D9947 "not available on website" filled No Frequency / 60%: needs the
-     export; not covered here.)
+  2. (D9947 "not available on website" filled No Frequency / 60%: fixed
+     12/23, see tests/test_star_jefferson_cigna_1223.py.)
   3. Deductibles and their met amounts whatever period Cigna names on them
      ("Individual Plan Year Deductible", "... Lifetime ...").
   4. D2740 not covered: "Are major paid at prep or seat date?" blank.
