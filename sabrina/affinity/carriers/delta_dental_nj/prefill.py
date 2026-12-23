@@ -184,3 +184,70 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Affinity)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+# DD NJ's missing-tooth reader is its own (Neha, PR #81; Pearl Street's 12/22).
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "_missing_tooth"},
+]
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """
+    Full Time Student / Dependent Age Limit: student_eligibility /
+    dependent_eligibility ("Through age 26" → 26); Subscriber Age Limit?: the
+    ortho age limit DD NJ states (none → NAL) where ortho is covered.
+    """
+    from ...prefill import plan_age_cells, subscriber_age_cell
+    raw = values.get("_raw") or {}
+    info = raw.get("patient_info") or {}
+    out = []
+    # Xray_Bitewings: D0274 listed "0x Per Calendar Year" with "Alternate
+    # benefit applies" (paid as D0272) states no limit of its own; the Bitewing
+    # X-Rays class's "Frequency: 1 per 1 Service Year" is the bitewings' limit
+    # (12/23 fill report: "1X1Year").
+    d0274 = next((p for p in raw.get("procedure_lookup") or [] if isinstance(p, dict)
+                  and str(p.get("code") or "").upper() == "D0274"), None)
+    if d0274 and re.match(r"\s*0x\b", str(d0274.get("frequency") or ""), re.IGNORECASE) and \
+            "alternate benefit" in str(d0274.get("coverage_type") or "").lower():
+        rows = [r for block in raw.get("eligible_benefits") or [] if isinstance(block, dict)
+                for r in (block.get("rows") or [block])]
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("benefit_class") or "").strip().lower() == "bitewing x-rays":
+                m = re.search(r"frequency:\s*(\d+)\s+per\s+(\d+)\s+(?:service\s+|calendar\s+|benefit\s+)?year",
+                              str(row.get("services_and_usage") or ""), re.IGNORECASE)
+                if m:
+                    out.append({"code": "D0274", "column": "frequency", "value": f"{m.group(1)}X{m.group(2)}Year",
+                                "level": "plan", "replace": True, "label": "Xray_Bitewings · Frequency",
+                                "source": "eligible_benefits[Bitewing X-Rays] (D0274 alternate benefit, 0x)"})
+                break
+    out += plan_age_cells(info.get("student_eligibility"), info.get("dependent_eligibility"),
+                          "patient_info (student / dependent eligibility)")
+    covered = re.search(r"[1-9]", str(values.get("ortho_coverage") or "")) and \
+        not re.search(r"not\s*covered", str(values.get("ortho_coverage") or ""), re.IGNORECASE)
+    if covered:
+        age = values.get("ortho_dep_age") or values.get("dep_age_limit")
+        if age not in (None, ""):
+            out += subscriber_age_cell(age, "ortho age limit (DD NJ states one limit for all members)")
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out

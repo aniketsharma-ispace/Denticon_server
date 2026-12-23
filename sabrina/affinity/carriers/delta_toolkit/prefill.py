@@ -273,3 +273,188 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Affinity)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+# The Toolkit's own prep / seat reading (Pearl Street's 12/22).
+FORM_ONLY_SPEC += [
+    {"key": "q_major_paid_on", "label": "Major services paid on (Prep / Seat)", "kind": "text",
+     "section": "Clauses", "portal": "_toolkit_major_payment_timing"},
+]
+
+
+def _tk_results(raw: dict) -> dict:
+    search = ((raw.get("coverages") or {}).get("procedure_code_search") or {})
+    return {str(r.get("procedureCode") or "").upper(): r for r in search.get("results") or []
+            if isinstance(r, dict)}
+
+
+def _tk_lines(result, *keys) -> str:
+    return " ".join(str(x) for k in keys for x in (result or {}).get(k) or [] if x)
+
+
+def _tk_pct(value) -> float | None:
+    text = str(value or "").strip()
+    if re.search(r"not\s*covered", text, re.IGNORECASE):
+        return 0.0
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group()) if m else None
+
+
+def _tk_plan_limitations(raw: dict) -> list[str]:
+    out = []
+    for rec in (raw.get("exclusions_and_limitations") or {}).get("records") or []:
+        if isinstance(rec, dict):
+            out += [str(x) for x in rec.get("exclusionsAndLimitations") or [] if x]
+    return out
+
+
+def _tk_subscriber_ortho_age(raw: dict) -> str | None:
+    """orthoAgeLimitConfig's subscriberMaxAge for the export's network, less one
+    ("subscriberMaxAge 19, Birth Day" is "covered for age 18 and under"); 99+ →
+    99 (NAL); 0 or 1 (no subscriber ortho) → nothing (Marquee's 12/16)."""
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    try:
+        top = int(str((config or {}).get("subscriberMaxAge")).strip())
+    except (TypeError, ValueError):
+        return None
+    if top >= 99:
+        return "99"
+    return str(top - 1) if top > 1 else None
+
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """
+    The 12/23 Toolkit fill report:
+      * INS PLAN NAME: the client benefit information's product (Marquee's).
+      * ROLLOVER MAX: the "Maximum (Carryover)" row's individual amount.
+      * PRE-AUTH REQUIRED?: claim reminders' "Pre-treatment Estimates are not
+        required, but recommended" → Suggested; "… are required" → Yes;
+        "… not required" → No.
+      * $/% and ORTHO-AMOUNT-OR-PERCENT PAID ON INITIAL INSTALL: initialPayType
+        Percentage → "%" and initialPaymentPercent (Marquee's).
+      * Subscriber Age Limit?: subscriberMaxAge less one (Marquee's).
+      * Full Time Student / Dependent Age Limit: Age Limitations'
+        studentMaxAgeLimit / childMaxAgeLimit.
+      * D4910_Shared_Freq_Prophy: D4910's limitation gives periodontal
+        prophylaxes "additional" to the cleanings' limit → No.
+      * Composite(resin)Fillings_posteriorTeeth?: "Composite resin …
+        restorations on a posterior tooth is not covered" → No.
+      * Waiting Period: (ortho): every covered ortho code's waiting period
+        "N/A" → No (Jefferson's 12/14 reading).
+      * Dentures/Partial Dentures frequency: the plan's "Full and partial
+        dentures are limited to once in a ten year period" when no denture
+        code is in the Toolkit's list.
+    """
+    from ...portals.delta_toolkit import _frequency_from_text
+    from ...prefill import (ORTHO_INITIAL_FIELD, ORTHO_MAX_UNIT_FIELD, ROLLOVER_FIELD, plan_age_cells,
+                            subscriber_age_cell)
+    raw = values.get("_raw") or {}
+    results = _tk_results(raw)
+    out = []
+
+    def field(name, value, source, label, level="plan"):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source):
+        if value in ("Yes", "No"):
+            out.append({"question": key, "value": value, "level": "plan", "source": source})
+
+    benefit = (raw.get("more_information") or {}).get("client_benefit_information") or {}
+    field("insuranceDetails.planName", str((benefit.get("display_fields") or {}).get("product") or "").strip(),
+          "client_benefit_information.product", "INS Plan Name")
+
+    for row in (raw.get("maximums_and_deductibles") or {}).get("rows") or []:
+        if isinstance(row, dict) and "carryover" in str(row.get("type") or "").lower():
+            amount = (row.get("individual") or {}).get("amount") if isinstance(row.get("individual"), dict) else None
+            if isinstance(amount, (int, float)) and amount >= 0:
+                field(ROLLOVER_FIELD, f"{amount:g}", "maximums_and_deductibles (Maximum (Carryover))",
+                      "Rollover Max $")
+            break
+
+    for message in (raw.get("claim_reminders") or {}).get("messages") or []:
+        text = str(message or "").lower()
+        if "pre-treatment estimate" not in text and "pretreatment estimate" not in text:
+            continue
+        if re.search(r"not\s+required,?\s+but\s+(?:are\s+)?recommended", text):
+            field("insuranceDetails.preAuthRequired", "Suggested", "claim_reminders", "Pre-Auth Required?")
+        elif re.search(r"\bnot\s+required\b", text):
+            field("insuranceDetails.preAuthRequired", "No", "claim_reminders", "Pre-Auth Required?")
+        elif re.search(r"\bare\s+required\b", text):
+            field("insuranceDetails.preAuthRequired", "Yes", "claim_reminders", "Pre-Auth Required?")
+        break
+
+    ortho = (_tk_pct(values.get("ortho_coverage")) or 0) > 0
+    if ortho:
+        age = _tk_subscriber_ortho_age(raw)
+        if age:
+            out += subscriber_age_cell(age, "ortho_information.orthoAgeLimitConfig.subscriberMaxAge")
+        sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
+        pay = (sched.get("initialPayType") or {}) if isinstance(sched, dict) else {}
+        if str(pay.get("value") or "").strip().lower() == "percentage" or \
+                str(pay.get("code") or "").strip().upper() == "P":
+            try:
+                pct = float(str(sched.get("initialPaymentPercent")).replace("%", "").strip())
+            except (TypeError, ValueError):
+                pct = None
+            if pct and pct > 0:
+                field(ORTHO_MAX_UNIT_FIELD, "%", "orthoPaymentSchedule.initialPayType", "$/% (ortho)", "appointment")
+                field(ORTHO_INITIAL_FIELD, f"{pct:g}", "orthoPaymentSchedule.initialPaymentPercent",
+                      "Ortho Amount or Percent Paid on Initial Install", "appointment")
+        covered = [results[c] for c in ("D8010", "D8080", "D8090", "D8040") if c in results
+                   and (_tk_pct(results[c].get("percentCovered")) or 0) > 0]
+        if covered and all(str(r.get("waitingPeriod") or "").strip().upper() in ("N/A", "NA", "NONE")
+                           for r in covered):
+            question("ortho_waiting", "No", "D8010 / D8080 / D8090 waiting period")
+
+    ages = ((raw.get("more_information") or {}).get("age_limitations") or {}).get("ageLimitations") or {}
+    out += plan_age_cells(ages.get("studentMaxAgeLimit"), ages.get("childMaxAgeLimit"),
+                          "age_limitations (studentMaxAgeLimit / childMaxAgeLimit)")
+
+    perio = _tk_lines(results.get("D4910"), "applicable_limitations", "related_limitations")
+    if results.get("D4910") and re.search(r"\badditional\s+periodontal\s+(?:prophylax|cleaning|maintenance)",
+                                           perio, re.IGNORECASE):
+        out.append({"code": "D4910", "column": "covered", "value": "No", "level": "plan",
+                    "source": "D4910 limitation (additional periodontal prophylaxes)",
+                    "label": "D4910_Shared_Freq_Prophy"})
+
+    plan_lines = _tk_plan_limitations(raw)
+    if any(re.search(r"composite[^.]{0,60}posterior\s+tooth[^.]{0,20}\bnot\s+covered", line, re.IGNORECASE)
+           for line in plan_lines):
+        question("composite_posterior", "No", "exclusions_and_limitations (posterior composites not covered)")
+
+    if not any(c in results for c in ("D5110", "D5120", "D5211", "D5212", "D5213")):
+        for line in plan_lines:
+            if re.search(r"full\s+and\s+partial\s+dentures", line, re.IGNORECASE):
+                freq = _frequency_from_text(line)
+                if freq:
+                    out.append({"code": "D5110", "column": "frequency", "value": freq, "level": "plan",
+                                "source": "exclusions_and_limitations (full and partial dentures)",
+                                "label": "Dentures/Partial Dentures · Frequency"})
+                break
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out
