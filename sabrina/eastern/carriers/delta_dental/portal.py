@@ -526,3 +526,52 @@ _portal_value_smile = _portal_value
 
 def _portal_value(field: dict, *args, **kwargs):
     return _eastern_value(field, _portal_value_smile(field, *args, **kwargs))
+
+
+# ── 12/23: fixed-dollar (table of allowance) plans, every client ────────────
+# "Benefits for this plan are fixed dollar amounts per dental procedure. The
+# benefit amounts are listed in the table of allowance ..." (Basis of Payment):
+# the code rows' benefit level is then a dollar allowance ("$0.00" when the
+# website doesn't print it), not a percentage. It was read as 0%, so every code
+# went Not Covered / NC. On such a plan a dollar level states no percentage:
+# blank, and the frequency is read from the code's limitation. Same reading as
+# Affinity's (382630c); user 12/23: fix it for every client.
+_FIXED_DOLLAR_RE = re.compile(r"fixed\s+dollar\s+amounts?", re.IGNORECASE)
+_DOLLAR_LEVEL_RE = re.compile(r"^\$\s*[\d,]+(?:\.\d+)?$")
+
+
+def _fixed_dollar_plan(portal_raw) -> bool:
+    # The engine hands the normalized view, which keeps the export under
+    # _raw_export.
+    raw = (portal_raw or {}).get("_raw_export") or portal_raw or {}
+    tab = ((raw if isinstance(raw, dict) else {}).get("tabs") or {}).get("plan_provisions") or []
+    rows = tab.get("rows") if isinstance(tab, dict) else tab
+    return any(isinstance(r, dict) and "basis of payment" in str(r.get("provision_name") or "").lower()
+               and _FIXED_DOLLAR_RE.search(str(r.get("description") or "")) for r in rows or [])
+
+
+# The plan's class percentages are read off these codes' levels.
+_CLASS_CODES = {"pct_prev": "D0120", "pct_basic": "D2160", "pct_major": "D2740",
+                "pct_prev_class": "D0120", "pct_basic_class": "D2160", "pct_major_class": "D2740"}
+
+_DERIVED["_fixed_dollar"] = lambda bd, portal_raw, sab_raw=None: "Yes" if _fixed_dollar_plan(portal_raw) else None
+
+_portal_value_before_fixed_dollar = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    value = _portal_value_before_fixed_dollar(field, *args, **kwargs)
+    if value is None:
+        return value
+    src = field.get("portal")
+    bd = args[0] if args else kwargs.get("bd") or {}
+    portal_raw = args[1] if len(args) > 1 else kwargs.get("portal_raw")
+    if isinstance(src, tuple) and src and src[0] == "code":
+        level = str(value).strip()
+    elif field.get("key") in _CLASS_CODES:
+        level = str(((bd or {}).get("procs") or {}).get(_CLASS_CODES[field["key"]], {}).get("benefit_level") or "")
+    else:
+        return value
+    if _DOLLAR_LEVEL_RE.match(level.strip()) and _fixed_dollar_plan(portal_raw):
+        return None
+    return value
