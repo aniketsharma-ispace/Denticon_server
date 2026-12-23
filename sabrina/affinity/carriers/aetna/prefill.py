@@ -216,3 +216,74 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
         elif g.get("column") == "history":
             out.append({**g, "existing_only": True})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Affinity)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+def _aetna_share_lists(raw: dict) -> dict:
+    """The in-network service rows' "Shares frequency with" codes, per code."""
+    view = raw.get("in_network") or {}
+    out = {}
+    for row in view.get("service_level_benefits") or []:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("procedure_code") or "").upper()
+        listed = str(row.get("shares_frequency_with") or "")
+        out[code] = {"codes": {c.upper() for c in re.findall(r"D\d{4}", listed, re.IGNORECASE)},
+                     "frequency": str(row.get("frequency") or "").strip()}
+    return out
+
+
+def _aetna_shares(lists: dict, code: str, others: tuple[str, ...]) -> str | None:
+    """Yes when either code lists the other under "Shares frequency with"; No
+    when both have a frequency of their own and neither lists the other (Aetna
+    lists each code's shared counter in full); None when a code isn't there."""
+    a = lists.get(code)
+    rows = [lists.get(o) for o in others]
+    if not a or not any(rows):
+        return None
+    if a["codes"] & set(others) or any(r and code in r["codes"] for r in rows):
+        return "Yes"
+    stated = lambda r: r and r["frequency"] and r["frequency"].upper() not in ("N/A", "NA")
+    if stated(a) and all(stated(r) for r in rows if r):
+        return "No"
+    return None
+
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """SHARED WITH D0120 OR D0150? and D4910_Shared_Freq_Prophy from Aetna's
+    "Shares frequency with" lists (Star's Aetna reading: the list alone, either
+    direction; equal frequency text is no proof)."""
+    from shared.portals.aetna import _aetna_export
+    raw = _aetna_export(view) or values.get("_raw") or {}
+    lists = _aetna_share_lists(raw)
+    out = []
+    share = _aetna_shares(lists, "D0140", ("D0120", "D0150"))
+    if share:
+        out.append({"question": "d0140_shared", "value": share, "level": "plan",
+                    "source": "service_level_benefits.shares_frequency_with (D0140)"})
+    prophy = _aetna_shares(lists, "D4910", ("D1110",))
+    if prophy:
+        out.append({"code": "D4910", "column": "covered", "value": prophy, "level": "plan",
+                    "source": "service_level_benefits.shares_frequency_with (D4910 / D1110)",
+                    "label": "D4910_Shared_Freq_Prophy"})
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out
