@@ -1540,3 +1540,14 @@ Fill Form only; the audit is unchanged. Checked against the 12/23 exports: 2 fro
   - Star now leaves Subscriber blank. Dependent still gets the age (19), and Is D8090 … covered? stays No.
   - This replaces Star's 12/18 Subscriber 0 and matches Jefferson, which already left it blank.
   - Code: `star_dental/carriers/cigna/prefill.py` `form_only`.
+
+# Sabrina Fill Form: DD INS fixed-dollar plans, every client [12/23]
+
+User 12/23: fix it for every client (found on Affinity's 12/23 DD INS fill report, fixed there in 382630c). Some DD INS plans pay "fixed dollar amounts per dental procedure ... listed in the table of allowance" (Plan Provisions, Basis of Payment). The website then prints a dollar allowance as each code's benefit level ("$0.00" when it doesn't print the amount). It was read as 0%, so every code went Not Covered: Percentage 0, Frequency NC (the 12/09 0% rule), Age Limit 0, class percentages 0.
+
+- **Now, on such a plan:** a dollar level reads blank (it states no percentage), so the frequency is read from the code's limitation and the age from its age limit, as on any covered code. A code the website marks Not Covered / N/A still reads 0. Percentage plans are untouched: the reading needs both the Basis of Payment sentence and a dollar level.
+- **Clients:** Smile, Star, Jefferson, Riccobene, Eastern, Marquee, Pearl Street, Willis, Chord, Dentologie and Park Dental (each client's `carriers/delta_dental/portal.py`, `_fixed_dollar_plan`); Affinity already had it.
+- **"... a Covered Benefit?" questions** (Jefferson, Riccobene, Pearl Street: `COVERED_BENEFIT_QUESTIONS`): a No read from the question's other codes alone (the Not Covered / N/A ones) is dropped when any of its codes has a dollar allowance on the website (`_fixed_dollar_covered`). Affinity drops every coverage No on these plans (382630c).
+- **DCA** is unchanged: its audit shows the dollar level as it is and never turned it into 0%.
+- **Stored scrapes:** 333 DD INS scrapes, every client, master against this change. No new errors. The same 8 fixed-dollar fills change on each of the 11 clients; Affinity is unchanged. Examples: code and class percentages 0 → blank, Frequency NC → the stated one (2X1Year, 1X5Years, 1X24Months, ...), D1206 / D1208 / D1351 Age 0 → 19 / 14. Jefferson / Pearl Street Endo, Perio, Oral Surgery, posterior composites and crowns covered No → blank on 7 fills, Riccobene ortho covered No → blank on 1.
+- **Tests:** `tests/test_ddins_fixed_dollar_1223.py` (synthetic; all twelve clients).
