@@ -7,8 +7,10 @@ breakdown PDF (United Concordia, 12/2026; Willis has no tab in the Excel):
   * the Fill Form prefill for every carrier, onto Willis's rows only, by the
     live form's input names (console list of 12/15): one grid, each row named
     by its code, Ortho - Age limit on "Ortho-Agelimit";
-  * every confirmative (C) question blank, D1110 : Min Age blank, PAs D0220
-    and D0230 each from its own code;
+  * PAs D0220 and D0230 each from its own code; every confirmative (C)
+    question blank until 12/23 (user: "All three from website": filled where
+    the website states it, tests/test_willis_zip_1223.py), Ortho Coverage =
+    D8080's % since 12/23;
   * the audit still running, and ClientID 24 routed here.
 The sheet text is tests/fixtures/willis_ucci_1215.txt, with the patient's
 details replaced.
@@ -79,7 +81,7 @@ _src = open(os.path.join(HERE, "test_jefferson_prefill_1207.py"), encoding="utf-
 _ns = {"os": os, "HERE": HERE, "sys": sys, "import_module": import_module}
 exec(_src[_src.index("_src = open("):_src.index("# Names other clients' forms")], _ns)
 EXPORTS = _ns["EXPORTS"]
-QUESTIONS = set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
+QUESTIONS = set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS) | set(RP.WEBSITE_QUESTION_NAMES.values())
 results = {}
 for carrier, (export, network) in EXPORTS.items():
     r = build_prefill(export, network)
@@ -95,19 +97,37 @@ for carrier, (export, network) in EXPORTS.items():
           [x.get("code") or x.get("question") for x in r["grid"] + r["questions"] if not x.get("form_labels")], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
-check("no C question and no Covered cell on any carrier, but Aetna's Missing Tooth (Mad 12/21)",
-      {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
+# Until 12/23 only Aetna's Missing Tooth (Mad 12/21); since 12/23 (user: "All
+# three from website") each C row the website states. No Covered cell: Willis's
+# form has none.
+check("C questions only where the website states them (12/23); no Covered cell",
+      {c: sorted((q["question"], q["value"]) for q in r["questions"])
        for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])},
-      {"aetna": (["DoesMissingtoothClauseapply?"], [])})
-check("no D1110 : Min Age and no Ortho Coverage row (nothing on the portal states them)",
-      {c for c, k in cells.items() if any(code in ("D1110:MinAge", "OrthoCoverage") for code, _ in k)}, set())
+      {"aetna": [("DoesMissingtoothClauseapply?", "Yes")],
+       "cigna": [("DoesMissingtoothClauseapply?", "No"), ("PreventativeIncludedinYearlymax?", "No")],
+       "delta_dental_nj": [("DoesMissingtoothClauseapply?", "No"), ("IsD2740Downgraded", "No")],
+       "delta_dental_ri": [("CrownsPayOn", "Seat Date"), ("D2391Downgrade", "Yes"),
+                           ("DoesMissingtoothClauseapply?", "No")],
+       "delta_toolkit": [("IsD2740Downgraded", "No"), ("PreventativeIncludedinYearlymax?", "Yes")],
+       "guardian": [("DoesMissingtoothClauseapply?", "No")],
+       "metlife": [("D1351:Teethcovered", "Permanent Molars"), ("OrthoPaymenttiming", "Quarterly"),
+                   ("PreventativeIncludedinYearlymax?", "Yes")],
+       "ucci": [("D0120:Doessharefreqwithotherexams", "Yes"), ("D1351:Teethcovered", "Permanent Molars"),
+                ("D2391Downgrade", "None"), ("DoesMissingtoothClauseapply?", "No"),
+                ("OrthoPaymenttiming", "One Time"), ("PreventativeIncludedinYearlymax?", "No")]})
+check("Ortho Coverage = D8080's % where D8080 is read (12/23); no D1110 : Min Age (none stated)",
+      ({c: (g.get(("OrthoCoverage", "percentage")), g.get(("D8080", "percentage")))
+        for c, r in results.items() for g in [{(x["code"], x["column"]): x["value"] for x in r["grid"]}]
+        if ("OrthoCoverage", "percentage") in g or ("D8080", "percentage") in g},
+       {c for c, k in cells.items() if ("D1110:MinAge", "ageLimit") in k}),
+      ({"delta_toolkit": ("0", "0"), "ucci": ("50%", "50%")}, set()))
 check("Ortho - Age limit on Ortho-Agelimit where the portal states it (the Toolkit's 0: ortho not covered)",
       sorted(c for c, k in cells.items() if ("Ortho-Agelimit", "ageLimit") in k),
       ["cigna", "delta_dental_nj", "delta_toolkit", "guardian", "ucci"])
 check("ORTHO MAXIMUM COVERED only Lifetime / Yearly (Willis's options)",
       {f["value"] for r in results.values() for f in r["fields"]
        if f["name"] == "benefitsInfo.orthoMaximumCovered"} <= {"Lifetime", "Yearly"}, True)
-check("no ORTHO-PAYMENT TIMING, PLAN DAY or family deductible applies (C / not on the form)",
+check("no ORTHO-PAYMENT TIMING field (a C row: a question), PLAN DAY or family deductible applies",
       {c for c, r in results.items() for f in r["fields"]
        if f["name"] in ("insuranceDetails.orthoPaymentTiming", "insuranceDetails.planDay",
                         "insuranceDetails.familyDeductibleAppliesPrev",
@@ -145,9 +165,11 @@ check("NH only from the portal's own no-history, but on Delta and MetLife (Smile
 check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
       sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
       ['D0120', 'D0210', 'D1351'])
-check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
+# Until 12/23 left blank; since then (user: "0 like Smile") 0 on every carrier.
+check("ortho deductible 0 where the portal gives none (user 12/23: 0 like Smile)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
-       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
+       if c in ("aetna", "cigna", "ucci", "delta_dental_ri")},
+      {"aetna": "0", "cigna": "0", "ucci": "0", "delta_dental_ri": "0"})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
 check("no PRE-AUTHORIZE OVER (no carrier states it; Smile's was a fixed table)",
@@ -180,7 +202,7 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 24 → Willis's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "willis", 24))
-check("…and only Aetna's Missing Tooth among the questions (Mad 12/21)",
+check("…and Aetna's Missing Tooth the only question this export states (Mad 12/21; website rows 12/23)",
       [(q["question"], q["value"]) for q in body.get("questions") or []], [("DoesMissingtoothClauseapply?", "Yes")])
 
 print("all passed" if not _failed else f"{_failed} failed")

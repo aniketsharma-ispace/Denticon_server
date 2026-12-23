@@ -137,6 +137,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                    else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None)
         add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
             "maximums[Orthodontics].message", "Ortho Maximum Covered")
+    out += _website_questions_1223(values)
     return out
 
 
@@ -218,3 +219,37 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
         elif g.get("column") == "history":
             out.append({**g, "existing_only": True})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23 ("All three from website"): Willis's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+# Aetna lists, under each code, the codes it shares its frequency with.
+FORM_ONLY_SPEC = [
+    {"key": f"q_lim_{code.lower()}", "label": f"{code} · shares frequency with", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_aetna_shares_frequency_with", code)}
+    for code in ("D0120", "D0140", "D0150", "D0210", "D0330", "D1110", "D4346", "D4910")
+]
+
+
+def _website_questions_1223(values: dict) -> list[dict]:
+    """
+    D1110 or D4346 share freq with D4910 ?: Aetna's own share reading
+    (shared/portals/aetna.py `_aetna_share_question`): with D4910, D1110 and
+    D4346 all covered, Yes when one's shared-frequency list names another,
+    else No (each list names the codes it shares with; D4910's is empty).
+    A code not covered or not listed settles nothing.
+    """
+    from ...prefill import _codes_named, _pct_state
+    codes = ("D4910", "D1110", "D4346")
+    if not all(_pct_state(values.get(code.lower())) for code in codes):
+        return []
+    named = {code: _codes_named(values.get(f"q_lim_{code.lower()}")) for code in codes}
+    shared = bool(named["D4910"] & {"D1110", "D4346"}) or any("D4910" in named[c] for c in ("D1110", "D4346"))
+    return [{"question": "d4910_share", "value": "Yes" if shared else "No", "level": "plan",
+             "source": "shares_frequency_with (D4910 / D1110 / D4346)"}]

@@ -71,7 +71,8 @@ _NOT_ON_FORM_FIELDS = {
     "insuranceDetails.planDay",
     "insuranceDetails.familyDeductibleAppliesPrev",
     "insuranceDetails.familyDeductibleAppliesDiag",
-    # Ortho Payment timing is a Covered-column (C) answer on Willis's form: blank.
+    # Ortho Payment timing is a grid row on Willis's form (its Coverage cell),
+    # not a plain field: sent as a question since 12/23 (WEBSITE_QUESTIONS).
     "insuranceDetails.orthoPaymentTiming",
 }
 _FIELD_RENAMES: dict[str, str] = {}
@@ -105,6 +106,40 @@ FORM_ONLY_SPEC: list[dict] = [
      "portal": "pct_major"},
 ]
 
+# ── Yes/No rows from what the website states (user 12/23) ─────────────────────
+# "All three from website" (Willis, Chord, Affinity): Madhu's 12/15 build left
+# every Coverage-column (C) row blank. Read here as the audit reads a field,
+# never audited. A carrier's own FORM_ONLY_SPEC entry of the same key comes
+# first: its own field names (Aetna's shared-frequency list, UCCI's / Cigna's
+# alternate benefit) or its own reader (DD NJ's missing tooth, the Toolkit's
+# prep / seat). Nothing here answers a row the website doesn't state;
+# `_website_answers` turns them into the form's rows. The spec keys of the
+# same rows (missing_tooth, prev_in_max, ...) keep Madhu's portal None.
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth",     "label": "Does Missing tooth Clause apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "missing_tooth"},
+    {"key": "q_prev_in_max",       "label": "Preventative Included in Yearly max?", "kind": "yesno",
+     "section": "Clauses", "portal": "_prev_in_max"},
+    {"key": "q_major_paid_on",     "label": "Major services paid on (Prep / Seat)", "kind": "text",
+     "section": "Clauses", "portal": "_major_paid_on"},
+    {"key": "q_crowns_downgraded", "label": "Posterior crowns downgraded", "kind": "yesno",
+     "section": "Clauses", "portal": "porcelain_posterior_downgrade"},
+    {"key": "q_composites_downgraded", "label": "Posterior composites downgraded", "kind": "yesno",
+     "section": "Clauses", "portal": "posterior_composite_downgrade"},
+    {"key": "q_molars_only",       "label": "Sealants on molars only", "kind": "yesno",
+     "section": "Clauses", "portal": "molars_only_sealants"},
+    {"key": "q_age_d1110", "label": "D1110 · age limit", "kind": "text", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "age_limit", "D1110")},
+    *[{"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "alternate_benefit", code)}
+      for code in ("D2391", "D2740")],
+    # The limitation each carrier prints under a code: which codes share its
+    # frequency, D1110's minimum age, D1351's teeth.
+    *[{"key": f"q_lim_{code.lower()}", "label": f"{code} · limitation", "kind": "text",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "limitation", code)}
+      for code in ("D0120", "D0140", "D0150", "D0210", "D0330", "D1110", "D1351", "D4346", "D4910")],
+]
+
 
 def _squash(label: str) -> str:
     """A label as Sabrina names its input: 'Is this for Bruxism Only?' → 'IsthisforBruxismOnly?'."""
@@ -116,11 +151,10 @@ def _squash(label: str) -> str:
 #  form has no speciality tabs)
 # ══════════════════════════════════════════════════════════════════════════════
 #
-# Input row name → (form label, its columns). Every Covered column is left
-# out (every confirmative (C) answer stays blank, Ortho Payment timing
-# included), and so are rows nothing on the portal states: D1110 : Min Age
-# (portals give a maximum age), Ortho Coverage (no code of its own; the
-# D8080 row is filled).
+# Input row name → (form label, its columns). The Coverage-column (C) rows
+# are questions (FORM_QUESTIONS / WEBSITE_QUESTIONS below). Since 12/23 (fill
+# reports) Ortho Coverage takes D8080's %, and D1110 : Min Age a minimum age
+# the website states for D1110 ("From age 14"); see `_website_answers`.
 FORM_GRID: dict[str, tuple[str, set[str]]] = {
     "D0120"           : ("D0120 : Periodic Exam", {"frequency", "percentage", "history"}),
     "D0140"           : ("D0140 : Limited Exam", {"frequency", "percentage"}),
@@ -170,15 +204,40 @@ FORM_GRID: dict[str, tuple[str, set[str]]] = {
 }
 CODE_TO_ROW: dict[str, str] = {}
 
-# No Yes/No question is filled on Willis's form (every C question blank).
 # DOES MISSING TOOTH CLAUSE APPLY? (input from the console list): Aetna's own
-# answer from its plan remarks (Mad 12/21: every client, Aetna). Only Aetna's
-# spec reads it; every other question stays blank.
+# answer from its plan remarks (Mad 12/21: every client, Aetna); since 12/23
+# every carrier's clause reading (q_missing_tooth, `_website_answers`).
 FORM_QUESTIONS: dict[str, tuple[str, str]] = {
     "missing_tooth": ("DoesMissingtoothClauseapply?", "Does Missing tooth Clause apply?"),
 }
+# The other Coverage-column (C) rows of Willis's General Breakdown (the BPO
+# breakdown, tests/fixtures/willis_ucci_1215.txt). Madhu's 12/15 build left
+# them blank; since 12/23 (user: "All three from website") each is filled
+# where the carrier's website states it, as on Pearl Street (12/22). Their
+# input names are not known, so each goes under its label without spaces and
+# the panel finds it by its label. Values are the breakdown's: Yes / No,
+# "Seat Date" / "Prep Date", "Pre-Molars" / "Permanent Molars" / "All Teeth",
+# D2391 Downgrade "None" (not downgraded) / "Yes", Ortho Payment timing as the
+# carrier names it ("Quarterly"). Never stated by any website, so never sent:
+# D0140 same day treatment, how long after perio maintenance, D9944 bruxism.
+# key → (label, labels to find it by).
+WEBSITE_QUESTIONS: dict[str, tuple[str, list[str]]] = {
+    "prev_in_max":       ("Preventative Included in Yearly max?",
+                          ["Preventative Included in Yearly max*", "Preventive Included in Yearly max*"]),
+    "crowns_pay_on":     ("Crowns Pay On", ["Crowns Pay On*"]),
+    "d0120_share":       ("D0120 : Does share freq with other exams", ["D0120*Does share freq with other exams*"]),
+    "d0140_share":       ("D0140 : Does share freq with other exams", ["D0140*Does share freq with other exams*"]),
+    "d0210_d0330_share": ("D0210 and D0330 shares Freq?", ["D0210 and D0330 shares Freq*"]),
+    "d1351_teeth":       ("D1351 : Teeth covered", ["D1351*Teeth covered*"]),
+    "d2391_downgrade":   ("D2391 Downgrade", ["D2391 Downgrade*"]),
+    "d2740_downgraded":  ("Is D2740 Downgraded", ["Is D2740 Downgraded*"]),
+    "d4910_share":       ("D1110 or D4346 share freq with D4910 ?", ["D1110 or D4346 share freq with D4910*"]),
+    "ortho_payment_timing": ("Ortho Payment timing", ["Ortho Payment timing*"]),
+}
+WEBSITE_QUESTION_NAMES: dict[str, str] = {k: _squash(label) for k, (label, _l) in WEBSITE_QUESTIONS.items()}
 GRID_QUESTIONS: dict[str, str] = {k: name for k, (name, _l) in FORM_QUESTIONS.items()}
 QUESTION_LABELS: dict[str, list[str]] = {name: [label + "*"] for name, label in FORM_QUESTIONS.values()}
+QUESTION_LABELS.update({WEBSITE_QUESTION_NAMES[k]: labels for k, (_l, labels) in WEBSITE_QUESTIONS.items()})
 QUESTION_ALIASES: dict[str, list[str]] = {}
 _SMILE_QUESTIONS: dict[str, str] = {}
 COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -190,6 +249,10 @@ GRID_ROWS: dict[str, tuple[str, str]] = {
     # Ortho - Age limit: the ortho age the portal states.
     "dep_age_limit":        ("Ortho-Agelimit", "ageLimit"),
     "dependent_age_limit":  ("Ortho-Agelimit", "ageLimit"),
+    # DD NJ / the Toolkit read the ortho age for Smile's Ortho Coverage · Age
+    # Limit cell (no such cell here): the same row (12/23, DD NJ fill report:
+    # "Age 2 and Over", no maximum → NAL). The spec's own reading comes first.
+    "ortho_coverage__age":  ("Ortho-Agelimit", "ageLimit"),
 }
 
 # ORTHO-PAYMENT TIMING: a carrier's reading, when it is one of the form's options.
@@ -546,7 +609,8 @@ def _age_limit(value) -> str | None:
     text = str(value).strip()
     if re.fullmatch(r"\d+|STR|Pre-D|NAL", text):
         return text
-    m = re.search(r"(?:exclude[sd]?\s+after|to|thru|through|under|up\s+to)\s+age\s+(\d{1,3})",
+    # "dependent children under the age of 19" (DD RI, 12/23) as "under age 19".
+    m = re.search(r"(?:exclude[sd]?\s+after|to|thru|through|under|up\s+to)\s+(?:the\s+)?age\s+(?:of\s+)?(\d{1,3})",
                   text, re.IGNORECASE)
     if m:
         return m.group(1)
@@ -562,7 +626,16 @@ def _row_age(value) -> str | None:
     text = str(value).strip()
     if re.fullmatch(r"9{2,3}", text) or re.search(r"no\s+age\s+limit|^none$", text, re.IGNORECASE):
         return "NAL"
+    # A minimum age only ("Age 2 and Over", "From age 2") states no ceiling
+    # (DD NJ fill report, 12/23: NAL).
+    if _MIN_AGE_ONLY.fullmatch(text):
+        return "NAL"
     return _age_limit(text)
+
+
+# "Age 2 and Over", "age 2 and older", "From age 2", "2+": a minimum age, no maximum.
+_MIN_AGE_ONLY = re.compile(r"\s*(?:(?:age\s+)?\d{1,3}\s*(?:\+|and\s+(?:over|older|up))|from\s+age\s+\d{1,3})\s*",
+                           re.IGNORECASE)
 
 
 def _yesno(value) -> str | None:
@@ -647,6 +720,11 @@ SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
 # code, a $0 deductible is met. On MetLife only, Smile's 12/08 Prep or Seat
 # rule too (_major_not_covered).
 SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
+
+# DD RI: a $0 deductible is met too (user 12/23, with the family deductible
+# 3 x individual: "a $0 deductible reads Met? Yes"). Only that rule; DD RI
+# keeps filling only what the website states otherwise.
+ZERO_IS_MET_CARRIERS = SMILE_RULE_CARRIERS + ("delta_dental_ri",)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -761,7 +839,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         grid += _no_history(spec, by_key, grid)
         grid = _not_covered_ages(spec, by_key, grid)
         grid = _ortho_not_covered_age(by_key, grid)
-    fields += _met_flags(values, zero_is_met=smile_rules)
+    fields += _met_flags(values, zero_is_met=carrier in ZERO_IS_MET_CARRIERS)
     grid_hook = _hook(hooks, "adjust_grid")
     if grid_hook:
         grid = grid_hook(grid)
@@ -785,6 +863,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
+    fields, grid, questions = _website_answers(values, fields, grid, questions)
     fields, grid, questions, dropped = _to_willis(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
     for item in grid + questions:
@@ -1035,7 +1114,7 @@ def _to_willis(fields: list, grid: list, questions: list) -> tuple[list, list, l
             seen.add(f["name"])
             out_fields.append(f)
 
-    known = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS)
+    known = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS) | set(WEBSITE_QUESTION_NAMES.values())
     out_q, seen = [], set()
     for q in questions:
         if q["question"] == "OrthoPaymentTiming":
@@ -1130,3 +1209,249 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
         grid.append(item)
     return questions, grid
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES (every carrier)
+# ══════════════════════════════════════════════════════════════════════════════
+# Pearl Street's 12/22 readings (sabrina/pearl_street/prefill.py), on Willis's
+# own rows and values. Kept apart on purpose (one folder per client).
+
+def _downgrade_answer(value, coverage) -> str | None:
+    """A code downgraded?: the code's own downgrade wording (`_alternate_answer`);
+    else No when the carrier lists the code (a downgrade field / limitation came
+    back) and the website gives it a % or Not Covered, so its listing carries no
+    downgrade (Pearl's 12/16 fill reports: "50%, no alternate benefit listed on
+    the code -> No"). A carrier with no downgrade field, or a code the website
+    doesn't list → None."""
+    answer = _alternate_answer(value)
+    if answer:
+        return answer
+    if value is None or not str(value).strip() or str(value).strip() in ("None", "N/A", "NA"):
+        return None
+    return "No" if _pct_state(coverage) is not None else None
+
+
+def _alternate_answer(value) -> str | None:
+    """A code's alternate benefit (downgrade) in the website's words → Yes / No:
+    "True" / "* Yes" / "Alternate Benefit Provision ~ … ~ Will Apply" → Yes;
+    "No" (DD RI's Alternate Benefit column) / "No Alternate Benefit" → No; no
+    mention → None."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip().lower()
+    if not text:
+        return None
+    if "no alternate benefit" in text or re.search(r"alternate benefit[^,\]']*will not apply", text):
+        return "No"
+    if re.search(r"alternate benefit[^,\]']*will apply", text):
+        return "Yes"
+    if re.search(r"\boptioned to\b|\balternate benefit\b|\bdowngrade", text):
+        return "Yes"
+    text = text.lstrip("* ").strip()
+    if text in ("true", "yes", "y"):
+        return "Yes"
+    if text in ("no", "n"):
+        return "No"
+    return None
+
+
+_CODE_OR_RANGE = re.compile(r"\bD(\d{4})\s*[-–]\s*D?(\d{4})\b|\bD(\d{4})\b", re.IGNORECASE)
+_GROUP_WORDS = re.compile(r"\b(?:any|either|examinations|evaluations|procedures|prophylax[ie]s|cleanings)\b",
+                          re.IGNORECASE)
+
+
+def _codes_named(text) -> set[str]:
+    """The CDT codes a limitation names, ranges spelled out ("D0120-D0180").
+    Inside DD NJ's "Similar Procedures:" list a code may lose its D ("0120")."""
+    text = str(text or "")
+    for listed in re.findall(r"similar\s+procedures:\s*-?\s*([^|]*)", text, re.IGNORECASE):
+        text += " " + re.sub(r"(?<![\dA-Za-z])(\d{4})\b", r"D\1", listed)
+    codes = set()
+    for m in _CODE_OR_RANGE.finditer(text):
+        if m.group(1):
+            low, high = int(m.group(1)), int(m.group(2))
+            if 0 <= high - low <= 200:
+                codes |= {f"D{n:04d}" for n in range(low, high + 1)}
+        else:
+            codes.add(f"D{m.group(3)}")
+    return codes
+
+
+def _shares_answer(text_a, text_b, code_a: str, code_b: str) -> str | None:
+    """
+    Whether two codes share one frequency, from the limitation the website
+    prints under each: Yes when either names the other (DD NJ "Similar
+    Procedures: D0120-D0180", Aetna's shared-frequency list) or both carry the
+    same group limit (Toolkit "Oral examinations … are payable twice per
+    calendar year"); No when each names other codes but not this one; None
+    otherwise (nothing stated).
+    """
+    named_a, named_b = _codes_named(text_a), _codes_named(text_b)
+    if code_b in named_a or code_a in named_b:
+        return "Yes"
+    if named_a - {code_a} and named_b - {code_b}:
+        return "No"
+    a = re.sub(r"\s+", " ", str(text_a or "")).strip().lower()
+    b = re.sub(r"\s+", " ", str(text_b or "")).strip().lower()
+    if not a or not b:
+        return None
+    first = lambda t: re.split(r"(?<=[.!?])\s", t)[0]
+    for x, y in ((a, b), (b, a)):
+        head = first(x)
+        if _GROUP_WORDS.search(head) and (y.startswith(head) or head == first(y)):
+            return "Yes"
+    return None
+
+
+def _shares_any(lim: dict, code: str, others: tuple[str, ...]) -> str | None:
+    """Does <code> share its frequency with any of `others`: Yes when one pair
+    does, No when the website answers No for a pair and Yes for none."""
+    answers = [_shares_answer(lim.get(code), lim.get(other), code, other) for other in others]
+    return "Yes" if "Yes" in answers else "No" if "No" in answers else None
+
+
+# "Full mouth x-rays (which include bitewing x-rays) or a panorex are payable
+# once in any three year period" (Toolkit), "Frequency includes panoramic
+# x-ray" (DD NJ, D0210) / "Frequency includes full mouth series FMX" (D0330).
+_XRAY_TOGETHER = (
+    re.compile(r"\b(?:includ\w*|or)\s+(?:an?\s+|the\s+)?(?:\w+\s+){0,2}?(?:panoramic|panorex|pano)\b", re.IGNORECASE),
+    re.compile(r"\b(?:includ\w*|or)\s+(?:an?\s+|the\s+)?(?:\w+\s+){0,2}?(?:full[\s-]*mouth|fmx|complete\s+series)",
+               re.IGNORECASE),
+)
+
+
+def _xray_share(d0210, d0330) -> str | None:
+    """D0210 and D0330 shares Freq?: Yes when D0210's limitation counts a
+    panoramic film in its frequency, or D0330's counts a full mouth series."""
+    if _XRAY_TOGETHER[0].search(str(d0210 or "")) or _XRAY_TOGETHER[1].search(str(d0330 or "")):
+        return "Yes"
+    return None
+
+
+def teeth_answer(text) -> str | None:
+    """
+    D1351 : Teeth covered, from the sealant limitation's own words, as one of
+    the breakdown's options: all (permanent) teeth → All Teeth; molars only →
+    Permanent Molars; premolars / bicuspids only → Pre-Molars. Premolars and
+    molars together (Toolkit "permanent bicuspids and first and second
+    permanent molars") match no option: blank (Toolkit fill report 12/23,
+    needs a decision). "Not covered" / nothing stated → None.
+    """
+    clause = str(text or "")
+    if re.search(r"\ball\s+(?:permanent\s+)?teeth\b|\bany\s+(?:permanent\s+)?tooth\b", clause, re.IGNORECASE):
+        return "All Teeth"
+    premolars = re.search(r"pre-?\s*molars?|bicuspids?", clause, re.IGNORECASE)
+    molars = re.search(r"\bmolars?\b", re.sub(r"pre-?\s*molars?", " ", clause, flags=re.IGNORECASE), re.IGNORECASE)
+    if premolars and molars:
+        return None
+    if molars:
+        return "Permanent Molars"
+    if premolars:
+        return "Pre-Molars"
+    return None
+
+
+# "Age limitations: - From age 14" (DD NJ), "age 14 and over", "14 and older".
+_MIN_AGE_RE = re.compile(r"\bfrom\s+age\s+(\d{1,2})\b|\bage\s+(\d{1,2})\s+and\s+(?:over|older|up)\b"
+                         r"|\b(\d{1,2})\s+(?:years?\s+)?and\s+(?:over|older)\b|\bminimum\s+age\W+(\d{1,2})\b",
+                         re.IGNORECASE)
+
+
+def min_age(*texts) -> str | None:
+    """D1110 : Min Age: a minimum age the website states for D1110."""
+    for text in texts:
+        m = _MIN_AGE_RE.search(str(text or ""))
+        if m:
+            return next(g for g in m.groups() if g)
+    return None
+
+
+def _website_answers(values: dict, fields: list, grid: list, questions: list) -> tuple[list, list, list]:
+    """
+    Willis's Coverage-column (C) rows and two grid rows, from what the website
+    states (user 12/23, "All three from website"); a row it doesn't state stays
+    blank. A carrier's own answer (its form_only, sent under a WEBSITE_QUESTIONS
+    key, or OrthoPaymentTiming) comes first.
+
+      * Does Missing tooth Clause apply?: the carrier's clause reading.
+      * Preventative Included in Yearly max?: the carrier's prev-in-max reading.
+      * Crowns Pay On: the paid-on reading (seat / completion / delivery →
+        Seat Date; prep → Prep Date).
+      * Is D2740 Downgraded: the posterior-crown reading, else D2740's own
+        alternate benefit (`_downgrade_answer`).
+      * D2391 Downgrade: the posterior-composite reading, else D2391's own
+        alternate benefit; not downgraded → "None" (the breakdown's option),
+        downgraded → "Yes".
+      * D0120 / D0140 : Does share freq with other exams, D0210 and D0330
+        shares Freq?, D1110 or D4346 share freq with D4910 ?: the codes'
+        limitations (`_shares_answer`); DD RI, UCCI, MetLife and the Toolkit
+        answer some their own way (form_only).
+      * D1351 : Teeth covered: D1351's limitation (`teeth_answer`), else a
+        molars-only sealant reading (Cigna).
+      * Ortho Payment timing: the carrier's reading.
+      * Ortho Coverage (grid): D8080's %.
+      * D1110 : Min Age (grid): a minimum age stated for D1110.
+    """
+    for q in questions:
+        key = "ortho_payment_timing" if q.get("question") == "OrthoPaymentTiming" else q.get("question")
+        if key in WEBSITE_QUESTION_NAMES:
+            q["question"] = WEBSITE_QUESTION_NAMES[key]
+            q["label"] = WEBSITE_QUESTIONS[key][0]
+    asked = {q["question"] for q in questions}
+
+    def ask(key, value, source):
+        name = WEBSITE_QUESTION_NAMES[key]
+        value = str(value or "").strip()
+        if value and name not in asked:
+            asked.add(name)
+            questions.append({"question": name, "value": value, "level": "plan", "source": source,
+                              "label": WEBSITE_QUESTIONS[key][0]})
+
+    tooth_name, tooth_label = FORM_QUESTIONS["missing_tooth"]
+    if tooth_name not in asked:
+        answer = _yesno(values.get("q_missing_tooth") or "")
+        if answer:
+            asked.add(tooth_name)
+            questions.append({"question": tooth_name, "value": answer, "level": "plan",
+                              "source": "q_missing_tooth", "label": tooth_label})
+
+    ask("prev_in_max", _yesno(values.get("q_prev_in_max") or ""), "q_prev_in_max")
+
+    paid_on = str(values.get("q_major_paid_on") or "").lower()
+    ask("crowns_pay_on", "Seat Date" if re.search(r"seat|completion|deliver", paid_on)
+        else "Prep Date" if "prep" in paid_on else None, "q_major_paid_on")
+
+    pct = {g["code"]: g["value"] for g in grid if g["column"] == "percentage"}
+    ask("d2740_downgraded",
+        _yesno(values.get("q_crowns_downgraded") or "")
+        or _downgrade_answer(values.get("q_alt_d2740"), pct.get("D2740") or values.get("pct_major")),
+        "q_crowns_downgraded / D2740 alternate benefit")
+    composites = (_yesno(values.get("q_composites_downgraded") or "")
+                  or _downgrade_answer(values.get("q_alt_d2391"), pct.get("D2391")))
+    ask("d2391_downgrade", {"Yes": "Yes", "No": "None"}.get(composites),
+        "q_composites_downgraded / D2391 alternate benefit")
+
+    lim = {code: values.get(f"q_lim_{code.lower()}")
+           for code in ("D0120", "D0140", "D0150", "D0210", "D0330", "D1110", "D1351", "D4346", "D4910")}
+    ask("d0120_share", _shares_any(lim, "D0120", ("D0140", "D0150")), "D0120 / D0140 / D0150 limitations")
+    ask("d0140_share", _shares_any(lim, "D0140", ("D0120", "D0150")), "D0140 / D0120 / D0150 limitations")
+    ask("d0210_d0330_share",
+        _shares_answer(lim["D0210"], lim["D0330"], "D0210", "D0330") or _xray_share(lim["D0210"], lim["D0330"]),
+        "D0210 / D0330 limitations")
+    ask("d4910_share", _shares_any(lim, "D4910", ("D1110", "D4346")), "D4910 / D1110 / D4346 limitations")
+    ask("d1351_teeth", teeth_answer(lim["D1351"])
+        or ("Permanent Molars" if _yesno(values.get("q_molars_only") or "") == "Yes" else None),
+        "D1351 limitation / molars-only sealants")
+    # The spec's own reading (DD NJ, UCCI) only for a plan whose D8080 is covered,
+    # as the carriers' own readings (form_only) ask.
+    ask("ortho_payment_timing", values.get("ortho_payment_timing") if _pct_state(pct.get("D8080")) else None,
+        "ortho_payment_timing")
+
+    cells = {(g["code"], g["column"]) for g in grid}
+    if ("OrthoCoverage", "percentage") not in cells and pct.get("D8080") not in (None, ""):
+        grid.append({"code": "OrthoCoverage", "column": "percentage", "value": pct["D8080"], "level": "plan",
+                     "source": "D8080 %", "label": "Ortho Coverage"})
+    age = min_age(values.get("q_age_d1110"), lim["D1110"])
+    if age and ("D1110:MinAge", "ageLimit") not in cells:
+        grid.append({"code": "D1110:MinAge", "column": "ageLimit", "value": age, "level": "plan",
+                     "source": "D1110 age / limitation", "label": "D1110 : Min Age"})
+    return fields, grid, questions
