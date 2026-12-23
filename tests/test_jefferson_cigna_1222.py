@@ -246,13 +246,14 @@ check("Family ? carry the form's label and No as a dropdown's second choice",
       [(_fam[k].get("field_labels", [])[:1], _fam[k].get("option_fallback")) for k in FAMILY_QS],
       [(["FAMILY PREVENTATIVE?*"], "No"), (["FAMILY DIAGNOSTIC?*"], "No")])
 
-print("── IS THIS FOR BRUXISM ONLY? ALWAYS YES; D4910 YES/NO FILLED (user 12/22) ──")
-check("Bruxism Only Yes", q.get("IsthisforBruxismOnly?"), "Yes")
+print("── IS THIS FOR BRUXISM ONLY? BLANK (user 12/23; always Yes 12/22); D4910 YES/NO FILLED ──")
+check("Bruxism Only blank", q.get("IsthisforBruxismOnly?"), None)
 _d9944_nc = export()
 _d9944_nc["procedures"]["results"].append(proc("D9944", False))
-check("Bruxism Only Yes even with D9944 Not Covered", fill(_d9944_nc)[2].get("IsthisforBruxismOnly?"), "Yes")
-_bq = [x for x in build_prefill(export(), "In")["questions"] if x["question"] == "IsthisforBruxismOnly?"]
-check("Bruxism Only carries the form's label", bool(_bq) and "Is this for Bruxism Only?*" in _bq[0].get("form_labels", []), True)
+check("Bruxism Only blank with D9944 Not Covered", fill(_d9944_nc)[2].get("IsthisforBruxismOnly?"), None)
+_d9944_c = export()
+_d9944_c["procedures"]["results"].append(proc("D9944", True, "50%", "Once Per Calendar Year"))
+check("Bruxism Only blank with D9944 covered", fill(_d9944_c)[2].get("IsthisforBruxismOnly?"), None)
 check("no D4910 or D4341 looked up: D4910 Yes/No blank (nothing to read)", g.get(("D4910", "covered")), None)
 _p = export()
 _p["procedures"]["results"].append(proc("D4910", True, "20%", "Four Per Calendar Year"))

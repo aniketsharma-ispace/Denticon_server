@@ -325,6 +325,36 @@ COVERAGE_CELLS: dict[str, list[str]] = {
     "D4910": [], "D8040": [], "D0140": [],
 }
 
+# The SPECIALITIES tabs' code rows (user 12/23, appt 433150, UAT and Prod:
+# "each and every code … should be filled: coverage, frequency, percentage";
+# every patient, every carrier). The Excel lists a % only for them, so their
+# Frequency, History and Yes/No stayed blank. Endo, Perio and Oral Surgery
+# rows get all four; the ORTHODONTICS rows have no Frequency / History
+# (D8040's, Cigna fill report 12/11; D8090's row is Yes/No, %, Age) and get
+# the Yes/No beside their %. A cell a form doesn't have is skipped by the panel.
+SPECIALTY_CODES: dict[str, tuple[str, ...]] = {
+    "ENDODONTICS":  ("D3310", "D3320", "D3330", "D3332", "D3346", "D3347"),
+    "PERIODONTICS": ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267"),
+    "ORAL SURGERY": ("D7140", "D7210", "D7220", "D7230", "D7240", "D7250", "D7310", "D7510",
+                     "D7953", "D7960"),
+    "ORTHODONTICS": ("D8040", "D8080", "D8090", "D8220", "D8680"),
+}
+_SPECIALTY_FREQ_HIST = [c for tab in ("ENDODONTICS", "PERIODONTICS", "ORAL SURGERY") for c in SPECIALTY_CODES[tab]]
+_spec_aspects = {(f.get("row_key") or f["key"], f.get("aspect") or "pct") for f in list(_SHEET_SPEC) + FORM_ONLY_SPEC}
+for _code in _SPECIALTY_FREQ_HIST:
+    _row = _code.lower()
+    if (_row, "freq") not in _spec_aspects:
+        FORM_ONLY_SPEC.append({"key": f"{_row}__freq", "label": f"{_code} · Frequency", "kind": "frequency",
+                               "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", _code),
+                               "derived": True, "row_key": _row, "aspect": "freq"})
+    if (_row, "hist") not in _spec_aspects:
+        FORM_ONLY_SPEC.append({"key": f"{_row}__hist", "label": f"{_code} · History", "kind": "history",
+                               "section": "Coverage by CDT Code", "portal": ("codefield", "late_date_of_service", _code),
+                               "derived": True, "row_key": _row, "aspect": "hist"})
+for _code in (c for codes in SPECIALTY_CODES.values() for c in codes):
+    if _code not in COVERED_ROWS:
+        COVERAGE_CELLS.setdefault(_code, [])
+
 # Questions on the live form that no sheet row names, answered by a carrier's
 # form_only (DD MO fill report, 12/14): name → the labels to find them by.
 FORM_ONLY_QUESTIONS: dict[str, list[str]] = {
@@ -1171,6 +1201,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     for f in fields:
         if f["name"] in FIELD_LABELS:
             f.setdefault("field_labels", FIELD_LABELS[f["name"]])
+    # Questions the panel empties even when the form holds a value (Cigna's
+    # Is this for Bruxism Only?, user 12/23). Never also sent with a value.
+    clear = []
+    clear_hook = _hook(hooks, "clear_on_form")
+    if clear_hook:
+        try:
+            clear = [dict(c, value="", clear=True, level="plan") for c in clear_hook(values) or []]
+        except Exception:          # never sink the fill
+            clear = []
+    if clear:
+        cleared = {c["question"] for c in clear}
+        questions = [q for q in questions if q["question"] not in cleared]
+        for c in clear:
+            c.setdefault("form_labels", _form_labels(c))
+            c.setdefault("field_labels", c["form_labels"])
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -1202,6 +1247,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         "fields": fields,
         "grid": grid,
         "questions": questions,
+        # Questions the panel empties on the form (value "", clear: True).
+        "clear": clear,
         "waiting_periods": waiting,       # [{applies_to, period, unit, source}], plan level
         "checks": checks,
         "hints": hints,

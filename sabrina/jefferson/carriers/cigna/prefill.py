@@ -38,8 +38,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     Covered, from the Patient and Plan Detail and Benefit Maximums cards
     (business rules, 11/2026); Family Preventative / Diagnostic? from the
     family deductible and a Not Covered D1510's cells (12/11); since 12/22
-    Family Preventative / Diagnostic? are always 0 and Is this for Bruxism
-    Only? always Yes.
+    Family Preventative / Diagnostic? are always 0; Is this for Bruxism
+    Only? is blank since 12/23 (always Yes 12/22).
     """
     from .rules import _cigna_export
     from ...portals.cigna import _cigna_class_codes, _cigna_matching_records
@@ -125,10 +125,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "level": "plan", "source": "Cigna: always 0 (user 12/22)", "label": label,
                     "replace": True})
 
-    # Is this for Bruxism Only? (user 12/22): always Yes on Cigna.
-    out.append({"question": "IsthisforBruxismOnly?", "value": "Yes", "level": "plan",
-                "source": "Cigna: always Yes (user 12/22)", "label": "Is this for Bruxism Only?",
-                "form_labels": ["Is this for Bruxism Only?*", "*Bruxism Only*"], "replace": True})
+    # Is this for Bruxism Only? (user 12/23, UAT and Prod): left blank on Cigna.
+    # Replaces the 12/22 "always Yes". No value + replace: nothing is sent, and
+    # any other reading of the question is dropped (also in _BLANK_QUESTIONS).
+    # The panel also empties it when the form already holds a value
+    # (clear_on_form below).
+    out.append({"question": "IsthisforBruxismOnly?", "value": None, "level": "plan",
+                "source": "Cigna: blank (user 12/23)", "label": "Is this for Bruxism Only?",
+                "replace": True})
 
     # Each reading on its own (Jefferson Cigna BPO 12/22): the engine drops
     # all of form_only's cells when it raises, so one unreadable corner of an
@@ -137,8 +141,74 @@ def form_only(view: dict, values: dict) -> list[dict]:
     for part, args in ((_d1510_not_covered, (raw,)),
                        (_star_bpo_1218, (raw, records, _safe(_ortho_covered, False, raw, values))),
                        (_age_limits_1218, (raw, values)),
-                       (_yearly_max_99999, (raw, values))):
+                       (_yearly_max_99999, (raw, values)),
+                       (_specialties_1223, (raw, values))):
         out += _safe(part, [], *args)
+    return out
+
+
+def clear_on_form(values: dict) -> list[dict]:
+    """
+    Questions the panel empties on the form, even when they already hold a
+    value (user 12/23, UAT and Prod: "Bruxism Only on the form should always
+    be blank"; a "Yes" left from an earlier fill or a default stayed, since
+    the panel never overwrites a value it didn't write). [{question, label}]
+    """
+    return [{"question": "IsthisforBruxismOnly?", "label": "Is this for Bruxism Only?",
+             "form_labels": ["Is this for Bruxism Only?", "*Bruxism Only*"],
+             "source": "Cigna: always blank (user 12/23)"}]
+
+
+# Periodontal surgery codes on the PERIODONTICS tab, for If Yes Covered as Major?
+_PERIO_SURGERY = ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267")
+_NO_ORTHO_AGE = ("none", "nal", "99", "nolimit", "nolimitations")
+
+
+def _specialties_1223(raw: dict, values: dict) -> list[dict]:
+    """
+    The two specialty questions no code row answers by itself (appt 433150,
+    UAT and Prod, 12/23: "fill each and every field in the specialities from
+    the specific codes"), read as Jefferson's Delta Toolkit reader reads them:
+
+      * If Yes Covered as Major? (PERIODONTICS): the perio surgery codes'
+        one % (D4240-D4267) against Basic (D2160) and Major (D2740): at the
+        Major % → Yes, at the Basic % → No. Basic = Major, the codes at
+        different %, or none stated → blank.
+      * Adult Ortho Coverage (ORTHODONTICS): D8090 (adult comprehensive) Not
+        Covered / 0 → No; covered, with no ortho age ceiling (or no ortho age
+        row) → Yes; covered for dependents only (an age, "19") → No. D8090
+        not looked up → blank.
+    """
+    from ...prefill import _pct_number, _pct_state
+    out = []
+
+    def pct(key):
+        n = _pct_number(values.get(key) or "")
+        return None if n is None else float(n)
+
+    surgery = {p for p in (pct(c.lower()) for c in _PERIO_SURGERY) if p is not None}
+    basic, major = pct("pct_basic"), pct("pct_major")
+    if len(surgery) == 1 and basic is not None and major is not None and basic != major:
+        p = next(iter(surgery))
+        answer = "Yes" if p == major else "No" if p == basic else None
+        if answer:
+            out.append({"question": "IfYesCoveredasMajor?", "value": answer, "level": "plan",
+                        "source": "D4240-D4267 % vs Basic (D2160) / Major (D2740) %",
+                        "label": "If Yes Covered as Major?", "form_labels": ["If Yes Covered as Major?*"],
+                        "replace": True})
+
+    adult = None
+    state = _pct_state(values.get("d8090"))
+    if state is False:
+        adult = "No"
+    elif state:
+        ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
+                          if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
+        adult = "No" if re.fullmatch(r"\d{1,3}", ortho_age) else "Yes"
+    if adult:
+        out.append({"question": "AdultOrthoCoverage", "value": adult, "level": "plan",
+                    "source": "D8090 coverage / Ortho Age Limitation", "label": "Adult Ortho Coverage",
+                    "form_labels": ["Adult Ortho Coverage*"], "replace": True})
     return out
 
 
@@ -225,7 +295,7 @@ def _star_bpo_1218(raw: dict, max_records: list, ortho_covered: bool = False) ->
                                         is covered: BPO 12/22)
           no ortho age row           -> all three left blank
         (Star's D8090 Yes/No and Adult Ortho Coverage: blank on Jefferson,
-        BPO 12/18 below. Bruxism Only: always Yes since 12/22, form_only.)
+        BPO 12/18 below. Bruxism Only: blank since 12/23, form_only.)
     Frequencies already stay in Cigna's months on Jefferson (1X12Months,
     1X60Months, 1XLifetime); Relation to Insured and SRP Quads stay blank by
     Jefferson's own BPO 12/17 rule.
@@ -317,9 +387,16 @@ _BLANK_QUESTIONS = (
     "AreBonegraftcoveredonteeth1,16,17,32(D7953)",
     "Doesthepatienthavetohaveanimplanttreatmentplanned?(D7953)",
     "IsBonegraftcoveredonsamedayasextraction(D7953)",
-    "IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
-    "IfYesCoveredasMajor?", "IsOralSurgeryaCoveredBenefit?", "MedicalEOBrequired?",
-    "WaitingPeriod:", "AdultOrthoCoverage", "D4910_Shared_Freq_Prophy",
+    # Filled again since 12/23 (appt 433150, UAT and Prod: "fill each and every
+    # field in the specialities ... from the specific codes"): Is Endodontic /
+    # Periodontic Treatment / Oral Surgery a Covered Benefit? (the engine's
+    # reading of their codes), If Yes Covered as Major? and Adult Ortho
+    # Coverage (`_specialties_1223`). Medical EOB stays blank: Cigna doesn't
+    # state it.
+    "MedicalEOBrequired?",
+    "WaitingPeriod:", "D4910_Shared_Freq_Prophy",
+    # User 12/23, UAT and Prod: blank on Cigna (was always Yes since 12/22).
+    "IsthisforBruxismOnly?",
 )
 # (with "Alternate benefit may apply", without it)
 _COMPOSITE_QUESTIONS = {
@@ -334,9 +411,10 @@ _BLANK_FIELDS: tuple = ()
 # D4910's Yes/No is filled (user 12/22: "D4910 – Perio Maintenance – must be
 # at least 90 days after SRP" was Still blank): from D4910's %, or D4341's
 # when D4910 has none (`bpo_blanks`).
+# Filled again since 12/23 (appt 433150, the specialities from their codes):
+# the D8040 / D8080 / D8090 Yes/No (from their %) and D4381's History on the
+# Arestin row of the PERIODONTICS tab.
 _BLANK_CELLS = {
-    ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
-    ("IsArestinCoveredSameDayasSRPs?", "history"),
     ("DoPartialDenturessharefrequencywithDentures?", "percentage"),
 }
 _BLANK_ROWS = ("D0351", "D2391", "D2392", "D2393", "D2394", "BOT-CDQ-024", "WaitingPeriod:")
@@ -360,7 +438,7 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
       * Are Major Services Paid on Prep? / Seat: blank when D2740 is Not
         Covered ("2740 NC - blank").
       * Filled since 12/22 (user): D4910's Yes/No (from D4910's %, else
-        D4341's) and Is this for Bruxism Only? (always Yes, form_only).
+        D4341's) and Is this for Bruxism Only? (blank since 12/23).
       * Posterior composites, from a covered D2391: "Alternate benefit may
         apply" → Covered on Posterior Teeth? No, downgraded on Bicuspids Yes,
         on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not

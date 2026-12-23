@@ -255,6 +255,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Sleep Apnea Appliance, D7962) and the website gives no benefit, but the
     # benefits API still answers with the class's coinsurance (Major 40% → 60%,
     # "Not Applicable" → No Frequency). Every cell of such a code is left blank.
+    # Not NC / 0 either: tried 12/23 and reported back the same day ("D9947
+    # benefit is not available on website but incorrectly updated 'NC' & '0%'").
     for code in _medical_flagged(raw):
         for column in ("percentage", "frequency", "ageLimit", "history", "covered"):
             out.append({"code": code, "column": column, "value": None, "replace": True,
