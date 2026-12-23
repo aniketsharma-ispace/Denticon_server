@@ -1585,3 +1585,10 @@ Reviewer 12/23 (Smile): "Missed to update age limit for D1351 & D1510 - left bla
 
 - **Rule:** a covered sealant or space maintainer whose own limitation says "no age limitation(s)" (or "no age or time limitations", "no age, frequency, or time limitations") fills Age Limit 99. A stated age is kept, Not Covered keeps each client's own rule, and a limitation that says nothing about age stays blank.
 - **Cells, as each form has them:** D1351 on every client (Chord: the 1st and 2nd molar rows, CDQ0771 / CDQ0772). D1510 on Smile, Dentologie, Marquee and Pearl Street; Chord's D1516. The other forms have no space maintainer age.
+
+# Smile Toolkit: Yearly Max Used under no annual maximum [12/23]
+
+Reviewer 12/23: "Left blank for annual max used amount, missed to update age limit for D1351". Smile's Toolkit only. Tests: `tests/test_smile_toolkit_1223_review.py` (synthetic).
+
+- **Yearly Max Used** (`smile_partners/carriers/delta_toolkit/portal.py` `_portal_yearly_max_paid`, so the **audit's Paid to Date changes too**): the Toolkit writes "no annual maximum" as 99,999,999.99 and still states the used and remaining amounts, so the used amount is filled (145) beside Yearly Max 99999. It was left blank.
+- **D1351 Age Limit:** 99 for "no age limitation"; on every client, see the section above.
