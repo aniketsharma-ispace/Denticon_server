@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 CLIENTS = ["smile_partners", "star_dental", "jefferson", "riccobene", "eastern", "marquee",
-           "pearl_street", "willis", "affinity", "chord", "dentologie", "park_dental"]
+           "pearl_street", "willis", "affinity", "chord", "dentologie", "park_dental", "henritze"]
 
 failures = []
 passed = 0

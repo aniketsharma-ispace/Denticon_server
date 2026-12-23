@@ -228,6 +228,16 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 18,
     },
+    "henritze": {
+        "label":    "Henritze Dental Group",
+        "system":   "Sabrina",
+        "package":  "sabrina.henritze",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/henritze/prefill.py (12/22), from the
+        # "Henritze Dental" tab.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 21,
+    },
 }
 
 # What each capability is called in an error the user will read.

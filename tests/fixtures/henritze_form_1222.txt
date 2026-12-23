@@ -1,0 +1,138 @@
+kind	name	column	label
+field	demographic.relationToInsured		
+field	insuranceDetails.calendarorfiscal		
+field	insuranceDetails.planMonth		
+field	insuranceDetails.planDay		
+field	insuranceDetails.carrierName		
+field	PMSPayerName		
+field	insuranceDetails.payerId		
+field	insuranceDetails.street1		
+field	insuranceDetails.city		
+field	insuranceDetails.state		
+field	insuranceDetails.zip		
+field	insuranceDetails.phone		
+field	insuranceDetails.insPlanName		
+field	insuranceDetails.groupName		
+field	insuranceDetails.groupNumber		
+field	feeschedulename		
+field	insuranceDetails.network		
+field	insuranceDetails.planHasOonBenefits		
+field	insuranceDetails.coordinationOfBenefits		
+field	insuranceDetails.preAuthRequiredAmount		
+field	insuranceDetails.individualDeductibleAppliesPrev		
+field	insuranceDetails.individualDeductibleAppliesDiag		
+field	insuranceDetails.individualDeductible		
+field	insuranceDetails.familyDeductible		
+field	insuranceDetails.yearlyMaxAmount		
+field	insuranceDetails.preventive		
+field	insuranceDetails.basic		
+field	insuranceDetails.major		
+field	insuranceDetails.waitingPeriodFlag		
+field	insuranceDetails.majorProcedureWaitingPeriod		
+field	insuranceDetails.periodDetail		
+field	insuranceDetails.appliesTo		
+field	benefitsInfo.effectiveDate		
+field	benefitsInfo.expirationDate		
+field	benefitsInfo.individualDeductibleMet		
+field	benefitsInfo.individualMetAmount		
+field	benefitsInfo.familyDeductibleMet		
+field	benefitsInfo.familyMetAmount		
+field	benefitsInfo.yearlyMaxUsed		
+field	benefitsInfo.orthoDedMetAmount		
+field	benefitsInfo.orthoUsedAmount		
+field	benefitsInfo.orthoMaximumAmount		
+field	benefitsInfo.orthoDedAmount		
+field	eligibilityNotes		
+field	noteInfo.eligibilityResult		
+grid	BOT-CDQ-007	covered	Does Missing Tooth Clause Apply?
+grid	BOT-CDQ-001	covered	Are major paid at prep or seat date?
+grid	D0120	frequency	Periodic Exam D0120
+grid	D0120	percentage	Periodic Exam D0120
+grid	D0120	history	Periodic Exam D0120
+grid	D0210	frequency	Full-Mouth Xray D0210
+grid	D0210	percentage	Full-Mouth Xray D0210
+grid	D0210	history	Full-Mouth Xray D0210
+grid	D0220	frequency	PAs D0220
+grid	D0220	percentage	PAs D0220
+grid	D0274	frequency	Xray_Bitewings D0274
+grid	D0274	percentage	Xray_Bitewings D0274
+grid	D0274	history	Xray_Bitewings D0274
+grid	D0330	frequency	Panoramic Xray D0330:
+grid	D0330	percentage	Panoramic Xray D0330:
+grid	D0330	history	Panoramic Xray D0330:
+grid	D0364	frequency	Cone Beam D0364
+grid	D0364	percentage	Cone Beam D0364
+grid	D0367	frequency	Cone Beam D0367
+grid	D0367	percentage	Cone Beam D0367
+grid	D0801	frequency	3D Surface Scan D0801
+grid	D0801	percentage	3D Surface Scan D0801
+grid	D1110	frequency	Prophylaxis D1110
+grid	D1110	percentage	Prophylaxis D1110
+grid	D1110	history	Prophylaxis D1110
+grid	D1206	frequency	D1206 - Topical Application Of Fluoride Varnish
+grid	D1206	percentage	D1206 - Topical Application Of Fluoride Varnish
+grid	D1206	ageLimit	D1206 - Topical Application Of Fluoride Varnish
+grid	D1351	frequency	Sealants D1351
+grid	D1351	percentage	Sealants D1351
+grid	D1351	ageLimit	Sealants D1351
+grid	D1351	history	Sealants D1351
+grid	BOT-CDQ-017	covered	Pre-Molars Covered?
+grid	D1352	frequency	Resin Restoration D1352
+grid	D1352	percentage	Resin Restoration D1352
+grid	D1352	ageLimit	Resin Restoration D1352
+grid	D1516	frequency	Space Maintainer D1516
+grid	D1516	percentage	Space Maintainer D1516
+grid	D2331	frequency	Anterior composite fillings D2331
+grid	D2331	percentage	Anterior composite fillings D2331
+grid	D2740	frequency	Crowns D2740
+grid	D2740	percentage	Crowns D2740
+grid	D2950	frequency	Core Buildup (D2950) %
+grid	D2950	percentage	Core Buildup (D2950) %
+grid	D2950	history	Core Buildup (D2950) %
+grid	D3221	percentage	D3221
+grid	D3310	percentage	Endodontics D3310
+grid	D3330	percentage	Endodontics: Molar D3330
+grid	D3348	percentage	D3348
+grid	D3425	percentage	D3425
+grid	D4260	percentage	Osseous Surgery D4260
+grid	D4266	percentage	D4266
+grid	D4341	frequency	Scaling Root Planing D4341
+grid	D4341	percentage	Scaling Root Planing D4341
+grid	D4341	quads	Scaling Root Planing D4341
+grid	D4341	history	Scaling Root Planing D4341
+grid	D4346	frequency	Scaling in presence of Gingival Inflammation D4346 %
+grid	D4346	percentage	Scaling in presence of Gingival Inflammation D4346 %
+grid	D4381	frequency	Arestin D4381 %
+grid	D4381	percentage	Arestin D4381 %
+grid	D4910	frequency	Perio Maintenance D4910 %
+grid	D4910	percentage	Perio Maintenance D4910 %
+grid	D4910	history	Perio Maintenance D4910 %
+grid	D5110	frequency	Dentures D5110
+grid	D5110	percentage	Dentures D5110
+grid	D5911	frequency	Maxillofacial Prosthetics D5911
+grid	D5911	percentage	Maxillofacial Prosthetics D5911
+grid	D6010	frequency	Implants D6010
+grid	D6010	percentage	Implants D6010
+grid	D6057	frequency	Implant Abutment D6057
+grid	D6057	percentage	Implant Abutment D6057
+grid	D6058	frequency	Implants Crowns D6058
+grid	D6058	percentage	Implants Crowns D6058
+grid	D6104	frequency	D6104
+grid	D6104	percentage	D6104
+grid	D7140	percentage	Oral Surgery D7140
+grid	D7220	percentage	Oral Surgery: Impactions D7220
+grid	D7953	percentage	Bone Graft D7953
+grid	D2160	frequency	D2160 Amalgam Three Surfaces
+grid	D2160	percentage	D2160 Amalgam Three Surfaces
+grid	BOT-CDQ-006	percentage	Ortho Coverage
+grid	BOT-CDQ-004	ageLimit	Subscriber Age Limit?
+grid	BOT-CDQ-005	ageLimit	Dependent Age Limit?
+grid	D8090	percentage	Orthodontics Adult D8090
+grid	D9110	frequency	Palliative D9110
+grid	D9110	percentage	Palliative D9110
+grid	D9230	frequency	Analgesia/Nitrous D9230 %
+grid	D9230	percentage	Analgesia/Nitrous D9230 %
+grid	D9239	frequency	Intravenous Sedation D9239
+grid	D9239	percentage	Intravenous Sedation D9239
+grid	D9945	frequency	Occlusal Guard D9944
+grid	D9945	percentage	Occlusal Guard D9944
