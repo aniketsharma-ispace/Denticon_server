@@ -35,6 +35,7 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 from shared.pdf_extractor import parse_insurance_pdf
 from shared import scrape_store
+from sabrina import always_blank
 from Appointment_Scheduler.appointment_processor import (
     process_appointments,
     generate_day_start_reports,
@@ -565,6 +566,11 @@ def _prefill_module(client):
     return key, client_module(spec, "prefill")
 
 
+def _build_prefill(prefill, portal_data, network):
+    """A client's prefill, with the cells every client leaves blank (D8090 Age, 12/23)."""
+    return always_blank.apply(prefill.build_prefill(portal_data, network))
+
+
 @app.post("/api/scrapes")
 def save_scrape(req: ScrapeRequest):
     """
@@ -686,7 +692,7 @@ def get_prefill(member_id: str, client: str = "", network: str = "", dob: Option
             detail="No portal data for this member yet. Run the extension on the "
                    "carrier portal for this patient first.")
     try:
-        result = prefill.build_prefill(scrape["data"], network)
+        result = _build_prefill(prefill, scrape["data"], network)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     result.update({"client": key, "client_label": CLIENTS[key]["label"],
@@ -715,7 +721,7 @@ def sabrina_prefill(req: PrefillRequest):
     """
     _key, prefill = _prefill_module(req.client)
     try:
-        return prefill.build_prefill(req.portal_data, req.network)
+        return _build_prefill(prefill, req.portal_data, req.network)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

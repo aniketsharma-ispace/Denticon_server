@@ -81,7 +81,19 @@ def form_codes(client_key: str) -> set[str]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         spec = importlib.import_module(f"sabrina.{client_key}.sheet.spec")._SPEC
-    return {c for f in spec for c in CDT.findall(f"{f.get('key', '')} {f.get('label', '')}")}
+        # Rows of the live form the sheet doesn't list, which the fill reads
+        # from their own code (prefill.py FORM_ONLY_SPEC: Jefferson's D7310,
+        # D8220, D8680 on the ORAL SURGERY / ORTHODONTICS tabs, 12/23).
+        try:
+            extra = getattr(importlib.import_module(f"sabrina.{client_key}.prefill"), "FORM_ONLY_SPEC", [])
+        except Exception:
+            extra = []
+    codes = {c for f in spec for c in CDT.findall(f"{f.get('key', '')} {f.get('label', '')}")}
+    for f in extra:
+        portal = f.get("portal")
+        if isinstance(portal, tuple) and portal and portal[0] in ("code", "codefield"):
+            codes |= {c for c in portal[1:] if CDT.fullmatch(c)}
+    return codes
 
 
 def carrier_codes(client_key: str) -> set[str]:

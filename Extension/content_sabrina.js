@@ -397,8 +397,9 @@
     try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
     fire("focus"); fire("focusin");
     // React compares against the last value it saw: make it see a change.
+    // A dropdown set back to "" (clearOne) needs another stale value than "".
     const tracker = el._valueTracker;
-    if (tracker) tracker.setValue(el.tagName === "SELECT" ? "" : "\u0000");
+    if (tracker) tracker.setValue(el.tagName === "SELECT" && value !== "" ? "" : "\u0000");
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     if (el.tagName !== "SELECT") fire("keydown", { key: value.slice(-1) || "Unidentified" });
     fire("input", { inputType: "insertText", data: value });
@@ -482,6 +483,34 @@
     written[key] = el.value;
     log.push({ status: "filled", label, value: el.value });
   }
+
+  // ── a field the server wants empty (`prefill.clear`) ──────────────────────
+  // Jefferson Cigna's "Is this for Bruxism Only?" (user 12/23, UAT and Prod:
+  // always blank): a "Yes" already on the form stayed, since fillOne never
+  // overwrites a value. A dropdown goes back to its "--Select--" line, a box
+  // to "". Not listed under Details, nor as "Still blank" (keptBlank).
+  let keptBlank = new Set();
+  function clearOne(el, key, label, log) {
+    if (!el) return log.push({ status: "not on this form", label, value: "blank" });
+    keptBlank.add(el.name);
+    if (isEmpty(el)) return log.push({ status: "left blank", label, value: "blank" });
+    if (el.disabled || el.readOnly) return log.push({ status: "read-only", label, value: `${el.value} (portal: blank)` });
+    const was = el.value;
+    if (el.tagName === "SELECT") {
+      const opt = [...el.options].find(o => /^[\s-]*select[\s-]*$/i.test(o.text))
+               || [...el.options].find(o => o.value === "");
+      if (!opt) return log.push({ status: "no blank option", label, value: `${was} (portal: blank)` });
+      setVal(el, opt.value);
+    } else {
+      setVal(el, "");
+    }
+    if (!isEmpty(el)) return log.push({ status: "not cleared", label, value: `${el.value} (portal: blank)` });
+    written[key] = el.value;
+    log.push({ status: "cleared", label, value: `blank (was ${was})` });
+  }
+  // A first-pass cell (fillMissed, fillOnTabs): filled, or emptied.
+  const fillCell = (el, m, log) => m.clear ? clearOne(el, m.key, m.label, log)
+                                           : fillOne(el, m.value, m.key, m.label, m.overwrite, log, m.alt);
 
   // ── a cell by the label on its row ────────────────────────────────────────
   // Star Dental's form names some rows its own way (11/30, Tyler Wright: the
@@ -605,11 +634,13 @@
     filledCells = [];
     labelIndex = null;
     fieldIndex = null;
+    keptBlank = new Set();
+    clearList = prefill.clear || [];
     const cell = (m) => {
       const el = findCell(m);
       if (!el) offPage.push(Object.assign(m, { at: log.length }));
       else if (m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
-      fillOne(el, m.value, m.key, m.label, m.overwrite, log, m.alt);
+      fillCell(el, m, log);
     };
     const isSelect = f => fieldEl(f)?.tagName === "SELECT";
     // Existing plan: the plan amounts a filled used / met amount needs, where
@@ -644,6 +675,17 @@
                            copies: copiesOf(g),
                            value: g.value, key: `g:${g.code}:${g.column}`, label: `${g.code} ${g.column}`,
                            overwrite: existing && g.level === "appointment" }));
+    // Questions and cells the server wants empty, whatever the form holds
+    // (Jefferson Cigna's Bruxism Only; D8090 Age on every form; user 12/23):
+    // on both "new" and "existing" fills.
+    (prefill.clear || [])
+      .forEach(q => cell(q.code
+        ? { byName: () => gridEl(q.code, q.column, q.aliases || []),
+            byLabel: () => byFormLabel(q.form_labels, q.column),
+            clear: true, value: "", key: `g:${q.code}:${q.column}`, label: q.label || `${q.code} ${q.column}` }
+        : { byName: () => questionEl(q.question, q.aliases || []),
+            byLabel: () => byFormLabel(q.form_labels, null) || fieldByFormLabel(q.field_labels),
+            clear: true, value: "", key: "q:" + q.question, label: q.label || q.question }));
     // Boxes always ticked on a filled form (business team, 11/2026).
     ALWAYS_TICK.forEach(([name, label]) => tick(byName(name), label, log));
     return log;
@@ -750,7 +792,7 @@
       const el = findCell(m);
       if (!el) { still.push(m); continue; }
       const one = [];
-      fillOne(el, m.value, m.key, m.label, m.overwrite, one);
+      fillCell(el, m, one);
       log[m.at] = one[0];
       if (m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
     }
@@ -809,13 +851,15 @@
         const el = findCell(m);
         if (!el) { still.push(m); continue; }
         const one = [];
-        fillOne(el, m.value, m.key, m.label, m.overwrite, one);
+        fillCell(el, m, one);
         log[m.at] = one[0];
         if (copies && m.copies) filledCells.push(Object.assign(m, { els: new Set([el]) }));
       }
       const filled = offPage.length - still.length;
       offPage = still;
       const again = copies ? fillCopies(log, tabText(tab)) : 0;
+      // The `clear` cells on this tab, after its Yes/No etc. were set (D8090 Age, 12/23).
+      if (clearList.length) { await sleep(300); clearAgain(); }
       if (scanBlanks) {
         stillBlank().filter(el => GRID_NAME.test(el.name) && !tabBlanks.some(b => b.name === el.name))
           .forEach(el => tabBlanks.push({ name: el.name, label: labelOf(el), tab }));
@@ -1199,7 +1243,7 @@
       .filter(el => !el.closest("#iap-sabrina-panel") && el.type !== "hidden" && el.type !== "checkbox"
                     && el.type !== "radio" && el.type !== "button" && el.type !== "submit"
                     && !el.disabled && !el.readOnly && el.offsetParent !== null && isEmpty(el)
-                    && !NOT_CHECKED.has(el.name))
+                    && !NOT_CHECKED.has(el.name) && !keptBlank.has(el.name))
       .filter(el => !seen.has(el.name) && seen.add(el.name));
   }
 
@@ -1269,11 +1313,13 @@
 
   function showDetails(log, prefill, options = {}) {
     lastDetails = { log, prefill, options };
-    // DD NJ only (PR #97): values for cells this form has no row for are not
-    // listed under Details.
-    const isNj = String(prefill.carrier || "").toLowerCase() === "delta_dental_nj";
-    const issues = log.filter(r => !(isNj && r.status === "not on this form")
+    // Values for cells this form has no row for are not listed under Details,
+    // for every carrier (user 12/23: "if it is not on form, then don't
+    // highlight, don't show"; DD NJ only before, PR #97). They stay in the log.
+    // Fields emptied on the server's word (cleared / left blank) are not issues.
+    const issues = log.filter(r => r.status !== "not on this form"
                                    && r.status !== "filled" && r.status !== "already same"
+                                   && r.status !== "cleared" && r.status !== "left blank"
                                    && !(r.status === "not ticked" && tickedNow(r)));
     const blankEls = options.onlyMismatches ? [] : stillBlank();
     // A blank field the portal has a suggestion for: say it once, with the value.
@@ -1539,14 +1585,16 @@
     applied = prefill;
     appliedNetwork = network;
     const n = s => log.filter(x => x.status === s).length;
-    const notOnForm = n("not on this form");
     const whose = prefill.client_label ? `, ${prefill.client_label} form` : "";
     let text = `Filled ${n("filled")} from the ${prefill.carrier} portal (${network}-network, ${mode} plan${whose}).`;
     const extra = [];
     if (n("kept existing")) extra.push(`${n("kept existing")} kept as entered`);
     if (n("no matching option")) extra.push(`${n("no matching option")} with no matching option`);
     if (n("not accepted")) extra.push(`${n("not accepted")} not accepted by the form`);
-    if (notOnForm) extra.push(`${notOnForm} not on this form`);
+    // Emptied on the server's word (Jefferson Cigna's Bruxism Only, 12/23).
+    const emptied = log.filter(x => x.status === "cleared").map(x => x.label);
+    if (emptied.length) extra.push(`emptied ${emptied.join(", ")}`);
+    // "not on this form" is no longer counted or listed (user 12/23).
     if (extra.length) text += " " + extra.join(", ") + ".";
     text += tabsNote;
     text += netNote;
@@ -1578,6 +1626,12 @@
                                     label: item.label, value: item.text }));
     waitingSet.filter(item => !kept.has(item.name))
       .forEach(item => log.push({ status: "not kept by Sabrina", label: item.label, value: item.text }));
+    // The `clear` cells once more, after Sabrina's own reactions (12/23).
+    if (clearList.length) {
+      clearAgain();
+      await new Promise(res => setTimeout(res, 700));
+      clearAgain();
+    }
     const blank = showDetails(log, prefill);
     if (blank) text += ` ${blank} field${blank === 1 ? " is" : "s are"} still blank (see Details).`;
     text += " Review, then Save or Submit.";
@@ -1610,6 +1664,26 @@
     if (v === undefined) return null;
     return { name: "demographic.relationToInsured", value: v, text: "Self",
              label: "Relation to Insured (patient is the insured)" };
+  }
+
+  // The server's `clear` cells emptied again once the form has settled, every
+  // copy on the page: Sabrina may refill one when its row's other cells change
+  // (D8090 Age beside its Yes/No, user 12/23: "blank even if it has Yes/No").
+  // Returns how many were emptied again.
+  let clearList = [];                         // the open fill's `clear` items
+  function clearAgain() {
+    let again = 0;
+    clearList.forEach(q => {
+      const els = q.code
+        ? allByEnding([q.code, ...(GRID_ALIASES[q.code] || []), ...(q.aliases || [])].map(c => `_${c}_${q.column}`))
+        : [questionEl(q.question, q.aliases || [])].filter(Boolean);
+      els.filter(el => !el.closest("#iap-sabrina-panel") && !isEmpty(el)).forEach(el => {
+        const one = [];
+        clearOne(el, q.code ? `g:${q.code}:${q.column}` : "q:" + q.question, q.label, one);
+        if (one[0] && one[0].status === "cleared") again++;
+      });
+    });
+    return again;
   }
 
   // Set these dropdowns, wait, and set again any Sabrina cleared (it resets
