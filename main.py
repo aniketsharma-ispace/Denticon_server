@@ -238,6 +238,18 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 21,
     },
+    "beacon": {
+        "label":    "Beacon Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.beacon",
+        "hint":     "Portal export + Beacon's breakdown Excel (.xlsx)",
+        # sabrina_prefill: sabrina/beacon/prefill.py (12/23), from the "Beacon
+        # Dental" tab and the live form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        # Beacon's breakdown is an Excel worksheet, not a PDF (Mad, 12/23).
+        "sheet_type": ".xlsx",
+        "sabrina_client_id": 15,
+    },
 }
 
 # What each capability is called in an error the user will read.
@@ -305,6 +317,16 @@ def client_for_sabrina_id(sabrina_client_id):
         status_code=400,
         detail=(f"Fill from portal is not set up for {name} (Sabrina ClientID {cid}) yet."
                 if name else f"Unknown Sabrina ClientID {cid}."))
+
+
+def check_sheet_type(filename, spec):
+    """Refuse a breakdown of the wrong kind: a PDF, or the client's own `sheet_type`."""
+    wanted = spec.get("sheet_type", ".pdf")
+    if not (filename or "").lower().endswith(wanted):
+        kind = "a PDF" if wanted == ".pdf" else f"an Excel file ({wanted})"
+        raise HTTPException(
+            status_code=400,
+            detail=f"The Sabrina breakdown for {spec['label']} must be {kind}.")
 
 
 def client_module(spec, dotted=""):
@@ -462,10 +484,8 @@ async def sabrina_parse_endpoint(
     off it. The UI calls this on upload so it can acknowledge the file (and
     reject a wrong one) before the portal export is even loaded.
     """
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
-
     _key, spec = resolve_client(client, "sabrina_audit")
+    check_sheet_type(file.filename, spec)
     audit = client_module(spec)
 
     pdf_bytes = await file.read()
@@ -515,8 +535,7 @@ async def sabrina_compare_endpoint(
     _key, spec = resolve_client(client, "sabrina_audit")
     audit = client_module(spec)
 
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="The Sabrina file must be a PDF")
+    check_sheet_type(file.filename, spec)
 
     portal_raw = None
     if portal_data:
