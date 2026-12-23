@@ -58,11 +58,11 @@ CLIENTS = sorted(d for d in os.listdir(os.path.join(os.path.dirname(HERE), "sabr
 
 
 # Their forms have no Plan Type field (_NOT_ON_FORM_FIELDS), so it is never sent.
-NO_PLAN_TYPE = {"chord", "marquee"}
+NO_PLAN_TYPE = {"chord", "marquee", "henritze"}
 
 
 def test_every_client_is_covered():
-    assert len(CLIENTS) == 12 and {"smile_partners", "star_dental", "jefferson"} <= set(CLIENTS)
+    assert len(CLIENTS) == 13 and {"smile_partners", "star_dental", "jefferson"} <= set(CLIENTS)
 
 
 @pytest.mark.parametrize("client", CLIENTS)
