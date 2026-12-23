@@ -8,6 +8,8 @@ and Smile Partners has its own copy of this folder.
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -241,6 +243,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # "Is D8090 … a covered benefit?": only its Percentage is filled. The
     # Yes/No is left blank (tracker 12/17, user: "Keep it blank").
     out += _tracker_rows(raw, values)
+    # D1351 Age Limit 99 for "no age, frequency, or time limitations" too (user
+    # 12/23, every client); the reader already gives 99 for "no age limitation".
+    out += _no_age_stated(raw, values, {"D1351": ("D1351",)})
     return out
 
 

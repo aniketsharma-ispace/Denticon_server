@@ -1578,3 +1578,10 @@ User 12/23. Fill Form only, Star's Toolkit only; the audit is unchanged. Code: `
 
 - **SRP Quads per day?:** always left blank, also where the website states a same-day count ("two quadrants per day" filled 2). DD NJ's stated count is still filled.
 - **D2610 "Optional":** Percentage and Frequency are both Pre-D, always. Before, a % inherited from a covered sibling (50%) or a stated frequency was kept. A D2610 with its own % or Not Covered is unchanged.
+
+# DD Toolkit, every client: "no age limitation" is Age Limit 99 (D1351, D1510) [12/23]
+
+Reviewer 12/23 (Smile): "Missed to update age limit for D1351 & D1510 - left blank"; user: apply to all clients. Fill Form only; the audit is unchanged. Code: `sabrina/toolkit_no_age.py`, called by each client's `carriers/delta_toolkit/prefill.py` (`_NO_AGE_STATED_ROWS`). Tests: `tests/test_toolkit_no_age_limit_1223.py` (synthetic, all 13 clients).
+
+- **Rule:** a covered sealant or space maintainer whose own limitation says "no age limitation(s)" (or "no age or time limitations", "no age, frequency, or time limitations") fills Age Limit 99. A stated age is kept, Not Covered keeps each client's own rule, and a limitation that says nothing about age stays blank.
+- **Cells, as each form has them:** D1351 on every client (Chord: the 1st and 2nd molar rows, CDQ0771 / CDQ0772). D1510 on Smile, Dentologie, Marquee and Pearl Street; Chord's D1516. The other forms have no space maintainer age.
