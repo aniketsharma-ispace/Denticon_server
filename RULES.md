@@ -1431,3 +1431,12 @@ Fill Form only; the audit is unchanged. Tests: `tests/test_star_toolkit_smile_in
 - **What is blank:** every cell of a Not Covered row (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan. Not Covered = Frequency NC, Percentage 0 or Age Limit "Not Covered".
 - **Before:** Smile already blanked them when Not Covered but kept History NH on an existing plan; the other clients sent 0 / NC / age 0 or "Not Covered" / NH.
 - **Code:** `BLANK_WHEN_NOT_COVERED_ALL` in each client's `carriers/aetna/prefill.py`, applied in `adjust_grid`. Star had no `adjust_grid`; its engine (`sabrina/star_dental/prefill.py`) now calls the hook like the others. The audit (sheet compare) is unchanged.
+
+# DD INS (Smile Partners): History is every service date on the website [12/23]
+
+Ops, 12/23: "As per website there is history, but AI missed to capture and updated as NH. Ops confirmed to capture history even it was not hitting Frequency limitations." Smile only (user 12/23); the other clients are unchanged. Test: `tests/test_smile_ddins_history_1223.py` (synthetic).
+
+- **Fill Form** (`smile_partners/carriers/delta_dental/prefill.py` `_full_history`): History fills every date the website has, newest first, shared dates included, whether or not it still counts against the code's frequency (D0140 2X1Year last done 09/22/2025 was NH). NH only where the website has no date.
+- **Audit unchanged:** a sheet's NH or blank is still held to the frequency window (`rules._dd_history_in_window`), and a sheet listing dates is still compared with every portal date.
+- **Website change, audit and Fill Form** (`smile_partners/portals/delta_dental.py` `_dd_limitations_apply_to`): since 12/23 Treatment History has no "Limitation may also apply to" column. The codes are in a "Limitations apply to:D0210, D0330" row under each code's dates. Both layouts are read, so D0210's date reaches D0330 again. The other clients' readers know only the old column.
+- **Stored exports:** 32 DD INS files, before against after: only History cells change, no date already sent is lost, and 18 files had at least one NH where the website has dates.

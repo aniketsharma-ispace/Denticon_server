@@ -22,6 +22,24 @@ _DD_SHEET_HISTORY_FROM = {
 }
 
 
+# Since 12/23 the website's Treatment History table has no "Limitation may also
+# apply to" column. The codes are in a row of their own under each code's dates,
+# "Limitations apply to:D0210, D0330", which the extension exports as one more
+# row with that text in every cell.
+_DD_APPLIES_TO_ROW = re.compile(r'^\s*limitations?\s+(?:may\s+also\s+)?appl(?:y|ies)\s+to\s*:',
+                                re.IGNORECASE)
+
+
+def _dd_limitations_apply_to(rows) -> set:
+    """The codes named in one Treatment History code's "Limitations apply to:" row."""
+    codes = set()
+    for row in rows or []:
+        text = str(row.get('description') or '') if isinstance(row, dict) else ''
+        if _DD_APPLIES_TO_ROW.match(text):
+            codes.update(re.findall(r'\bD\d{4}\b', text.upper()))
+    return codes
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DELTA DENTAL — provider portal export
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -852,6 +870,7 @@ def _normalize_dd_portal(raw):
         if not isinstance(entry, dict) or not entry.get('code'):
             continue
         owner = str(entry['code']).upper().strip()
+        listed = _dd_limitations_apply_to(entry.get('rows'))
         for row in entry.get('rows') or []:
             if not isinstance(row, dict):
                 continue
@@ -859,7 +878,7 @@ def _normalize_dd_portal(raw):
                                            str(row.get('service_date') or ''))]
             if not dates:
                 continue
-            shared = {owner}
+            shared = {owner} | listed
             also = str(row.get('limitation_may_also_apply_to') or '')
             shared.update(re.findall(r'\bD\d{4}\b', also.upper()))
             for code in shared:
