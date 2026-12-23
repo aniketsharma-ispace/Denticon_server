@@ -1517,3 +1517,26 @@ User 12/23, on the 9-carrier Affinity zip (Aetna, Cigna, DD INS, DD MO, DD NJ, D
 - **Left blank (not decided / not stated):** PREVENTATIVE EXCLUDES $ (Toolkit report reads No, DD RI report 0: what the field holds is not settled); SEPARATE Max · Age Limit (meaning not settled); $/% on DD INS fixed-dollar plans (report: "$" for the plan's payment basis; the field is the ortho initial-install unit); INS PLAN NAME on DD NJ ("PPO Plus Premier" is the network), DD RI (network only) and MetLife (only the employer group); the ortho tab's Full Time Student row (its input name is unknown and its label repeats GENERAL BREAKDOWN's); SRP Quads on Affinity (no decision; Smile's 4 not used); OON assignment, same-day D0140, Medical EOB, Oral Surgery codes excluded, mode of payment.
 - **DD NJ PLAN START MONTH:** the server already sends January (CALENDAR/FISCAL YEAR holds the month on Affinity's form, from before this change); the report's blank is on the panel side (or a stale server).
 - **Stored scrapes** (2,689, Affinity engine, master vs this change): no new errors; blanks filled on every carrier (yes/no rows on 2,675 fills, Covered / downgrade cells 2,491, ortho amounts 0 on 2,213, plan ages 655, INS PLAN NAME 621, Subscriber Age Limit? 244, DD RI family deductible 13: 150 on 8, 0 on 5 with Met? Yes). Values that change: Toolkit D6240 "Frequency not available" → the stated bridgework frequency on 173 fills (1X5Years 142, 1X7Years 21, 1X10Years 5); DD INS fixed-dollar plans on 8 fills (frequencies NC → the stated ones, e.g. D1110 2X1Year, D0210 1X5Years; D1351 / D1208 age 0 → 19 / 14; code and class % 0 → blank); DD NJ D0274 0X1Year → 1X1Year on 3 fills. No other client changes.
+
+# Sabrina Fill Form: Star and Jefferson Cigna, BPO tracker of 12/23
+
+Fill Form only; the audit is unchanged. Checked against the 12/23 exports: 2 from Star, 2 from Jefferson, plus a third Star export that has the D9947 case. Test: `tests/test_star_jefferson_cigna_1223.py` (synthetic).
+
+- **D9947 not available on the website** (Star, appt 572925: "No Frequency" and "60%" were filled). Cigna's code search flags some codes msgCode "M" (`api_details.search_msg_code`). So far: D9947 Sleep Apnea Appliance and D7962. For these codes the website shows no dental benefit, but the benefits API still answers with the class's coinsurance (Major 40% → 60%; "Not Applicable" → No Frequency).
+  - Now every cell of a flagged code is left blank: Percentage, Frequency, Age Limit, History and Yes/No. This applies whether the API says covered or Not Covered.
+  - Codes without the flag fill as before.
+  - Code: `star_dental/carriers/cigna/prefill.py` `form_only`, `_medical_flagged`. Jefferson's form has no D9947 row.
+- **Fluoride (D1206 / D1208) and sealant (D1351) age** (user 12/23): the age Cigna's Frequency & Limitations states ("Exclude after age 13" → 13), else 99. This holds whether the code's lookup is covered or Not Covered, on both clients. The 12/18 and 12/22 rules already gave this, and the test now pins it.
+  - The 12/23 exports state "Exclude after age 18" for Topical Fluoride. The extension takes that from Cigna's API (`ageSummary`) and does not add a default, so 18 is filled.
+- **Already filled as the tracker asks** (no change; checked on the 12/23 exports):
+  - Yearly Max: 99999 when none or unlimited.
+  - Deductibles and met amounts.
+  - Prep/Seat: blank when D2740 is Not Covered.
+  - Ortho Maximum / Used, and Ortho Maximum Covered (Lifetime).
+  - D1110 / D4910 History.
+  - Covered codes with no age: 99. On Star these are D1206 / D1208 / D1351. On Jefferson they are also D1354, D2991, D4341, D6010 and D8090.
+  - Ortho age "None": Dependent 99 and Subscriber 99, never NAL.
+- **Subscriber Age Limit? with a numbered ortho age** (Star, appt 441252: "Do not update Subscriber age limit 0 when Ortho is covered. Either update the dependent age or leave it completely blank"):
+  - Star now leaves Subscriber blank. Dependent still gets the age (19), and Is D8090 … covered? stays No.
+  - This replaces Star's 12/18 Subscriber 0 and matches Jefferson, which already left it blank.
+  - Code: `star_dental/carriers/cigna/prefill.py` `form_only`.
