@@ -33,12 +33,17 @@ def test_star_optional_inlay_percentage_is_pre_d():
     assert got[("D2610", "percentage")] == "Pre-D"
 
 
-def test_star_optional_inlay_keeps_an_inherited_percentage():
-    # Optional inheritance: Optional under a covered category reads that %.
-    raw = toolkit(("D2610", "Optional", "Inlays", []))
+@pytest.mark.parametrize("values", [
+    {"d2610": "50%", "d2610__freq": "Frequency not available"},     # % inherited from a covered sibling
+    {"d2610": "50%", "d2610__freq": "1X5Years"},                    # and a frequency read for it
+    {"d2610": "0"},
+])
+def test_star_optional_inlay_is_pre_d_whatever_was_read(values):
+    # User 12/23: Optional is Pre-D in both cells; the inherited % is no longer kept.
     from sabrina.star_dental.carriers.delta_toolkit import prefill as tk
-    values = {"d2610": "50%", "_raw": raw}
-    assert not [r for r in tk._tracker_rows(raw, values) if r.get("column") == "percentage"]
+    rows = tk._tracker_rows(toolkit(("D2610", "Optional", "Inlays", [])), values)
+    got = {r["column"]: (r["value"], r["replace"]) for r in rows if r.get("code") == "D2610"}
+    assert got == {"frequency": ("Pre-D", True), "percentage": ("Pre-D", True)}
 
 
 @pytest.mark.parametrize("pct, freq", [("Not Covered", "NC"), ("50%", None)])
@@ -47,6 +52,14 @@ def test_star_inlay_not_optional_keeps_its_percentage(pct, freq):
     assert got[("D2610", "percentage")] == ("0" if pct == "Not Covered" else pct)
     if freq:
         assert got[("D2610", "frequency")] == freq
+
+
+# ── Star: SRP Quads per day? always blank (user 12/23) ───────────────────────
+def test_star_toolkit_srp_quads_blank_even_when_stated():
+    two = ROOT + " No more than two quadrants of scaling and root planing are payable on the same day."
+    raw = toolkit(("D4341", "50%", "Periodontics", [two]), records=(two,))
+    assert out(star, raw)[("D4341", "percentage")] == "50%"
+    assert "Q:SRPQuadsperday?" not in out(star, raw)
 
 
 # ── Smile: Missing Tooth when no tooth replacement is covered ────────────────

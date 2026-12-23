@@ -7,6 +7,8 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -247,6 +249,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
     out += _missing_tooth_no_replacement(values)
     return out
 
@@ -281,6 +284,9 @@ def _missing_tooth_no_replacement(values: dict) -> list[dict]:
 # 350005 / 350035: left blank). A stated age, and a code at 0% / Not Covered
 # (the shared engine gives it 0), are left alone.
 _NO_AGE_LIMIT_CODES = ("D1206", "D1208")
+# The sealant and space maintainer age cells this form has: 99 where the website
+# says "no age limitation" (user 12/23, every client; sabrina/toolkit_no_age.py).
+_NO_AGE_STATED_ROWS = {"D1351": ("D1351",), "D1510": ("D1510",)}
 
 
 def _fluoride_no_age_limit(values: dict) -> list[dict]:

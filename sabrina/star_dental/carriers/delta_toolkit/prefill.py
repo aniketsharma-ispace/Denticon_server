@@ -8,6 +8,8 @@ and Smile Partners has its own copy of this folder.
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -241,6 +243,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # "Is D8090 … a covered benefit?": only its Percentage is filled. The
     # Yes/No is left blank (tracker 12/17, user: "Keep it blank").
     out += _tracker_rows(raw, values)
+    # D1351 Age Limit 99 for "no age, frequency, or time limitations" too (user
+    # 12/23, every client); the reader already gives 99 for "no age limitation".
+    out += _no_age_stated(raw, values, {"D1351": ("D1351",)})
     return out
 
 
@@ -264,8 +269,10 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
       * Does Missing Tooth Clause Apply?: No where the plan covers no tooth
         replacement. The website prints the sentence that answers it only for a
         plan that does, so its absence read Yes (Smile's 12/04 finding).
-      * D2610 the website calls "Optional": Frequency Pre-D, unless it states a
-        frequency; Percentage Pre-D where it would read 0.
+      * D2610 the website calls "Optional": Frequency and Percentage are always
+        Pre-D (user 12/23), whatever % it inherits or frequency it states.
+      * SRP Quads per day?: always left blank (user 12/23), also where the
+        website states a same-day count.
       * Crown Downgrade based on material?: left blank.
     """
     from ...prefill import GRID_QUESTIONS, tracker_1217
@@ -286,14 +293,8 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
 
     results = ((raw.get("coverages") or {}).get("procedure_code_search") or {}).get("results") or []
     inlay = next((r for r in results if isinstance(r, dict) and r.get("procedureCode") == "D2610"), {})
-    optional = str(inlay.get("percentCovered") or "").strip().lower() == "optional"
-    if optional and (_pays_nothing(values.get("d2610")) or unstated("d2610__freq")):
+    if str(inlay.get("percentCovered") or "").strip().lower() == "optional":
         cell("D2610", "Pre-D", "D2610 Optional", "D2610 Frequency")
-    if optional and (_pays_nothing(values.get("d2610"))
-                     or str(values.get("d2610") or "").strip().lower() in ("", "optional")):
-        # Optional with no % inherited (Optional inheritance) read 0 or blank: Pre-D
-        # (tracker 12/17, App 529010: "% should also be Pre-D"). An inherited
-        # % is kept.
         out.append({"code": "D2610", "column": "percentage", "value": "Pre-D", "replace": True,
                     "level": "plan", "source": "D2610 Optional", "label": "D2610 Percentage"})
 
@@ -303,4 +304,5 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
         out.append({"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "replace": True, "level": "plan",
                     "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"})
     out.append({"question": GRID_QUESTIONS["porcelain_posterior_downgrade"], "value": None, "replace": True})
+    out.append({"question": GRID_QUESTIONS["srp_quads_per_day"], "value": None, "replace": True})
     return out

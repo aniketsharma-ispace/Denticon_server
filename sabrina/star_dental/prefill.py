@@ -156,8 +156,8 @@ def tracker_1217(values: dict) -> list[dict]:
     MAX 0, FAMILY MAX USED 0 and PRE-AUTHORIZE OVER 300.
 
     SRP Quads per day? no longer gets the tracker's standard 4 for a covered
-    D4341 (user 12/21: "Need to be left blank"). A same-day count the portal
-    states is still filled by the spec (the Toolkit's "two quadrants per day").
+    D4341 (user 12/21: "Need to be left blank"). The Toolkit also drops a
+    same-day count the website states (user 12/23).
     """
     return [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
             for name, value, level, label in (
