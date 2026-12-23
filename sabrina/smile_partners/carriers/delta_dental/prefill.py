@@ -265,12 +265,44 @@ def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _full_history(view: dict) -> list[dict]:
+    """
+    [12/23, Ops] History is every service date the website has, newest first,
+    even one that no longer counts against the code's frequency limitation
+    (D0140 2X1Year, last done 09/22/2025: was NH). The audit's reading drops
+    those dates (`rules._dd_history_in_window`), so they are read here from the
+    translated export. A code with no date is not returned and stays NH.
+    """
+    from importlib import import_module
+    from ...prefill import _date, _grid_target
+    from .rules import _dd_procedure
+
+    spec = import_module(f"{__package__}.spec")._SPEC
+    by_key = {f["key"]: f for f in spec}
+    out = []
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "history":
+            continue
+        # ("codefield", "late_date_of_service", code, …): the first code stated.
+        procs = (_dd_procedure(view, str(c).upper()) for c in field["portal"][2:])
+        proc = next((p for p in procs if p), None) or {}
+        found = {_date(d) for d in re.findall(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",
+                                              str(proc.get("late_date_of_service") or ""))}
+        dates = sorted((d for d in found if _parse_date(d)), key=_parse_date, reverse=True)
+        if dates:
+            out.append({"code": target[0], "column": "history", "value": ", ".join(dates),
+                        "level": "appointment", "source": field["key"], "label": field["label"],
+                        "replace": True})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
     plan); Relation to Insured, ortho maximum / used / covered / payment
     timing and D4341 Quads (12/03); Yearly Max 99999 with no annual maximum
-    (12/11).
+    (12/11); every History date (12/23).
     """
     raw = values.get("_raw") or {}
     out = _no_annual_maximum_fields(raw, values)
@@ -284,6 +316,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "overview accumulation period, else benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _full_history(view)
     return out
 
 
