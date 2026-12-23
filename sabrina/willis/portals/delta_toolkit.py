@@ -88,6 +88,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # 12/10) is D4910's own limit.
     "D4910": ("periodontal prophylaxes", "periodontal maintenance", "periodontal cleanings"),
     "D5110": ("full and partial dentures", "dentures"),
+    # "Full and partial dentures are limited to once in a five year period" and
+    # "Bridgework is limited to once in a five year period" are D5130's /
+    # D6740's too (Willis fill report 12/23: read "Frequency not available").
+    "D5130": ("full and partial dentures", "dentures"),
+    "D6740": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
