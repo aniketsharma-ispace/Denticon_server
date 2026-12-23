@@ -187,9 +187,27 @@ def scrape_network(portal_raw: dict) -> str | None:
 BLANK_WHEN_NOT_COVERED: tuple[str, ...] = ()
 
 
+# Aetna, every client (12/22): D1351, D1206 and D1208 fill when covered and
+# are left blank when Aetna says Not Covered: no cell of the row is filled
+# (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan.
+# A row reads Not Covered when its Frequency is NC, its Percentage 0 or its
+# Age Limit "Not Covered".
+BLANK_WHEN_NOT_COVERED_ALL: tuple[str, ...] = ("D1206", "D1208", "D1351")
+
+
+def _not_covered_codes(grid: list[dict], codes) -> set[str]:
+    return {g["code"] for g in grid if g.get("code") in codes and (
+        (g.get("column") == "frequency" and g.get("value") == "NC")
+        or (g.get("column") == "percentage" and str(g.get("value")).strip() in ("0", "0%"))
+        or (g.get("column") == "ageLimit" and g.get("value") == "Not Covered"))}
+
+
 def adjust_grid(grid: list[dict]) -> list[dict]:
-    """Blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC, except
-    its History (NH), which is kept for an existing plan only."""
+    """Blank every BLANK_WHEN_NOT_COVERED_ALL code that is Not Covered (every
+    cell). Then blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC,
+    except its History (NH), which is kept for an existing plan only."""
+    gone = _not_covered_codes(grid, BLANK_WHEN_NOT_COVERED_ALL)
+    grid = [g for g in grid if g.get("code") not in gone]
     not_covered = {g["code"] for g in grid
                    if g.get("column") == "frequency" and g.get("value") == "NC"
                    and g.get("code") in BLANK_WHEN_NOT_COVERED}
@@ -200,3 +218,19 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
         elif g.get("column") == "history":
             out.append({**g, "existing_only": True})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# Aetna lists, under each code, the codes it shares its frequency with.
+FORM_ONLY_SPEC = [
+    {"key": f"q_lim_{code.lower()}", "label": f"{code} · shares frequency with", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_aetna_shares_frequency_with", code)}
+    for code in ("D0120", "D0150", "D0140", "D4910", "D1110")
+]

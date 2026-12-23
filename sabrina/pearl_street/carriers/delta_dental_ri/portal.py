@@ -150,8 +150,11 @@ def _financial_entry(raw: dict, collection: str, *terms: str) -> dict | None:
 
 
 def _family_deductible_default(raw: dict):
-    """Pearl Street: no family deductible on the portal stays blank (Smile: 3 x individual)."""
-    return None
+    """
+    3 x the individual deductible when the portal lists no family one, as
+    Smile's DD RI (user 12/22, Pearl Street DD RI at 78%; Madhu's 12/15 copy
+    left it blank). The amount met mirrors the individual's.
+    """
     individual = _value(_financial_entry(raw, "deductibles", "individual"), "total")
     if individual is None:
         return None

@@ -882,6 +882,13 @@ def _normalize_dd_nj_portal(raw):
             # Never silently compare another network's procedure lookup value
             # when the selected network's All Networks value was not captured.
             level = selected_network_levels.get(code, '')
+            # PPO picked and the All Networks table unread: the procedure
+            # lookup's own value is the PPO one (the scraper keeps it as
+            # plan_pays_default_network: "PPO values were not used"). Eastern's
+            # DD NJ fill report, 12/16: D2160 90%, D2740 60%, … left blank.
+            # Premier and out-of-network still need the table.
+            if not level and selected_network == 'ppo' and row.get('network_data_missing'):
+                level = _nj_pct(row.get('plan_pays_default_network'))
         else:
             level = _nj_pct(row.get('plan_pays'))
         coverage_type = _nj_text(row.get('coverage_type'))

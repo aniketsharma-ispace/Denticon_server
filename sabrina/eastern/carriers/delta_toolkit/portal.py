@@ -19,6 +19,7 @@ from .rules import (
     _toolkit_not_covered_age,
     _toolkit_perio_after_srp,
     _toolkit_relationship,
+    _toolkit_d4341_covered,
     _toolkit_srp_quads_per_day,
 )
 
@@ -322,7 +323,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return None     # Eastern: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/22)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -332,7 +333,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Eastern: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/22)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
@@ -427,6 +428,18 @@ def _portal_oon_benefits(bd: dict, portal_raw: dict, sab_raw=None) -> str | None
     return None
 
 
+def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """
+    SRP Quads per day? on the Fill Form (user 12/22, "4 like Smile"): Smile's
+    Toolkit reading. The per-day cap D4341's limitation states, else 2 when the
+    Toolkit shows D4341 covered (Smile's 11/12 review). Not audited.
+    """
+    stated = _toolkit_srp_quads_per_day(bd, portal_raw, sab_raw)
+    if stated:
+        return stated
+    return "2" if _toolkit_d4341_covered(bd) else None
+
+
 # Portal values that must be computed rather than read from one breakdown key.
 # All three share the (breakdown, raw_portal) signature so `_portal_value` can
 # call them uniformly, even where one of the two arguments isn't needed.
@@ -445,6 +458,7 @@ _DERIVED = {
     "_toolkit_relationship": _toolkit_relationship,
     "_toolkit_major_payment_timing": _toolkit_major_payment_timing,
     "_toolkit_srp_quads_per_day": _toolkit_srp_quads_per_day,
+    "_d4341_quads": _portal_d4341_quads,
     "_toolkit_perio_after_srp": _toolkit_perio_after_srp,
 }
 

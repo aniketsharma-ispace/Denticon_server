@@ -178,10 +178,11 @@ def form_only(view: dict, values: dict) -> list[dict]:
         "appointment", "primary_patient.static_fields.Member type", "Relation to Insured")
 
     # Plan Type — the member's plan ("Delta Dental PPO") → PPO, as Smile
-    # Partners' copy reads it. Other products are left to the user.
+    # Partners' copy reads it, and "DPO", Delta Dental's name for its PPO in
+    # Texas (user 12/22). Other products are left to the user.
     plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
     plans += [str(m.get("plan") or "") for m in tabs.get("family_members") or [] if isinstance(m, dict)]
-    if any(re.search(r"\bPPO\b", p, re.I) for p in plans):
+    if any(re.search(r"\b(?:PPO|DPO)\b", p, re.I) for p in plans):
         add("insuranceDetails.planType", "PPO", "plan", "primary_patient.plan", "Plan Type")
 
     # Calendar / Fiscal and Day — the maximum's / deductible's accumulation

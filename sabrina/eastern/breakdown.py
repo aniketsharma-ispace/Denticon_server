@@ -974,7 +974,10 @@ def _extract(portal_raw, denticon_raw):
             or _covered_pct(svcs, 'PREVENTIVE')
         )
         pct_basic = (
-            _procedure_benefit_pct(procs, 'D2140', 'D2331', 'D4341', 'D3310')
+            # D2160 first: the form's row is BASIC(D2160)%, and MetLife often pays
+            # fillings above perio/endo (80% vs D4341/D3310 50%, BPO appts 386604 /
+            # 377032, 12/21). Most crawls don't search D2140/D2331 at all.
+            _procedure_benefit_pct(procs, 'D2160', 'D2140', 'D2331', 'D4341', 'D3310')
             or _covered_pct_max(svcs, 'RESTORATIVE')
             or _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
         )
@@ -1085,11 +1088,16 @@ def _extract(portal_raw, denticon_raw):
         'pre_auth':      pre_auth_val,
 
         'dep_age_limit': _extract_dependent_age_limit(provisions),
-        # The portal gives no ortho deductible here → blank (Smile wrote 0.00),
-        # except MetLife, which fills 0.00 as Smile's (user 12/17: every MetLife
-        # rule as Smile Partners).
-        'ortho_ded': '0.00' if is_metlife else '',
-        'ortho_ded_paid': '0.00' if is_metlife else '',
+        # No ortho deductible stated → 0.00, as Smile's (Eastern fill reports 12/16-17, zip of 12/22,
+        # as Marquee by the user 12/22: unstated ortho amounts 0 like Smile, every
+        # carrier; MetLife since 12/17). A Toolkit export that can't show one
+        # stays blank, as on Smile.
+        'ortho_ded': (
+            '—' if is_toolkit and not toolkit_meta.get('ortho_deductible_available') else '0.00'
+        ),
+        'ortho_ded_paid': (
+            '—' if is_toolkit and not toolkit_meta.get('ortho_deductible_paid_available') else '0.00'
+        ),
         'ortho_max':      _dollar(_g(orth, 'total')),
         'ortho_max_paid': _dollar(_g(orth, 'used')),
 

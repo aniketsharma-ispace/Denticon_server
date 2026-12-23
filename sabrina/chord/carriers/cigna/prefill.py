@@ -141,3 +141,16 @@ def _d1510_not_covered(raw: dict) -> list[dict]:
              "source": "procedures.results[D1510] (Not a covered service)", "label": f"{label} · {name}"}
             for column, value, name in (("percentage", "0", "Percentage"), ("frequency", "NC", "Frequency"),
                                         ("history", history, "History"))]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: Chord's Yes/No rows fill from what the website states (as Pearl
+# Street's 12/22 rule). The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names for the rest.
+
+FORM_ONLY_SPEC = [
+    {"key": "q_alt_d2391", "label": "D2391 · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_cigna_alternate_benefit", "D2391")},
+]

@@ -96,7 +96,13 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
     if primary not in _CIGNA_FL_CODES:
         return False, value
     if not _cigna_procedure_not_covered(bd, codes):
-        return False, value
+        # Jefferson Cigna BPO 12/22 ("Did not update percentage of D1351,
+        # D1206 & D1208"): the lookup gave no answer of its own (a failed
+        # lookup, a sealant needing a tooth, not looked up) → the same
+        # readings as a Not Covered answer: D0120's %, the Frequency &
+        # Limitations row's limit and age. A value the lookup stated is kept.
+        if what not in ("pct", "frequency_limit", "age_limit") or not _blank(value):
+            return False, value
 
     lookup = _CIGNA_FL_CODES[primary]
     if what == "pct":

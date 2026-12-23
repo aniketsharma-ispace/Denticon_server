@@ -93,7 +93,10 @@ _src = open(os.path.join(HERE, "test_jefferson_prefill_1207.py"), encoding="utf-
 _ns = {"os": os, "HERE": HERE, "sys": sys, "import_module": import_module}
 exec(_src[_src.index("_src = open("):_src.index("# Names other clients' forms")], _ns)
 EXPORTS = _ns["EXPORTS"]
-QUESTIONS = set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
+# 12/23 (user: yes/no rows fill from what the website states, as Pearl Street):
+# the website questions are Affinity's form rows too.
+QUESTIONS = (set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
+             | set(RP.WEBSITE_QUESTION_NAMES.values()))
 results = {}
 for carrier, (export, network) in EXPORTS.items():
     r = build_prefill(export, network)
@@ -109,12 +112,13 @@ for carrier, (export, network) in EXPORTS.items():
           [x.get("code") or x.get("question") for x in r["grid"] + r["questions"] if not x.get("form_labels")], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
-check("no C question and no Covered cell on any carrier (every C question blank)",
-      {c: ([q["question"] for q in r["questions"]], [g["code"] for g in r["grid"] if g["column"] == "covered"])
-       for c, r in results.items() if r["questions"] or any(g["column"] == "covered" for g in r["grid"])}, {})
-check("no Replacement Frequency: Crown, Dentures/Partial Dentures, Dependent / Student Age or SEPARATE Max",
-      {c for c, k in cells.items() if any(code in ("CDQ0775", "D5110", "BOT-CDQ-005", "BOT-CDQ-024", "Sabrina044")
-                                          for code, _ in k)}, set())
+# 12/23 (user): C questions and Covered cells fill from what the website
+# states (Madhu's 12/16 build left them all blank); tests/test_affinity_zip_1223.py.
+check("C questions and Covered cells only from the website's own answers (Yes / No, D4260 a frequency)",
+      sorted({(c, q["question"]) for c, r in results.items() for q in r["questions"]
+              if q["value"] not in ("Yes", "No") and q["question"] != "D4260HOWOFTENCANBEDONE?"}), [])
+check("no SEPARATE Max (what it holds is not settled); Crown / Dentures frequency and plan ages since 12/23",
+      {c for c, k in cells.items() if any(code == "Sabrina044" for code, _ in k)}, set())
 check("speciality tabs: Endodontics / Periodontics / Oral Surgery rows by code, ortho Coverage from D8080",
       ({c: sorted(k for k in cells[c] if k[0] in ("D4260", "D9243", "BOT-CDQ-006")) for c in ("delta_dental_nj", "ucci")},
        all(cols == {"percentage"} for r, (l, cols) in RP.FORM_GRID.items()
@@ -129,10 +133,10 @@ check("CALENDAR/FISCAL YEAR is the plan's starting month (never Calendar / Fisca
        if f["name"] == "insuranceDetails.calendarorfiscal"},
       {"aetna": "January", "delta_dental_nj": "May", "delta_mo": "January", "delta_toolkit": "January",
        "guardian": "January", "metlife": "July", "ucci": "January"})
-check("no PLAN MONTH, ORTHO-PAYMENT TIMING or IS ORTHODONTICS A COVERED BENEFIT? (C / not on the form)",
-      {c for c, r in results.items() for f in r["fields"]
-       if f["name"] in ("insuranceDetails.planMonth", "insuranceDetails.orthoPaymentTiming",
-                        "benefitsInfo.orthoMaximumCovered")}, set())
+check("no PLAN MONTH (CALENDAR/FISCAL YEAR holds the month); IS ORTHODONTICS A COVERED BENEFIT? only Yes / No",
+      ({c for c, r in results.items() for f in r["fields"] if f["name"] == "insuranceDetails.planMonth"},
+       {c: f["value"] for c, r in results.items() for f in r["fields"]
+        if f["name"] == "benefitsInfo.orthoMaximumCovered" and f["value"] not in ("Yes", "No")}), (set(), {}))
 check("BASIC(D2160)% from D2160 only (no D2140 in its place)",
       all("D2140" not in str(f.get("source", "")) for r in results.values() for f in r["fields"]
           if f["name"] == "insuranceDetails.basic"), True)
@@ -165,10 +169,13 @@ check("NH only from the portal's own no-history, but on Delta and MetLife (Smile
 # code MetLife gives no date for (that morning: on its 0% codes only).
 check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
       sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
-      ['D0120', 'D0210', 'D1351', 'D4910'])
-check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
+      ['D0120', 'D0210', 'D1351', 'D4910', 'IsD2752/D2740isdowngradedforposteriorteeth?'])
+# 12/23 (user): unstated ortho amounts are 0 like Smile (Marquee cbb1272,
+# Eastern 66090bc).
+check("unstated ortho deductible 0 like Smile (Aetna, Cigna, UCCI, DD RI; user 12/23)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
-       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
+       if c in ("aetna", "cigna", "ucci", "delta_dental_ri")},
+      {"aetna": "0", "cigna": "0", "ucci": "0", "delta_dental_ri": "0"})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
 check("no PRE-AUTHORIZE OVER (no carrier states it; Smile's was a fixed table)",
@@ -201,7 +208,8 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 7 → Affinity's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "affinity", 7))
-check("…and no question (every C question blank)", body.get("questions"), [])
+check("…and only questions Affinity's form has (yes/no from the website since 12/23)",
+      sorted({q["question"] for q in body.get("questions") or []} - QUESTIONS), [])
 
 print("all passed" if not _failed else f"{_failed} failed")
 sys.exit(1 if _failed else 0)

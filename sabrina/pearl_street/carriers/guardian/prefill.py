@@ -187,3 +187,19 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     out += _frequency_not_available(values, export)
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# Guardian's posterior-crown answer falls back to a standard answer the page
+# doesn't state (portal._breakdown_for_sheet): not read for the form.
+FORM_ONLY_SPEC = [
+    {"key": "q_crowns_downgraded", "label": "Posterior crowns downgraded", "kind": "yesno",
+     "section": "Clauses", "portal": None},
+]

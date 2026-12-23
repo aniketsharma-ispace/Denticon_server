@@ -279,4 +279,30 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "provisions.Ortho payment method",
                         "label": "Ortho Payment Timing"})
+    out += _class_pct_from_code(values)
+    return out
+
+
+# A plan class row the breakdown can't read (MetLife prints a Not Covered
+# code's benefit as "N/A"), answered by the row's own code.
+_CLASS_CODES = (("pct_basic", "D2160", "insuranceDetails.basic", "BASIC(D2160)%"),
+                ("pct_major", "D2740", "insuranceDetails.major", "MAJOR(D2740)%"))
+
+
+def _class_pct_from_code(values: dict) -> list[dict]:
+    """
+    BASIC(D2160)% / MAJOR(D2740)% 0 when the class % was not read and the row's
+    own code is at 0% / Not Covered (Eastern's MetLife fill report, 12/17: D2740
+    "*NOT COVERED", dentures and implants too → 0). Jefferson's MetLife reads it
+    the same way. A covered code is left to the breakdown's reading.
+    """
+    out = []
+    for key, code, name, label in _CLASS_CODES:
+        if str(values.get(key) or "").strip():
+            continue
+        pct = str(values.get(code.lower()) or "").strip()
+        m = re.search(r"\d+(?:\.\d+)?", pct)
+        if re.search(r"not\s*covered", pct, re.IGNORECASE) or (m and float(m.group()) == 0):
+            out.append({"name": name, "value": "0", "level": "plan",
+                        "source": f"{code} Not Covered", "label": label})
     return out

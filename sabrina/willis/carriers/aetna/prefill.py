@@ -137,6 +137,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                    else "Yearly" if re.search(r"calendar|benefit year|plan year|year", msg) else None)
         add("benefitsInfo.orthoMaximumCovered", covered, "appointment",
             "maximums[Orthodontics].message", "Ortho Maximum Covered")
+    out += _website_questions_1223(values)
     return out
 
 
@@ -187,9 +188,27 @@ def scrape_network(portal_raw: dict) -> str | None:
 BLANK_WHEN_NOT_COVERED: tuple[str, ...] = ()
 
 
+# Aetna, every client (12/22): D1351, D1206 and D1208 fill when covered and
+# are left blank when Aetna says Not Covered: no cell of the row is filled
+# (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan.
+# A row reads Not Covered when its Frequency is NC, its Percentage 0 or its
+# Age Limit "Not Covered".
+BLANK_WHEN_NOT_COVERED_ALL: tuple[str, ...] = ("D1206", "D1208", "D1351")
+
+
+def _not_covered_codes(grid: list[dict], codes) -> set[str]:
+    return {g["code"] for g in grid if g.get("code") in codes and (
+        (g.get("column") == "frequency" and g.get("value") == "NC")
+        or (g.get("column") == "percentage" and str(g.get("value")).strip() in ("0", "0%"))
+        or (g.get("column") == "ageLimit" and g.get("value") == "Not Covered"))}
+
+
 def adjust_grid(grid: list[dict]) -> list[dict]:
-    """Blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC, except
-    its History (NH), which is kept for an existing plan only."""
+    """Blank every BLANK_WHEN_NOT_COVERED_ALL code that is Not Covered (every
+    cell). Then blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC,
+    except its History (NH), which is kept for an existing plan only."""
+    gone = _not_covered_codes(grid, BLANK_WHEN_NOT_COVERED_ALL)
+    grid = [g for g in grid if g.get("code") not in gone]
     not_covered = {g["code"] for g in grid
                    if g.get("column") == "frequency" and g.get("value") == "NC"
                    and g.get("code") in BLANK_WHEN_NOT_COVERED}
@@ -200,3 +219,37 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
         elif g.get("column") == "history":
             out.append({**g, "existing_only": True})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23 ("All three from website"): Willis's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+# Aetna lists, under each code, the codes it shares its frequency with.
+FORM_ONLY_SPEC = [
+    {"key": f"q_lim_{code.lower()}", "label": f"{code} · shares frequency with", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_aetna_shares_frequency_with", code)}
+    for code in ("D0120", "D0140", "D0150", "D0210", "D0330", "D1110", "D4346", "D4910")
+]
+
+
+def _website_questions_1223(values: dict) -> list[dict]:
+    """
+    D1110 or D4346 share freq with D4910 ?: Aetna's own share reading
+    (shared/portals/aetna.py `_aetna_share_question`): with D4910, D1110 and
+    D4346 all covered, Yes when one's shared-frequency list names another,
+    else No (each list names the codes it shares with; D4910's is empty).
+    A code not covered or not listed settles nothing.
+    """
+    from ...prefill import _codes_named, _pct_state
+    codes = ("D4910", "D1110", "D4346")
+    if not all(_pct_state(values.get(code.lower())) for code in codes):
+        return []
+    named = {code: _codes_named(values.get(f"q_lim_{code.lower()}")) for code in codes}
+    shared = bool(named["D4910"] & {"D1110", "D4346"}) or any("D4910" in named[c] for c in ("D1110", "D4346"))
+    return [{"question": "d4910_share", "value": "Yes" if shared else "No", "level": "plan",
+             "source": "shares_frequency_with (D4910 / D1110 / D4346)"}]

@@ -66,7 +66,7 @@ def test_not_covered_is_not_touched(mod):
 
 
 def test_star_d0230_keeps_portal_frequency_when_available():
-    assert _freq(star, [_proc("D0230", "100%", "3x Per Day")]).get("D0230") == "3X1Day"
+    assert _freq(star, [_proc("D0230", "100%", "Benefit is limited to three of this procedure per day")]).get("D0230") == "3X1Day"
 
 
 def test_star_dd_ins_tracker_fields_and_rows_left_blank():
@@ -99,7 +99,7 @@ def test_star_dd_ins_tracker_standard_defaults():
     assert fields["insuranceDetails.familyMaxAmount"] == "0"
     assert fields["benefitsInfo.familyMaxUsed"] == "0"
     assert fields["insuranceDetails.preAuthRequiredAmount"] == "300"
-    assert questions["SRPQuadsperday?"] == "4"
+    assert "SRPQuadsperday?" not in questions
 
 
 # Waiting periods: Smile's DD INS reader ported to Star (12/02). A Basic row

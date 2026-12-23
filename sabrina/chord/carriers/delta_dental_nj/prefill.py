@@ -184,3 +184,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: Chord's Yes/No rows fill from what the website states (as Pearl
+# Street's 12/22 rule). The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names for the rest.
+
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "_missing_tooth"},
+]

@@ -251,6 +251,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     out += _fluoride_no_age_limit(values)
     out += _fill_report_1216(raw, values)
+    out += _website_questions_1222(raw, values)
     return out
 
 
@@ -358,4 +359,60 @@ def _fill_report_1216(raw: dict, values: dict) -> list[dict]:
         if age:
             out += subscriber_age_cell(age, "ortho_information.orthoAgeLimitConfig.subscriberMaxAge")
     out += _shared_perio_frequency(raw, values)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/22 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/22: "fill what the website states for every Pearl carrier". The
+# engine reads most rows itself (prefill._website_answers); this carrier's own
+# field names / readings for the rest. Items go out under the engine's
+# WEBSITE_QUESTIONS keys.
+
+# The Toolkit's own prep / seat reading; its downgrade wording is the code's
+# limitation ("Inlays are not covered services and will be optioned to an
+# amalgam").
+FORM_ONLY_SPEC += [
+    {"key": "q_major_paid_on", "label": "Major services paid on (Prep / Seat)", "kind": "text",
+     "section": "Clauses", "portal": "_toolkit_major_payment_timing"},
+    *[{"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "limitation", code)}
+      for code in ("D2620", "D2630", "D2642", "D2643", "D2740")],
+]
+
+
+def _website_questions_1222(raw: dict, values: dict) -> list[dict]:
+    """
+    Does the Birthday rule apply? (COB payment order "Birthday" → Yes, another
+    order → No); D4910_Shared_Freq_Prophy (D4910's service history exactly
+    D1110's, the Toolkit's sign that one limit counts both → Yes); Is D8670 …
+    adult dentition a covered benefit? (subscriberMaxAge 0 or 1: the
+    subscriber has no ortho → No).
+    """
+    out = []
+    order = str(((((raw.get("more_information") or {}).get("cob_information") or {})
+                  .get("cobConfig") or {}).get("paymentOrdertype")) or "").strip()
+    if order:
+        out.append({"question": "birthday_rule", "value": "Yes" if "birthday" in order.lower() else "No",
+                    "level": "plan", "source": "cob_information.cobConfig.paymentOrdertype"})
+    results = _results(raw)
+    perio = {d for d in (results.get("D4910") or {}).get("utilization_history") or [] if d}
+    prophy = {d for d in (results.get("D1110") or {}).get("utilization_history") or [] if d}
+    if perio and perio == prophy:
+        out.append({"code": "Sabrina007", "column": "covered", "value": "Yes", "level": "plan",
+                    "source": "D4910 history = D1110 history", "label": "D4910_Shared_Freq_Prophy"})
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    if configs and _pct_covered(values.get("ortho_coverage")):
+        network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+        config = next((c for c in configs if network and network in
+                       [str(n).strip().lower() for n in c.get("networks") or []]), configs[0])
+        try:
+            top = int(str(config.get("subscriberMaxAge")).strip())
+        except (TypeError, ValueError):
+            top = None
+        if top is not None and top <= 1:
+            out.append({"question": "adult_ortho", "value": "No", "level": "plan",
+                        "source": "ortho_information.orthoAgeLimitConfig.subscriberMaxAge"})
     return out

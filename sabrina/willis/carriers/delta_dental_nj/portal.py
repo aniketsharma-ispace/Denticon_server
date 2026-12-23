@@ -324,7 +324,7 @@ def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | Non
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Willis: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
@@ -339,6 +339,12 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     Preventive appearing in that list means it draws down the maximum. When the
     NJ portal does not provide that list, use the requested default of Yes.
     """
+    return _portal_prev_in_max_stated(bd, portal_raw, sab_raw) or "Yes"
+
+
+def _portal_prev_in_max_stated(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
+    """`_portal_prev_in_max` without its default: only what the portal states
+    (the Fill Form's Yes/No row, 12/23)."""
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
@@ -374,7 +380,7 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
             or ("all" in annual_text and "except" in annual_text
                 and "prevent" not in annual_text)):
         return "Yes"
-    return "Yes"
+    return None
 
 
 def _portal_oon_benefits(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -563,6 +569,7 @@ _DERIVED = {
     "_ortho_used": _portal_ortho_used,
     "_ortho_maximum_covered": _portal_ortho_maximum_covered,
     "_prev_in_max": _portal_prev_in_max,
+    "_prev_in_max_stated": _portal_prev_in_max_stated,
     "_in_network": _portal_in_network,
     "_oon_benefits": _portal_oon_benefits,
     "_missing_tooth": _portal_missing_tooth,

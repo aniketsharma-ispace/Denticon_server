@@ -156,21 +156,20 @@ FIELD_LABELS: dict[str, list[str]] = {
 ORTHO_MAX_UNIT_FIELD = "benefitsInfo.orthoMaximumUnit"
 FIELD_LABELS[ORTHO_MAX_UNIT_FIELD] = ["$/%"]
 
-# Sabrina's Ortho Maximum Covered input is labelled "IS ORTHODONTICS A COVERED
-# BENEFIT?" on Jefferson's form, under BENEFIT INFO (UCCI fill report, 12/15:
-# "Lifetime" was filled there, and the portal's Yes was then refused as "kept
-# as entered"). It gets the Yes / No of "Is Orthodontics a Covered Benefit?";
-# a carrier's Lifetime / Yearly is not sent (`_ortho_covered_field`).
+# Sabrina's Ortho Maximum Covered input (`benefitsInfo.orthoMaximumCovered`)
+# IS the ORTHO MAXIMUM COVERED dropdown (Lifetime / Yearly) on Jefferson's
+# form, as on Smile's and Star's. Jefferson Cigna fill, 12/22: the panel
+# found it by the label "Ortho Maximum Covered" and filled Lifetime; the
+# "Is Orthodontics a Covered Benefit?" Yes then sent to the same input was
+# "kept existing (Lifetime (portal: Yes))", and that question's own row was
+# "not on this form". This reverses the 12/15 reading (UCCI report), which
+# took the input for "Is Orthodontics a Covered Benefit?". The carrier's
+# Lifetime / Yearly goes to it by name; a Yes / No never does
+# (`_ortho_covered_field`).
 ORTHO_COVERED_FIELD = "benefitsInfo.orthoMaximumCovered"
 ORTHO_COVERED_QUESTION = "IsOrthodonticsaCoveredBenefit?"
-FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Is Orthodontics a Covered Benefit?*", "*Orthodontics a Covered Benefit*"]
-# The form also has an "ORTHO MAXIMUM COVERED" dropdown (Lifetime / Yearly;
-# Cigna fill, 12/18: left blank). Its input name isn't known, so the
-# carrier's Lifetime / Yearly goes under this name, which no input has, and
-# the panel finds the dropdown by its label.
-ORTHO_LIFETIME_YEARLY_FIELD = "benefitsInfo.orthoMaximumCoveredLifetimeOrYearly"
+FIELD_LABELS[ORTHO_COVERED_FIELD] = ["Ortho Maximum Covered*", "Ortho Max Covered*", "*Ortho Maximum Covered*"]
 MISSING_TOOTH_FIELD = "insuranceDetails.missingTooth"     # the live form's input (console, 12/18)
-FIELD_LABELS[ORTHO_LIFETIME_YEARLY_FIELD] = ["Ortho Maximum Covered*"]
 
 # Read for the form only (the sheet doesn't print them): the plan percentages
 # by their codes, as the Excel names them, and the COB dropdown.
@@ -325,6 +324,36 @@ COVERAGE_CELLS: dict[str, list[str]] = {
     # and D0140's row on the ORAL SURGERY tab ("D0140 Yes, 100%").
     "D4910": [], "D8040": [], "D0140": [],
 }
+
+# The SPECIALITIES tabs' code rows (user 12/23, appt 433150, UAT and Prod:
+# "each and every code … should be filled: coverage, frequency, percentage";
+# every patient, every carrier). The Excel lists a % only for them, so their
+# Frequency, History and Yes/No stayed blank. Endo, Perio and Oral Surgery
+# rows get all four; the ORTHODONTICS rows have no Frequency / History
+# (D8040's, Cigna fill report 12/11; D8090's row is Yes/No, %, Age) and get
+# the Yes/No beside their %. A cell a form doesn't have is skipped by the panel.
+SPECIALTY_CODES: dict[str, tuple[str, ...]] = {
+    "ENDODONTICS":  ("D3310", "D3320", "D3330", "D3332", "D3346", "D3347"),
+    "PERIODONTICS": ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267"),
+    "ORAL SURGERY": ("D7140", "D7210", "D7220", "D7230", "D7240", "D7250", "D7310", "D7510",
+                     "D7953", "D7960"),
+    "ORTHODONTICS": ("D8040", "D8080", "D8090", "D8220", "D8680"),
+}
+_SPECIALTY_FREQ_HIST = [c for tab in ("ENDODONTICS", "PERIODONTICS", "ORAL SURGERY") for c in SPECIALTY_CODES[tab]]
+_spec_aspects = {(f.get("row_key") or f["key"], f.get("aspect") or "pct") for f in list(_SHEET_SPEC) + FORM_ONLY_SPEC}
+for _code in _SPECIALTY_FREQ_HIST:
+    _row = _code.lower()
+    if (_row, "freq") not in _spec_aspects:
+        FORM_ONLY_SPEC.append({"key": f"{_row}__freq", "label": f"{_code} · Frequency", "kind": "frequency",
+                               "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", _code),
+                               "derived": True, "row_key": _row, "aspect": "freq"})
+    if (_row, "hist") not in _spec_aspects:
+        FORM_ONLY_SPEC.append({"key": f"{_row}__hist", "label": f"{_code} · History", "kind": "history",
+                               "section": "Coverage by CDT Code", "portal": ("codefield", "late_date_of_service", _code),
+                               "derived": True, "row_key": _row, "aspect": "hist"})
+for _code in (c for codes in SPECIALTY_CODES.values() for c in codes):
+    if _code not in COVERED_ROWS:
+        COVERAGE_CELLS.setdefault(_code, [])
 
 # Questions on the live form that no sheet row names, answered by a carrier's
 # form_only (DD MO fill report, 12/14): name → the labels to find them by.
@@ -1128,12 +1157,16 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+    if carrier in COVERED_AGE_99_CARRIERS:
+        grid = _covered_ages_99(spec, by_key, grid)
 
     # MetLife (user 12/17, Smile's 12/08 rule): Major not covered leaves Prep or Seat blank.
     if carrier == "metlife" and _major_not_covered(grid):
         questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields, grid, questions, dropped = _to_jefferson(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid, _COVERED_BLANK.get(carrier, ()))
+    if carrier == "delta_dental":
+        questions = _fixed_dollar_covered(questions, portal_raw)
     grid += _question_row_cells(values, grid)
     fields, not_sent = _ortho_covered_field(fields, questions)
     # DOES MISSING TOOTH CLAUSE APPLY? is the plain dropdown
@@ -1168,6 +1201,21 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     for f in fields:
         if f["name"] in FIELD_LABELS:
             f.setdefault("field_labels", FIELD_LABELS[f["name"]])
+    # Questions the panel empties even when the form holds a value (Cigna's
+    # Is this for Bruxism Only?, user 12/23). Never also sent with a value.
+    clear = []
+    clear_hook = _hook(hooks, "clear_on_form")
+    if clear_hook:
+        try:
+            clear = [dict(c, value="", clear=True, level="plan") for c in clear_hook(values) or []]
+        except Exception:          # never sink the fill
+            clear = []
+    if clear:
+        cleared = {c["question"] for c in clear}
+        questions = [q for q in questions if q["question"] not in cleared]
+        for c in clear:
+            c.setdefault("form_labels", _form_labels(c))
+            c.setdefault("field_labels", c["form_labels"])
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -1199,6 +1247,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         "fields": fields,
         "grid": grid,
         "questions": questions,
+        # Questions the panel empties on the form (value "", clear: True).
+        "clear": clear,
         "waiting_periods": waiting,       # [{applies_to, period, unit, source}], plan level
         "checks": checks,
         "hints": hints,
@@ -1307,6 +1357,37 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
         done.add(target[0])
         out.append({"code": target[0], "column": "ageLimit", "value": "0", "level": "plan",
                     "source": field["key"], "label": field["label"]})
+    return out
+
+
+# Age Limit 99 on a covered code whose age the portal doesn't state (Jefferson
+# Cigna BPO 12/22: "If code is covered and no age mentioned, then the age is 99").
+COVERED_AGE_99_CARRIERS = ("cigna",)
+
+
+def _covered_ages_99(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Age Limit "99" on every age cell of the spec (D1206, D1208, D1351, D1354,
+    D2991, D8090) whose code is covered (a Percentage above 0, Frequency not
+    NC) and has no age of its own. Not Covered codes keep their 0
+    (_not_covered_ages); a code with no Percentage (not looked up, a failed
+    lookup) stays blank. Cigna's own age rows (D4341, D4921, D6010) are read
+    in its form_only.
+    """
+    pct = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "percentage"}
+    not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    has_age = {g["code"] for g in grid if g["column"] == "ageLimit"}
+    out = list(grid)
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "ageLimit":
+            continue
+        code = target[0]
+        if code in has_age or code in not_covered or pct.get(code) in (None, "", "0"):
+            continue
+        has_age.add(code)
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{field['key']} (covered, no age stated: 99)", "label": field["label"]})
     return out
 
 
@@ -1576,26 +1657,57 @@ def _question_row_cells(values: dict, grid: list) -> list[dict]:
 
 def _ortho_covered_field(fields: list, questions: list) -> tuple[list, list]:
     """
-    ORTHO_COVERED_FIELD gets the answer to "Is Orthodontics a Covered
-    Benefit?" (its label on Jefferson's form). A carrier's Lifetime / Yearly
-    goes to the ORTHO MAXIMUM COVERED dropdown, found by its label (12/18);
-    with no answer, the field is left blank.
+    ORTHO_COVERED_FIELD is the ORTHO MAXIMUM COVERED dropdown (12/22): it
+    gets the carrier's Lifetime / Yearly, by name (its label as a fallback).
+    A Yes / No meant for "Is Orthodontics a Covered Benefit?" is never sent
+    there; that question keeps its own row. With no Lifetime / Yearly the
+    field is left blank.
     """
-    answer = next((q["value"] for q in questions
-                   if q["question"] == ORTHO_COVERED_QUESTION and q.get("value") in ("Yes", "No")), None)
-    out, dropped, level = [], [], "appointment"
+    out, dropped = [], []
     for f in fields:
         if f["name"] != ORTHO_COVERED_FIELD:
             out.append(f)
-            continue
-        level = f.get("level") or level
-        if f.get("value") in ("Lifetime", "Yearly"):
-            # The ORTHO MAXIMUM COVERED dropdown, by its label (12/18).
-            out.append(dict(f, name=ORTHO_LIFETIME_YEARLY_FIELD, label="Ortho Maximum Covered"))
-        elif f.get("value") not in ("Yes", "No"):
+        elif f.get("value") in ("Lifetime", "Yearly"):
+            out.append(dict(f, label="Ortho Maximum Covered"))
+        else:
             dropped.append({"item": f["name"], "value": f.get("value"),
-                            "why": "this field asks 'Is Orthodontics a Covered Benefit?' on Jefferson's form"})
-    if answer:
-        out.append({"name": ORTHO_COVERED_FIELD, "value": answer, "level": level,
-                    "source": ORTHO_COVERED_QUESTION, "label": "Is Orthodontics a Covered Benefit?"})
+                            "why": "ORTHO MAXIMUM COVERED takes Lifetime / Yearly on Jefferson's form"})
     return out, dropped
+
+
+# ── 12/23: DD INS fixed-dollar plans (user 12/23: every client) ─────────────
+# On a fixed-dollar plan ("table of allowance") a code's level is a dollar
+# amount, which states no percentage, so it reads blank (carriers/delta_dental/
+# portal.py). A "... a Covered Benefit?" No read from the other codes alone (the
+# Not Covered / N/A ones) says nothing then: it is dropped when any of the
+# question's codes has a dollar allowance on the website.
+_DOLLAR_LEVEL = re.compile(r"^\$\s*[\d,]+(?:\.\d+)?$")
+
+
+def _dollar_codes(portal_raw) -> set:
+    """The codes a DD INS fixed-dollar plan pays a dollar allowance for (none on other plans)."""
+    from .carriers.delta_dental.portal import _fixed_dollar_plan
+    if not _fixed_dollar_plan(portal_raw):
+        return set()
+    out = set()
+    stack = [portal_raw]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            code, level = x.get("code"), x.get("benefit_level")
+            if isinstance(code, str) and isinstance(level, str) and _DOLLAR_LEVEL.match(level.strip()):
+                out.add(code.strip().upper())
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return out
+
+
+def _fixed_dollar_covered(questions: list, portal_raw) -> list:
+    dollar = _dollar_codes(portal_raw)
+    if not dollar:
+        return questions
+    return [q for q in questions
+            if not (q["question"] in COVERED_BENEFIT_QUESTIONS and q.get("value") == "No"
+                    and str(q.get("source") or "").startswith("coverage ")
+                    and dollar & set(COVERED_BENEFIT_QUESTIONS[q["question"]][1]))]

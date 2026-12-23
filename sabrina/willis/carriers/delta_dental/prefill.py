@@ -35,11 +35,14 @@ _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", r
 
 
 def _plan_type(raw: dict) -> str | None:
-    """The member's plan ("Delta Dental PPO") → PPO. Other products are left to the user."""
+    """
+    The member's plan ("Delta Dental PPO") → PPO, and "DPO", Delta Dental's name
+    for its PPO in Texas (user 12/22). Other products are left to the user.
+    """
     plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
     plans += [str(m.get("plan") or "") for m in ((raw.get("tabs") or {}).get("family_members") or [])
               if isinstance(m, dict)]
-    return "PPO" if any(re.search(r"\bPPO\b", p, re.IGNORECASE) for p in plans) else None
+    return "PPO" if any(re.search(r"\b(?:PPO|DPO)\b", p, re.IGNORECASE) for p in plans) else None
 
 
 def _calendar_or_fiscal(raw: dict) -> str | None:
@@ -258,8 +261,11 @@ def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
     if "yearly_max_paid" not in values:
         out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
                     "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
-    question = GRID_QUESTIONS.get("prev_in_max")      # not every form has it
-    if question and "prev_in_max" not in values:
+    # Willis asks it as a website row since 12/23 (prefill.WEBSITE_QUESTIONS);
+    # a stated category list (q_prev_in_max) comes first.
+    from ...prefill import WEBSITE_QUESTIONS
+    question = GRID_QUESTIONS.get("prev_in_max") or ("prev_in_max" if "prev_in_max" in WEBSITE_QUESTIONS else None)
+    if question and "prev_in_max" not in values and "q_prev_in_max" not in values:
         out.append({"question": question, "value": "No", "level": "plan",
                     "source": "overview.maximums (no annual maximum)",
                     "label": "Preventative Included in Yearly Max?"})

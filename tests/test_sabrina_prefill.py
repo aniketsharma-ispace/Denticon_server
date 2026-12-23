@@ -166,8 +166,10 @@ check("unlimited max 9999999.99 → 99999", _money("$9,999,999.99"), "99999")
 check("ordinary amounts untouched by the cap", _money("$2,500.00"), "2500")
 hist = {g["code"]: g["value"] for g in r_in["grid"] if g["column"] == "history"}
 _h1206 = next((g for g in r_in["grid"] if g["code"] == "D1206" and g["column"] == "history"), {})
-check("Aetna: Not Covered D1206 History NH, existing plan only (12/03)",
-      (_h1206.get("value"), _h1206.get("existing_only")), ("NH", True))
+# 12/22 (Aetna, every client): a Not Covered D1351 / D1206 / D1208 is left
+# fully blank, so the 12/03 NH-for-an-existing-plan is gone for them.
+check("Aetna: Not Covered D1206 History blank (12/22, was NH existing plan only 12/03)",
+      (_h1206.get("value"), _h1206.get("existing_only")), (None, None))
 check("answered code without a service date → NH",
       [hist.get(c) for c in ("D0274",) if c in hist], ["NH"])
 check("a service date still wins over NH", hist.get("D0120"), "03/04/2026")
@@ -373,9 +375,9 @@ fb["in_network"]["service_level_benefits"] += [
 r_fb = build_prefill(fb, "In")
 check("Aetna: Not Covered D1351 left blank, its printed age too (12/02)",
       [cell(r_fb, "D1351", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
-check("Aetna: Not Covered D1351 History NH, existing plan only (12/03)",
+check("Aetna: Not Covered D1351 History blank (12/22, was NH existing plan only 12/03)",
       [(g["value"], g.get("existing_only")) for g in r_fb["grid"]
-       if g["code"] == "D1351" and g["column"] == "history"], [("NH", True)])
+       if g["code"] == "D1351" and g["column"] == "history"], [])
 check("Aetna: Not Covered D1510 left blank too (12/03)",
       [cell(r_fb, "D1510", c) for c in ("frequency", "percentage", "ageLimit")], [None] * 3)
 check("Aetna: Not Covered D1206 → no Age 0 (12/02)", cell(r_fb, "D1206", "ageLimit"), None)
@@ -469,8 +471,22 @@ for _msg, _want in (("Contract Year", "Fiscal"), ("Calendar Year", "Calendar")):
                         _m["message"] = _msg
     check(f"Aetna: Maximums message {_msg} → {_want} (12/16)",
           field(build_prefill(_cy, "In"), "insuranceDetails.calendarorfiscal"), _want)
-check("only these codes are existing_only",
-      sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), ["D1206", "D1351"])
+# 12/18: an Out-of-Network row that only says "PAYMENT IS BASED ON THE PREFERRED
+# GENERAL DENTIST'S NEGOTIATED FEES" (no %) does not blank the % from the
+# "In and Out of Network" row for the same code.
+_neg = _c25.deepcopy(EXPORT)
+_neg["out_of_network"] = _c25.deepcopy(_neg["in_network"])
+for _r in _neg["out_of_network"]["service_level_benefits"]:
+    _r["source"] = "in_and_out"
+_neg["out_of_network"]["service_level_benefits"] += [
+    _row("D2160", message="PAYMENT IS BASED ON THE PREFERRED GENERAL DENTIST'S NEGOTIATED FEES")]
+_want_pct = cell(build_prefill(_neg, "In"), "D2160", "percentage")
+check("Aetna Out: negotiated-fees row without % keeps the In-and-Out % (12/18)",
+      cell(build_prefill(_neg, "Out"), "D2160", "percentage"), _want_pct)
+check("no existing_only codes left (Not Covered D1206 / D1351 blank since 12/22)",
+      sorted({g["code"] for g in r_fb["grid"] if g.get("existing_only")}), [])
+check("Aetna 12/22: covered D1208 still fills",
+      [cell(r_fb, "D1208", c) for c in ("percentage", "frequency")], ["100%", "1X1Year"])
 check("covered code keeps its own age", cell(r_fb, "D1208", "ageLimit"), "14")
 check("D4341's age column is Quads, not touched", cell(r_fb, "D4341", "quads"), "4")
 check("999 months → 1XLifetime", cell(r_fb, "D4355", "frequency"), "1XLifetime")
@@ -1145,8 +1161,8 @@ check("Star Cigna: Plan Type / Calendar-Fiscal / Day / Ortho Maximum Covered / R
                                    "insuranceDetails.planDay", "benefitsInfo.orthoMaximumCovered",
                                    "demographic.relationToInsured")],
       ["PPO", "Calendar", "1", "Lifetime", "Self"])
-check("Star Cigna: Family Preventative / Diagnostic? from the family deductible's classes (2,3 → No)",
-      [field(r_st_cg, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")], ["No", "No"])
+check("Star Cigna: Family Preventative / Diagnostic? always 0 (user 12/22)",
+      [field(r_st_cg, f"insuranceDetails.familyDeductibleApplies{k}") for k in ("Prev", "Diag")], ["0", "0"])
 check("Star Cigna: share questions from Cigna's frequency groups; Prophy / Perio left blank (user 12/18)",
       [_qv(r_st_cg, q) for q in ("D0120andD0140sharefreq?", "FMXandPanosharefreq?",
                                 "ProphyandPeriomaintenancesharefreq?")], ["Yes", "Yes", None])
@@ -1155,8 +1171,8 @@ check("Star Cigna: no frequency groups in the export → no share answers",
       [None, None])
 check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
       [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
-check("Star Cigna: ortho age 19 → Subscriber Age Limit? 0, Is D8090 … No (user 12/18)",
-      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], ["0", "No"])
+check("Star Cigna: ortho age 19 → Subscriber Age Limit? blank, Is D8090 … No (BPO 12/23, was 0)",
+      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], [None, "No"])
 for _age in ("None", "NAL", "99"):
     _r = star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
                                                   "age": _age}]}, "")
@@ -1199,9 +1215,9 @@ _oon80 = _c25.deepcopy(_oon)
 next(r for r in _oon80["procedures"]["results"] if r["procedure_code"] == "D0120")["coinsurance_member_pct"] = "20%"
 check("Star Cigna OON: D1351 / D1206 / D1208 follow D0120 (80%), not the Preventive row (100%)",
       [cell(star_prefill(_oon80, "Out"), c, "percentage") for c in ("D1351", "D1206", "D1208")], ["80%"] * 3)
-check("Star Cigna OON: Family Preventative / Diagnostic from the Deductible box (2,3,4,9 → No)",
+check("Star Cigna OON: Family Preventative / Diagnostic always 0 (user 12/22)",
       [field(_roon, "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(_roon, "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
+       field(_roon, "insuranceDetails.familyDeductibleAppliesDiag")], ["0", "0"])
 check("Star Cigna OON: Preventative / Basic / Major % sent (100 / 80 / 50)",
       [field(_roon, f"insuranceDetails.{n}") for n in ("preventive", "basic", "major")], ["100", "80", "50"])
 # OON 12/18 (Thomas Chen): the only family deductible covers 2,3,4,9 (Basic,
@@ -1212,23 +1228,24 @@ _cgo["financials"]["deductible_records"] = [
      "covers": "FAM", "networkId": "P0010", "networkName": "TOTAL", "classCode": "2,3,4,9",
      "classDesc": "Basic Restorative,Major Restorative,Orthodontics,Implants"}]
 _ro = star_prefill(_cgo, "")
-check("Star Cigna: family deductible that also lists Orthodontics → Family Preventative / Diagnostic No",
+check("Star Cigna: family deductible that also lists Orthodontics → Family Preventative / Diagnostic 0",
       [field(_ro, "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(_ro, "insuranceDetails.familyDeductibleAppliesDiag")], ["No", "No"])
+       field(_ro, "insuranceDetails.familyDeductibleAppliesDiag")], ["0", "0"])
 _cgo["financials"]["deductible_records"] = [
     dict(r, classCode="4", classDesc="Orthodontics") for r in _cgo["financials"]["deductible_records"]]
-check("Star Cigna: only an ortho-only deductible → Family Preventative / Diagnostic blank (no default)",
+# User 12/22: Family Preventative / Diagnostic? are always 0 on Cigna.
+check("Star Cigna: only an ortho-only deductible → Family Preventative / Diagnostic 0 (user 12/22)",
       [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], [None, None])
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["0", "0"])
 _cgo["financials"]["deductible_records"] = [
     {"desc": "Individual Calendar Year Deductible", "amount": "$50.00", "covers": "IND", "networkId": "P0010",
      "networkName": "TOTAL", "classCode": "1,2,3", "classDesc": "Diagnostic and Preventive,Basic Restorative,Major Restorative"}]
-check("Star Cigna: no family deductible → the Deductible box's classes from the individual one (1 listed → Yes)",
+check("Star Cigna: class 1 under the deductible → Family Preventative / Diagnostic still 0 (user 12/22)",
       [field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"),
-       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["Yes", "Yes"])
+       field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesDiag")], ["0", "0"])
 _cgo["financials"]["deductible_records"] = []
-check("Star Cigna: no deductible at all → Family Preventative / Diagnostic blank",
-      field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"), None)
+check("Star Cigna: no deductible at all → Family Preventative / Diagnostic 0 (user 12/22)",
+      field(star_prefill(_cgo, ""), "insuranceDetails.familyDeductibleAppliesPrev"), "0")
 _cg18["procedures"]["results"][-1] = _ns["_cigna_proc"]("D9944", False, "", "")
 for _rel, _dob, _want in (("Dependent", "04/08/2013", "Child"), ("Dependent", "10/13/2005", None),
                           ("Child", "01/01/2010", "Child"), ("Spouse", "01/01/1980", "Spouse")):
@@ -1237,8 +1254,8 @@ for _rel, _dob, _want in (("Dependent", "04/08/2013", "Child"), ("Dependent", "1
     _cgr["summary"] = dict(_cgr.get("summary") or {}, as_of_date="12/18/2026")
     check(f"Star Cigna: Relation {_rel}, born {_dob} → {_want} (Child only under 18, user 12/18)",
           field(star_prefill(_cgr, ""), "demographic.relationToInsured"), _want)
-check("Star Cigna: D9944 not covered → D9944 Bruxism only? No",
-      _qv(star_prefill(_cg18, ""), "D9944Bruxismonly?"), "No")
+check("Star Cigna: D9944 not covered → D9944 Bruxism only? still Yes (user 12/22: always Yes)",
+      _qv(star_prefill(_cg18, ""), "D9944Bruxismonly?"), "Yes")
 check("Star: no D1208 History cell (Star's form has none)", cell(r_st_cg, "D1208", "history"), None)
 check("Star: rows carry the label the panel can match when the name differs",
       (next(q.get("form_labels") for q in r_st_cg["questions"] if q["question"] == "DoesMissingToothClauseApply?"),
@@ -1592,4 +1609,4 @@ check("a scrape saved for Star Dental fills a Smile form, and says whose it was 
       (200, {"id": 19, "name": "Star Dental"}, 26))
 
 print(f"\n{'all passed' if not _failed else f'{_failed} failed'}")
-sys.exit(1 if _failed else 0)
+sys.exit(1 if _failed else 0)

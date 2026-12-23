@@ -975,7 +975,10 @@ def _extract(portal_raw, denticon_raw):
             or _covered_pct(svcs, 'PREVENTIVE')
         )
         pct_basic = (
-            _procedure_benefit_pct(procs, 'D2140', 'D2331', 'D4341', 'D3310')
+            # D2160 first: the form's row is BASIC(D2160)%, and MetLife often pays
+            # fillings above perio/endo (80% vs D4341/D3310 50%, BPO appts 386604 /
+            # 377032, 12/21). Most crawls don't search D2140/D2331 at all.
+            _procedure_benefit_pct(procs, 'D2160', 'D2140', 'D2331', 'D4341', 'D3310')
             or _covered_pct_max(svcs, 'RESTORATIVE')
             or _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
         )

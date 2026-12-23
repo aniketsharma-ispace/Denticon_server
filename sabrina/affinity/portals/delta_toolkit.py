@@ -95,6 +95,9 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
     "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    # Affinity 12/23 (Toolkit fill report): the Bridges row is D6240, "Bridgework
+    # is limited to once in a ten year period" (read "Frequency not available").
+    "D6240": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own

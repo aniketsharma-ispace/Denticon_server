@@ -136,3 +136,16 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: Chord's Yes/No rows fill from what the website states (as Pearl
+# Street's 12/22 rule). The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names for the rest.
+
+FORM_ONLY_SPEC = [
+    {"key": "q_alt_d2391", "label": "D2391 · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_ucci_limitations", "D2391")},
+]

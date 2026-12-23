@@ -141,3 +141,20 @@ def _d1510_not_covered(raw: dict) -> list[dict]:
              "source": "procedures.results[D1510] (Not a covered service)", "label": f"{label} · {name}"}
             for column, value, name in (("percentage", "0", "Percentage"), ("frequency", "NC", "Frequency"),
                                         ("history", history, "History"))]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Affinity)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+# Cigna's alternate benefit is a field of its own (Pearl Street's 12/22).
+FORM_ONLY_SPEC = [
+    {"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "_cigna_alternate_benefit", code)}
+    for code in ("D2740", "D2752", "D6740", "D6752", "D6242", "D6245", "D2391")
+]

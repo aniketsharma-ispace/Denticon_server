@@ -250,6 +250,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _pre_auth_1223(raw)
     return out
 
 
@@ -273,3 +274,31 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: Chord's Yes/No rows fill from what the website states (as Pearl
+# Street's 12/22 rule). The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names for the rest.
+
+FORM_ONLY_SPEC += [
+    {"key": "q_alt_d2391", "label": "D2391 · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "limitation", "D2391")},
+]
+
+# "Pre-treatment Estimates are not required, but recommended." (Claim
+# Reminders; every stored Toolkit scrape, 12/23) → PRE-AUTH REQUIRED? Suggested
+# (Chord's Toolkit fill report, 12/23). No amount is stated, so PRE-AUTHORIZE
+# OVER stays blank; other wording is left to the user.
+_PRE_AUTH_SUGGESTED_RE = re.compile(
+    r"pre-?\s*treatment\s+estimates?\s+(?:are|is)\s+not\s+required,?\s+but\s+recommended", re.IGNORECASE)
+
+
+def _pre_auth_1223(raw: dict) -> list[dict]:
+    messages = ((raw or {}).get("claim_reminders") or {}).get("messages") or []
+    if any(_PRE_AUTH_SUGGESTED_RE.search(str(m)) for m in messages):
+        return [{"name": "insuranceDetails.preAuthRequired", "value": "Suggested", "level": "plan",
+                 "source": "claim_reminders.messages", "label": "PRE-AUTH REQUIRED?"}]
+    return []

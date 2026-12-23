@@ -136,9 +136,10 @@ check("no COB Standard where the portal names no COB rule (Smile: Cigna, DD RI)"
 check("no Age Limit 0 (Smile's BPO answer for a Not Covered code)",
       [(c, k) for c, (f, q, g) in sent.items() for k, v in g.items() if k[1] == "ageLimit" and v == "0"], [])
 # D1208 isn't in the Aetna export: with its own-code row (PR #134) it states nothing.
-check("Aetna: Not Covered D1206 → Age Limit 'Not Covered'; D1208, not looked up, sends nothing",
+# 12/22 (Aetna, every client): a Not Covered D1351 / D1206 / D1208 is left blank.
+check("Aetna: Not Covered D1206 left blank (12/22); D1208, not looked up, sends nothing",
       (sent["aetna"][2].get(("D1206", "frequency")), sent["aetna"][2].get(("D1206", "ageLimit")),
-       sent["aetna"][2].get(("D1208", "ageLimit"))), ("NC", "Not Covered", None))
+       sent["aetna"][2].get(("D1208", "ageLimit"))), (None, None, None))
 # 12/15: Riccobene's sheet writes NH on a covered code with no visit (DD MO /
 # Toolkit fill reports), not on a Not Covered one ("Consultation D9310 NC 0").
 check("NH on covered codes with no visit, every carrier",

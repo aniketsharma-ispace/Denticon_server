@@ -100,9 +100,33 @@ def _aetna_network_view(raw, network='in'):
     view = dict(raw)
     for key in _AETNA_BUCKET_KEYS:
         view[key] = list(bucket.get(key) or [])
-    view['service_level_benefits'] = [_aetna_repair_service_row(r) for r in view['service_level_benefits']]
+    view['service_level_benefits'] = _aetna_drop_empty_duplicates(
+        [_aetna_repair_service_row(r) for r in view['service_level_benefits']])
     view['_aetna_network'] = network
     return view
+
+
+def _aetna_drop_empty_duplicates(rows):
+    """
+    One code can sit in two tables of the same network: "In and Out of
+    Network" with the benefit (0% / 100%, frequency, history) and "Out of
+    Network" with only "PAYMENT IS BASED ON THE PREFERRED GENERAL DENTIST'S
+    NEGOTIATED FEES" (no percentage, no frequency). The out-of-network fee
+    basis does not change the percentage, so the row that states nothing is
+    dropped and the stated row answers (BPO 12/18, Meredith Volk: Out fill
+    had every % blank). A code with only an empty row keeps it.
+    """
+    def stated(r):
+        if not isinstance(r, dict):
+            return False
+        pct = re.search(r'\d+\s*%', str(r.get('percentage_copay') or ''))
+        freq = str(r.get('frequency') or '').strip().upper() not in ('', 'N/A')
+        nc = re.search(r'not\s+covered', str(r.get('message') or ''), re.IGNORECASE)
+        return bool(pct or freq or nc)
+    has_stated = {str(r.get('procedure_code') or '').upper() for r in rows if stated(r)}
+    return [r for r in rows
+            if not isinstance(r, dict) or stated(r)
+            or str(r.get('procedure_code') or '').upper() not in has_stated]
 
 
 def _is_aetna_portal(raw):

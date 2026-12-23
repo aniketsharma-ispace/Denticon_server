@@ -110,7 +110,7 @@ def test_jefferson_shared_rows(raw):
 def test_not_covered_srp_gets_no_default_quads(raw):
     got = out(jefferson, raw)
     assert ("D4341", "quads") not in got
-    if raw is INS:
+    if raw.get("source") == "Delta Dental":
         assert ("D4341", "ageLimit") not in got
     else:
         assert got[("D4341", "ageLimit")] == "0"
@@ -193,7 +193,7 @@ def test_jefferson_other_carriers_keep_the_bpo_blanks():
 # ── Star DD INS ──────────────────────────────────────────────────────────────
 def test_star_ins():
     got = out(star, INS)
-    assert got[("D0230", "frequency")] == "1X1Day"
+    assert got[("D0230", "frequency")] == "Frequency not available"
     assert got[("D0150freqperprovider?", "frequency")] == "1XProvider"
     assert got["insuranceDetails.familyDeductible"] == "150"
     assert got["insuranceDetails.individualDeductible"] == "50"
