@@ -17,8 +17,8 @@ from .common import _UNLIMITED_MAX
 from .vocabulary import (_blank, _coalesce_keys, _norm_network, _num_cob, _num_money,
                          _num_yesno)
 from .rules import (_dd_code_override, _dd_d0150_per_provider, _dd_downgraded, _dd_export,
-                    _dd_general_ortho_deductible, _dd_major_paid_on, _dd_member_id,
-                    _dd_network_export, _dd_ortho_age_limit, _dd_perio_after_srp,
+                    _dd_major_paid_on, _dd_member_id, _dd_network_export,
+                    _dd_ortho_age_limit, _dd_perio_after_srp,
                     _dd_selected_network, _dd_shares_frequency)
 
 
@@ -305,19 +305,20 @@ def _portal_ortho_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 
 def _portal_ortho_ded(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    Orthodontic deductible, as the breakdown states it — or the ordinary
-    deductible, where that is the one orthodontic work draws on.
-    """
-    general = _dd_general_ortho_deductible(bd, portal_raw)
-    value = general[0] if general else bd.get("ortho_ded")
+    """Only fill an orthodontic deductible explicitly listed by the portal."""
+    meta = (portal_raw or {}).get("_dd_meta") or {}
+    if not (meta.get("ortho_deductible") or {}).get("total"):
+        return None
+    value = bd.get("ortho_ded")
     return None if _blank(value) else str(value)
 
 
 def _portal_ortho_ded_met(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """Amount met against the orthodontic deductible, read the same way."""
-    general = _dd_general_ortho_deductible(bd, portal_raw)
-    value = general[1] if general else bd.get("ortho_ded_paid")
+    """Only fill an amount met when the portal explicitly lists an ortho deductible."""
+    meta = (portal_raw or {}).get("_dd_meta") or {}
+    if not (meta.get("ortho_deductible") or {}).get("total"):
+        return None
+    value = bd.get("ortho_ded_paid")
     return None if _blank(value) else str(value)
 
 

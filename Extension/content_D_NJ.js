@@ -1358,12 +1358,6 @@ async function runAudit({ selectedPatient = null, client = null, clientCodes = n
                         triggerDownload(auditData);
                     }
                 });
-            if (auditData.data_warnings.length) {
-                window.alert(
-                    `Delta Dental ${STATE_CODE} data was scraped with ${auditData.data_warnings.length} warning(s). ` +
-                    "Unavailable values are left blank. See data_warnings in the JSON (popup: Download JSON) and the console for details."
-                );
-            }
         });
     });
 

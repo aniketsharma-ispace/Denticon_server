@@ -476,8 +476,9 @@ DD NJ had the audit only: the extension downloaded the JSON and never sent it to
   - **Plan Type:** PPO when the plan type says PPO ("PPO Plus Premier"); HMO for DeltaCare / DHMO; any other plan type is left blank.
   - **Calendar/Fiscal:** the service year. Jan 1 – Dec 31 is Calendar; any other year is Fiscal ("May 1, 2026 through Apr 30, 2027").
   - **Ortho Maximum Covered and "Are Major Services Paid on Prep or Seat date?":** the audit's own readings, which NJ's spec keeps under keys the shared form map doesn't know.
-- **D2740 — Are Posterior Crowns Downgraded?:** left blank on the Fill Form per the 12/22 observation, even though a covered D2740 makes the portal reader return No. This does not change the audit.
-- **Not filled:** waiting-period rows. NJ's Eligible Benefits table labels its rows "Unknown", and no real export with a wait has been seen, so there is no Basic / Major mapping yet. "Is there a waiting period" is still answered, and the panel lists the details when it is Yes. The downgrade questions, which the NJ audit doesn't state either. Ortho Payment Timing (not on the portal).
+- **D2391 / D2740 downgrade questions [12/23]:** coverage alone does not establish a downgrade answer. Leave both questions blank unless the portal explicitly states an alternate benefit; an explicit alternate benefit answers Yes. This applies to the audit and Fill Form.
+- **D9310 frequency [12/23]:** "Whenever Necessary" in the procedure's variation text means "No Frequency", not "Frequency not available".
+- **Not filled:** waiting-period rows. NJ's Eligible Benefits table labels its rows "Unknown", and no real export with a wait has been seen, so there is no Basic / Major mapping yet. "Is there a waiting period" is still answered, and the panel lists the details when it is Yes. Ortho Payment Timing (not on the portal).
 - **Star Dental** has no DD NJ folder; a Star form refuses an NJ scrape, as before.
 
 # Sabrina Fill Form: MetLife plan with no annual maximum → Yearly Max 99999 (Smile Partners) [12/02]
@@ -753,6 +754,7 @@ Source: the user's accuracy check of Jefferson's MetLife fill (12/16) over the 2
   - **Waiting period** (*audit too*, `_breakdown_for_sheet`): read class by class. "Basic and Preventive Care: Waiting period Major: No waiting period" → Yes, applies to Basic & Preventive, months "—" (none stated): the shared reader answered No on seeing "no waiting period" anywhere (12 stored scrapes). Smile's copy still reads No.
   - **Smile's portal readings since 12/07, brought over:** limits worded per quadrant / tooth / sealant ("1 per quadrant in any 60 month period" → 1X60Months, was the sentence; 4 scrapes); no deductible card → $0 deductibles and met amounts whatever Covered Services' "Deductible Applies" says (*audit too*; 31 scrapes / 25 members were blank; Deductible Met? stays the user's, Jefferson's own rule); D0140 / D0150 History shared when D0140's footnote says they share frequency; D8080 / D8090 Not Covered (0) when the plan says ortho isn't covered and no ortho rows came back; Ortho Used capped at the maximum (Sabrina refuses more; 3 members). Not brought: Yearly Max 99999 / Used 0 with no annual maximum (Madhu's 12/07 Jefferson decision stands), D5899 NC (not on Jefferson's form), Smile's $0 deductible → Met Yes and 0% → NC team rules.
   - **Stored scrapes:** only Jefferson's MetLife fills change (85 of 255). Average slots filled 148 of 258; of 24,100 filled code cells checked against MetLife's row, none left wrong but the ones above by design (shared history, age 0 on not-covered codes).
+- **Procedure frequency cells (12/23):** Jefferson MetLife now sends the frequency stated for D0180, D3320, D3332, D3347, D4240, D4249, D4261, D4263, D4264, D4267, D5510, D7220, D7250, D7510, D7960, and the form-only D6069 row. The same 34-code scope keeps its percentage cells, while the D8080/D8090 blank-row instruction remains. D8040 Frequency is not on the form; D5760/D5761's "NOT AVAILABLE" is not a stated limit and stays blank. D2194 still requires a scrape that requests it.
 
 # DD RI Fill Form (Smile Partners): the BPO's 11/30–12/03 DDRI rows [12/07]
 
@@ -990,6 +992,7 @@ Source: `Material/Sabrinaa Int/` (12/15): `Riccobene_Cigna_U6017867601_fill_repo
 - **DD NJ:**
   - **RELATION TO INSURED:** only from the stated `patient_info.relationship` (Smile's PR #97). The old name match gave this Spouse "Self".
   - **POLICY NUMBER:** `subscriber_number`.
+  - **No deductible:** when the portal explicitly states no deductible or a $0 deductible, individual and family used amounts are $0; genuinely missing deductible data stays blank.
   - **Ortho deductible / met $0:** the Eligible Benefits Orthodontics row says "Deductible: No" and pays above 0% (Star's reading).
   - **Prep or Seat:** "This Service paid upon Completion Date" / "benefit determination based on the completion date" → Seat (Star's reading).
   - **D0140/D0160 and D0210/D0330:** the existing "Similar procedures" reader, now wired to both pairs.
@@ -1142,8 +1145,8 @@ BPO, MetLife New Plan, on Star's form. App 431369 is stored scrape 4972 (12/16, 
 - **IND / FAMILY PREVENTATIVE? and DIAGNOSTIC?:** No when the Deductibles footnote reads "No deductible applies for Diagnostic & Preventive services". This fills them when Covered Services never loaded ("Fields are blank"). As in Smile's reading, the footnote wins over Covered Services rows. Family answers still need a family deductible.
 - **DOES PLAN HAS OON BENEFITS?:** Yes when the export doesn't say ("Default Yes"). Every stored MetLife export that states it says Yes; it goes unread only when Covered Services never loaded (8 of 244).
 - **FAMILY MAX:$:** 0 ("Default 0"). MetLife shows no family maximum; the value goes in `insuranceDetails.familyMaxAmount`, as on Star's DD RI.
-- **PRE-AUTHORIZE OVER:** left blank per the Star MetLife observation; do not apply the DD INS / Toolkit default of 300.
-- **Crown Downgrade based on material?:** left blank per the Star MetLife observation, even when the portal provides an answer.
+- **PRE-AUTHORIZE OVER:** ~~left blank per the Star MetLife observation; do not apply the DD INS / Toolkit default of 300.~~ **Superseded 12/23:** Star MetLife now fills 300 by default, replacing a captured 0. Star's other carriers and all audits are unchanged.
+- **Crown Downgrade based on material?:** left blank per the Star MetLife observation, even when the portal provides an answer. The Fill Form actively selects the blank option so Sabrina's default "No" does not remain selected.
 - **Stored scrapes** (244 MetLife, all run through Star's engine, before vs after): no errors.
   - 2,651 frequency cells go from years to months (1X5Year → 1X60Months 725, 1X2Year → 1X24Months 439, 1X1Year → 1X12Months 390). 1X6Month → 1X6Months 382 is the same option to the panel.
   - FAMILY MAX 0 on all 244.

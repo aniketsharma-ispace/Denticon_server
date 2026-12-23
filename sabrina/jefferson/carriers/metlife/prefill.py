@@ -30,6 +30,19 @@ _QUALIFIED_LIMIT_RE = re.compile(
     r"(?:calendar\s*|fiscal\s*|contract\s*|plan\s*|benefit\s*|consecutive\s*)*(year|month)s?\b",
     re.IGNORECASE)
 
+# D6069 is a Fill Form row absent from the shared sheet spec; read its
+# frequency from MetLife's procedure record for this carrier only.
+FORM_ONLY_SPEC = [{
+    "key": "d6069__freq",
+    "label": "D6069 · Frequency",
+    "kind": "frequency",
+    "section": "Coverage by CDT Code",
+    "portal": ("codefield", "frequency_limit", "D6069"),
+    "derived": True,
+    "row_key": "d6069",
+    "aspect": "freq",
+}]
+
 
 def form_frequency(value) -> str | None:
     """

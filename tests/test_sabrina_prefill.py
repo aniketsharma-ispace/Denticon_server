@@ -1436,6 +1436,8 @@ check("DD NJ: a January–December service year is Calendar",
 check("DD NJ: Ortho Maximum Covered and Seat Date",
       (field(r_nj, "benefitsInfo.orthoMaximumCovered"), _q(r_nj, "AreMajorServicesPaidonPreporSeatdate?")),
       ("Lifetime", "Seat Date"))
+check("DD NJ: Are Posterior Crowns Downgraded? stays blank on the Fill Form",
+      _q(r_nj, "ArePosteriorCrownsDowngraded?"), None)
 check("DD NJ: frequencies in the portal's own span (60 Months, 1 Day)",
       [cell(r_nj, "D0210", "frequency"), cell(r_nj, "D9243", "frequency")], ["1X60Months", "3X1Day"])
 check("DD NJ: covered with no frequency → Frequency not available", cell(r_nj, "D0220", "frequency"),

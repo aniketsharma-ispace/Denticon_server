@@ -11,7 +11,8 @@ website's own unit, its Fill-Form-only export (shared histories, ortho rows
 from the plan), Yearly Max 99999 / Used 0 and the ortho used cap (Star's form
 has no Ortho Payment Timing row). Star's own form cells (Day, IND / Family
 Preventative / Diagnostic?, OON default, FAMILY MAX, Dependent Age Limit?, the
-Prophy / Perio question) and Star's 12/16 BPO answers stay.
+Prophy / Perio question) and Star's 12/16 BPO answers stay. Pre-Authorize Over
+defaults to $300 per the 12/23 observation; Crown Downgrade remains blank.
 """
 
 from __future__ import annotations
@@ -265,6 +266,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
     raw = values.get("_raw") or {}
     ml = raw.get("metlife_data") or raw
     out = []
+
+    out.extend([
+        {"name": "insuranceDetails.preAuthRequiredAmount", "value": "300", "replace": True,
+         "level": "plan", "source": "default (Star MetLife observation 12/23)", "label": "Pre-Authorize Over"},
+        {"question": "CrownDowngradebasedonmaterial?", "value": None, "replace": True, "clear": True,
+         "level": "plan", "source": "user observation: blank", "label": "Crown Downgrade based on material?"},
+    ])
 
     def add(name, value, level, source, label):
         if value:

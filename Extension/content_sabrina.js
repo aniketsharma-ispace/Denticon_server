@@ -1,9 +1,9 @@
 // ============================================================================
 // Sabrina Fill Form — "Fill from portal" panel (Insurance Auditor Pro)
 //
-// On Sabrina's Fill Form this adds a small panel. The user picks IN OR OON,
-// clicks Fill from portal, and the form is filled from the portal scrape the
-// extension sent to the server (scrape_delivery.js). Nothing is saved:
+// On Sabrina's Fill Form this adds a small panel. The user picks IN OR OON
+// when the form has that field; single-network scrapes can supply it instead.
+// The form is filled from the portal scrape sent by scrape_delivery.js. Nothing is saved:
 // the user reviews and clicks Save / Submit as always, which marks the scrape
 // used so a later appointment never picks it up.
 //
@@ -193,10 +193,34 @@
     }
     return "DETAILS MISMATCH: Patient details on Sabrina and Delta Dental NJ differ. Review Details to Check before saving.";
   }
+  function insuranceDetailsProbe(clientId, networkField, riccobeneField) {
+    return networkField || (String(clientId || "") === "17" ? riccobeneField : null);
+  }
+  function insuranceNetworkGate(clientId, sectionFailed, hasNetworkField) {
+    if (sectionFailed) {
+      const instruction = String(clientId || "") === "17"
+        ? "Open it and click Fill again."
+        : "Open it, pick IN OR OON, and click Fill again.";
+      return { ok: false, message: `Could not open INSURANCE DETAILS. ${instruction}` };
+    }
+    if (!hasNetworkField && String(clientId || "") !== "17") {
+      return { ok: false, message: "Could not open INSURANCE DETAILS. Open it, pick IN OR OON, and click Fill again." };
+    }
+    return { ok: true, message: "" };
+  }
+  function missingNetworkChoiceMessage(clientId, hasNetworkField) {
+    if (hasNetworkField) return "";
+    const form = String(clientId || "") === "17" ? "Riccobene" : "This";
+    return `${form} form has no IN OR OON field, and the scrape did not include a network. ` +
+      "Re-scrape the portal with the network selected.";
+  }
   if (typeof window.__IAP_SABRINA_TEST_HOOK__ === "function") {
     window.__IAP_SABRINA_TEST_HOOK__({
       identityMismatchDetails,
       ddNjSmilePartnersMismatchMessage,
+      insuranceDetailsProbe,
+      insuranceNetworkGate,
+      missingNetworkChoiceMessage,
     });
     return;
   }
@@ -208,9 +232,10 @@
   // be filled until it is opened. Each section is found by its title and opened
   // only when one of its own fields is missing: a section that is already
   // open is never clicked (that would close it).
-  const SECTIONS = [
+  const sectionsForClient = clientId => [
     { title: "DEMOGRAPHIC",       probe: () => byName("demographic.memberId") },
-    { title: "INSURANCE DETAILS", probe: () => byName("insuranceDetails.network") },
+    { title: "INSURANCE DETAILS", probe: () => insuranceDetailsProbe(
+      clientId, byName("insuranceDetails.network"), byName("insuranceDetails.groupName")) },
     { title: "BENEFIT INFO",      probe: () => byName("benefitsInfo.yearlyMaxUsed") },
     // Any visible grid cell: the first match in the page may be a hidden one.
     { title: "SPECIALITIES",      also: ["SPECIALTIES"],
@@ -300,10 +325,10 @@
     return p;
   }
 
-  async function openSections() {
+  async function openSections(clientId) {
     const opened = [], failed = [], why = {};
     const names = list => list.map(el => el.name || el.id).filter(Boolean).slice(0, 3).join(", ");
-    for (const s of SECTIONS) {
+    for (const s of sectionsForClient(clientId)) {
       if (visible(s.probe())) continue;
       const targets = clickTargets(s.title, s.also);
       if (!targets.length) {
@@ -501,7 +526,7 @@
     const was = el.value;
     if (el.tagName === "SELECT") {
       const opt = [...el.options].find(o => /^[\s-]*select[\s-]*$/i.test(o.text))
-               || [...el.options].find(o => o.value === "");
+               || [...el.options].find(o => !String(o.value).trim());
       if (!opt) return log.push({ status: "no blank option", label, value: `${was} (portal: blank)` });
       setVal(el, opt.value);
     } else {
@@ -671,7 +696,7 @@
       .forEach(q => cell({ byName: () => questionEl(q.question, q.aliases || []),
                            byLabel: () => byFormLabel(q.form_labels, null) || fieldByFormLabel(q.field_labels),
                            value: q.value, key: "q:" + q.question, label: q.label || q.question,
-                           overwrite: false }));
+                           overwrite: false, clear: q.clear === true }));
     (prefill.grid || []).filter(wanted)
       .forEach(g => cell({ byName: () => gridEl(g.code, g.column, g.aliases || []),
                            byLabel: () => byFormLabel(g.form_labels, g.column),
@@ -1419,24 +1444,30 @@
     if (!onFillForm()) return say("Open a patient's Fill Form first.", "warn");
     setButtons(false);
     say("Opening the form's sections…");
-    const sections = await openSections();
+    const sectionClientId = sabrinaClientId();
+    const sections = await openSections(sectionClientId);
     // SPECIALITIES not drawn yet (page still loading): wait for its title and
     // try once more before anything else reads the form.
     if (sections.failed.includes("SPECIALITIES")) {
       await waitFor(() => clickTargets("SPECIALITIES", ["SPECIALTIES"]).length > 0, 10000);
-      const again = await openSections();
+      const again = await openSections(sectionClientId);
       if (!again.failed.includes("SPECIALITIES")) sections.failed = sections.failed.filter(t => t !== "SPECIALITIES");
     }
     setButtons(true);
-    if (sections.failed.includes("INSURANCE DETAILS") || !byName("insuranceDetails.network")) {
-      return say("Could not open INSURANCE DETAILS. Open it, pick IN OR OON, and click Fill again.", "warn");
-    }
-    // Empty IN OR OON is fine here: a Cigna scrape states its own network
-    // (picked on Cigna's Plan View dropdown) and the server answers with it.
+    const clientId = sabrinaClientId();
+    showClient();
+    if (!clientId && clientSeenBy === "other") return say(OTHER_CLIENT_FORM(), "warn");
+    const networkField = byName("insuranceDetails.network");
+    const networkGate = insuranceNetworkGate(
+      clientId, sections.failed.includes("INSURANCE DETAILS"), !!networkField
+    );
+    if (!networkGate.ok) return say(networkGate.message, "warn");
+    // A scrape may state its own network (Cigna, DD NJ, Toolkit); the server
+    // uses that choice when the form's IN OR OON field is empty or absent.
     let network = pageVal("insuranceDetails.network");
     if (network !== "In" && network !== "Out") network = "";
     pendingFill = false;
-    byName("insuranceDetails.network").style.outline = "";
+    if (networkField) networkField.style.outline = "";
     const memberId = pageVal("demographic.memberId");
     const dob = normDate(pageVal("demographic.patientDOB"));
     if (!memberId) return say("MEMBER# is empty on this form.", "warn");
@@ -1447,10 +1478,6 @@
 
     // Another client's form, known by its rows (no ClientID on the page): the
     // Settings client's rules must not fill it.
-    const clientId = sabrinaClientId();
-    showClient();
-    if (!clientId && clientSeenBy === "other") return say(OTHER_CLIENT_FORM(), "warn");
-
     setButtons(false);
     say("Fetching portal data…");
     const r = await send({ type: "IAP_GET_PREFILL", member_id: memberId, dob, network,
@@ -1460,6 +1487,7 @@
       // This scrape holds both networks (Aetna, …): the user picks.
       // Point at the field and carry on by ourselves once it is picked.
       const f = byName("insuranceDetails.network");
+      if (!f) return say(missingNetworkChoiceMessage(clientId, false), "warn");
       f.scrollIntoView({ block: "center" });
       f.style.outline = "3px solid #f79009";
       f.focus();
@@ -1520,8 +1548,8 @@
                  `not this form's patient${family}`, "err");
     }
 
-    // The scrape's own network (Cigna): set IN OR OON before anything else,
-    // since changing that dropdown can reset the fields after it.
+    // If the form has IN OR OON, set a single-network scrape's choice before
+    // anything else, since changing that dropdown can reset the fields after it.
     let netNote = "";
     if (prefill.network_from_scrape) {
       const nf = byName("insuranceDetails.network");
@@ -1545,7 +1573,7 @@
       say("Opening SPECIALITIES…");
       setButtons(false);
       await waitFor(() => clickTargets("SPECIALITIES", ["SPECIALTIES"]).length > 0, 10000);
-      const again = await openSections();
+      const again = await openSections(sectionClientId);
       setButtons(true);
       if (!again.failed.includes("SPECIALITIES")) {
         sections.failed = sections.failed.filter(t => t !== "SPECIALITIES");
@@ -1786,7 +1814,15 @@
     const networkField = byName("insuranceDetails.network");
     const network = pageVal("insuranceDetails.network");
     const picked = network === "In" || network === "Out";
-    ui.$("network").textContent = picked ? network : networkField ? "not picked" : "section closed";
+    const scrapeNetwork = applied?.network_from_scrape && applied.network
+      ? `${applied.network} (from portal)` : "";
+    let networkLabel = network;
+    if (!picked) {
+      if (scrapeNetwork) networkLabel = scrapeNetwork;
+      else if (networkField) networkLabel = "not picked";
+      else networkLabel = sabrinaClientId() === "17" ? "not on this form" : "section closed";
+    }
+    ui.$("network").textContent = networkLabel;
     ui.$("patient").textContent = pageVal("demographic.memberId") || ui.$("patient").textContent || "—";
     if (pendingFill && picked && !filling) {
       pendingFill = false;

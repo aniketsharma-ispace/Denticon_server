@@ -191,6 +191,7 @@ ROW_LABELS: dict[str, list[str]] = {
     "DependentAgeLimit?":    ["Dependent Age Limit?*"],
     "Coverage":              ["Coverage"],
     "D8090":                 ["Is D8090*", "*D8090"],
+    "D2391":                 ["D2391 Composite Fillings*", "*D2391*"],
     # Rows whose label doesn't end with "D" + code — BPO's check of the live
     # UAT form against the All Clients Excel (30-Nov-2026): "Xray_Bitewings",
     # "Implant Crown 6104", "Implant 6190".
@@ -220,6 +221,7 @@ GRID_ALIASES: dict[str, list[str]] = {
     # The live form labels the row "Xray_Bitewings" (30-Nov-2026), as
     # Jefferson's, KidsCare's and Marquee's forms do.
     "D0274": ["Xray_Bitewings", "Diagnostic:XraysBitewings"],
+    "D2391": ["D2391CompositeFillings"],
     "D6104": ["6104", "ImplantCrown6104"],
     "D6190": ["6190", "Implant6190"],
 }
@@ -752,10 +754,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         for item in extras:
             if item.get("question"):
                 # As for a cell below: the carrier's own answer wins over the
-                # spec's, and no value leaves the question blank.
+                # spec's; a clear directive asks the browser to select blank.
+                clear = item.get("clear") is True
                 if item.pop("replace", False):
                     questions = [q for q in questions if q["question"] != item["question"]]
-                    if item.get("value") in (None, ""):
+                    if item.get("value") in (None, "") and not clear:
                         continue
                 questions.append(item)
             elif item.get("code") and item.get("column"):

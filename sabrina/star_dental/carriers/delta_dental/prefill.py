@@ -9,6 +9,7 @@ and Smile Partners has its own copy of this folder.
 import json
 import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 
 # D0120 Preventative / D2160 Basic / D2740 Major %: on Star's Fill Form (Sabrina
@@ -155,6 +156,21 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if value:
             out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
 
+    # Star DD INS: the family deductible is always three times the individual
+    # deductible. This overrides either an omitted or incorrect portal family
+    # deductible (12/22 observation).
+    from ...prefill import _money
+    individual = _money(values.get("indiv_ded") or "")
+    if individual is not None:
+        family = Decimal(individual) * Decimal("3")
+        family_text = format(family, "f")
+        if "." in family_text:
+            family_text = family_text.rstrip("0").rstrip(".")
+        out.append({"name": "insuranceDetails.familyDeductible", "value": family_text,
+                    "replace": True, "level": "plan",
+                    "source": "user observation 12/22/2026: 3 x individual deductible",
+                    "label": "Family Deductible($)"})
+
     fields = (raw.get("primary_patient") or {}).get("static_fields") or {}
     member_type = next((str(v) for k, v in fields.items() if str(k).strip().lower() == "member type"), "")
     add("demographic.relationToInsured",
@@ -225,9 +241,10 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
     """
     Web Extension Tracker, 12/17 (App 527432), besides the engine's defaults:
 
-      * D0230 / D0430 PA-additional rows: leave their Frequency blank.
-      * D0150 freq per provider?: left blank.
-      * D2391-D2394 composite/resin rows: left blank.
+      * D0430 PA-additional row: leave its Frequency blank.
+      * D0230: keep the portal Frequency when the portal states it (12/22 observation).
+      * D0150 freq per provider?: default to 1XProvider (12/22 observation).
+      * D2391-D2394 composite/resin: Percentage and Frequency fill from the portal.
       * Crown Downgrade based on material?: left blank.
       * D8080/D8090 comprehensive orthodontic covered answers: left blank.
       * Subscriber / Dependent Age Limit?: 99 where that class's ortho code
@@ -244,14 +261,16 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
 
     out = tracker_1217(values)
     missing = _frequency_not_available(values)
-    pa_codes = {"D0230", "D0430"}
+    pa_codes = {"D0430"}
     out += [item for item in missing if item["code"] not in pa_codes]
     for code in pa_codes:
         out.append({"code": code, "column": "frequency", "value": None, "replace": True,
                     "level": "plan", "source": "tracker 12/21", "label": f"PA - {code} Frequency"})
-    out.append({"code": "D0150freqperprovider?", "column": "frequency", "value": None, "replace": True})
+    out.append({"code": "D0150freqperprovider?", "column": "frequency", "value": "1XProvider",
+                "replace": True, "level": "plan", "source": "user observation 12/22/2026",
+                "label": "D0150 freq per provider?"})
     for code in ("D2391", "D2392", "D2393", "D2394"):
-        for column in ("percentage", "frequency", "history", "ageLimit", "covered"):
+        for column in ("history", "ageLimit", "covered"):
             out.append({"code": code, "column": column, "value": None, "replace": True,
                         "level": "plan", "source": "tracker 12/21", "label": f"{code} {column}"})
     out.append({"question": "CrownDowngradebasedonmaterial?", "value": None, "replace": True,
