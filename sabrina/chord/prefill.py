@@ -94,6 +94,9 @@ FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planType":                    ["PLAN TYPE"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
+    # PRE-AUTH REQUIRED? (Toolkit fill report, 12/23): the input's name is
+    # Jefferson's; the panel finds it by its label otherwise.
+    "insuranceDetails.preAuthRequired":             ["PRE-AUTH REQUIRED?*", "PRE AUTH REQUIRED?*"],
 }
 
 # Read for the form only (the sheet doesn't print them).
@@ -130,12 +133,14 @@ def _squash(label: str) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 #
 # Input row name → (form label, its columns). Every code row is named by its
-# code. Left out, so they stay blank: the two Covered questions (On which
-# Teeth CDQ2002, Are Post Comps Downgraded CDQ2003: confirmative answers),
-# and the rows that name a range or several codes or none: Diagnostic (input
-# "D0220"), PA's (D0220, D0240) (input "D0240"), Anterior and Posterior
-# composites, Cast Post Core, Pulpotomy, Pulp RCT, Frenectomy, Sedation
-# (input "D9248"), and the sealant 1st / 2nd molar ages (CDQ0771 / CDQ0772). Rows with no code in their label read the
+# code. Madhu's 12/21 build left out the two Covered questions (On which Teeth
+# CDQ2002, Are Post Comps Downgraded CDQ2003) and the rows that name a range
+# or several codes or none: Diagnostic (input "D0220"), PA's (D0220, D0240)
+# (input "D0240"), Anterior and Posterior composites, Cast Post Core,
+# Pulpotomy, Pulp RCT, Frenectomy, Sedation (input "D9248"), and the sealant
+# 1st / 2nd molar ages (CDQ0771 / CDQ0772). Since 12/23 (user) those rows fill
+# when the codes agree (_RANGE_ROWS below) and CDQ2003 from what the website
+# states (_website_answers). Rows with no code in their label read the
 # code the business picked: Exam D0120, Prophy D1110, Fillings D2160, Scaling
 # & Root Planing D4341 (its Age Limit cell is the quad count), Replacement
 # Frequency: Crown D2740.
@@ -174,10 +179,87 @@ FORM_GRID: dict[str, tuple[str, set[str]]] = {
 }
 CODE_TO_ROW: dict[str, str] = {}
 
-# No Yes/No question is filled on Chord's form (every C question blank).
-FORM_QUESTIONS: dict[str, tuple[str, str]] = {}
+# ── Rows naming several codes (user 12/23: "fill when the codes agree") ──────
+# Form row → (its label, the codes it names, its columns, the labels the panel
+# finds it by). Each code is read on its own (the "rng_<code>" rows below,
+# never on the grid themselves); a cell fills when every code the website
+# gives says the same, a code it doesn't give is passed over, and codes that
+# differ leave it blank (12/23 MetLife: D9244 Not Covered, D9247 80% →
+# Sedation blank). Not Covered on every code → 0, as on the single-code rows.
+# Diagnostic's codes are the Excel's ("majority of the codes … D0210, D0330,
+# D0272, D0220"); the sealant 1st / 2nd molar ages are D1351's. Inputs named
+# by the console list: D0220, D0240, D9248, CDQ0771, CDQ0772; the others are
+# found by their label (key = the label without spaces, never a code).
+_RANGE_ROWS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], list[str]]] = {
+    "D0220": ("Diagnostic", ("D0210", "D0220", "D0272", "D0330"), ("percentage",), ["Diagnostic*"]),
+    "D0240": ("PA's (D0220, D0240)", ("D0220", "D0240"), ("percentage", "frequency"),
+              ["PA*s*D0220*D0240*"]),
+    "Anteriorcompositefillings(D2330-2335)": (
+        "Anterior composite fillings (D2330-2335)", ("D2330", "D2331", "D2332", "D2335"), ("percentage",),
+        ["Anterior composite*D2330*"]),
+    "PosteriorCompositeFillings(D2391-D2394)": (
+        "Posterior Composite Fillings (D2391-D2394)", ("D2391", "D2392", "D2393", "D2394"), ("percentage",),
+        ["Posterior composite*D2391*"]),
+    "CastPostCore(D2952-2954)CPDOONLY": (
+        "Cast Post Core (D2952-2954) CPDO ONLY", ("D2952", "D2953", "D2954"), ("percentage",),
+        ["Cast Post Core*D2952*"]),
+    "Pulpotomy(D3220-D3240)": (
+        "Pulpotomy (D3220-D3240)", ("D3220", "D3221", "D3222", "D3230", "D3240"), ("percentage",),
+        ["Pulpotomy*D3220*"]),
+    "PulpRCTPermanent(D3310-D3330)CPDOONLY": (
+        "Pulp RCT Permanent (D3310-D3330) CPDO ONLY", ("D3310", "D3320", "D3330"), ("percentage",),
+        ["Pulp RCT*D3310*"]),
+    # The live form spells it "Frenectomry" (the Excel), the reports "Frenectomy".
+    "Frenectomy(D7961-D7962)": (
+        "Frenectomy (D7961-D7962)", ("D7961", "D7962"), ("percentage",), ["Frenect*D7961*"]),
+    "D9248": ("Sedation (D9244-D9247)", ("D9244", "D9245", "D9246", "D9247"), ("percentage",),
+              ["Sedation*D9244*"]),
+    "CDQ0771": ("Sealants D1351 1st molar", ("D1351",), ("ageLimit",),
+                ["Sealants D1351 1st molar*", "Sealants D1351"]),
+    "CDQ0772": ("Sealants D1351 2nd molar", ("D1351",), ("ageLimit",), ["Sealants D1351 2nd molar*"]),
+}
+for _row, (_label, _codes, _cols, _labels) in _RANGE_ROWS.items():
+    FORM_GRID[_row] = (_label, set(_cols))
+_RANGE_SUFFIX = {"percentage": "", "frequency": "__freq", "ageLimit": "__age"}
+for _code in sorted({c for _l, codes, _c, _x in _RANGE_ROWS.values() for c in codes}):
+    _key = f"rng_{_code.lower()}"
+    FORM_ONLY_SPEC.append({"key": _key, "label": f"{_code} (range row)", "kind": "pct",
+                           "section": "Range rows", "portal": ("code", _code)})
+    for _suffix, _source, _kind in (("freq", "frequency_limit", "frequency"), ("age", "age_limit", "agelimit")):
+        FORM_ONLY_SPEC.append({"key": f"{_key}__{_suffix}", "label": f"{_code} (range row) · {_suffix}",
+                               "kind": _kind, "section": "Range rows",
+                               "portal": ("codefield", _source, _code),
+                               "derived": True, "row_key": _key, "aspect": _suffix})
+
+# ── Yes/No rows from what the website states (user 12/23) ─────────────────────
+# "All three from website" (Willis, Chord, Affinity, as Pearl Street since
+# 12/22): Madhu's 12/21 build left every confirmative (C) row blank. Read here
+# as the audit reads a field, never audited; a carrier's own FORM_ONLY_SPEC
+# entry of the same key comes first (DD NJ's missing tooth, Cigna / UCCI /
+# Toolkit's alternate benefit). `_website_answers` turns them into the form's
+# rows; nothing answers a row the website doesn't state.
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth", "label": "Does Missing Tooth Clause Apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "missing_tooth"},
+    {"key": "q_post_comp", "label": "Posterior composites downgraded", "kind": "text",
+     "section": "Clauses", "portal": "posterior_composite_downgrade"},
+    {"key": "q_alt_d2391", "label": "D2391 · alternate benefit", "kind": "text",
+     "section": "Coverage by CDT Code", "portal": ("codefield", "alternate_benefit", "D2391")},
+]
+
+# Madhu's 12/21 build filled no Yes/No question on Chord's form (every C
+# question blank). Since 12/23 (user: "fill from what the website states")
+# Are Post Comps Downgraded to Amalgam? (CDQ2003) fills where the website
+# states it (`_website_answers`); it reads no spec key, so GRID_QUESTIONS stays
+# empty. On which Teeth (Premolars or Molars)? (CDQ2002) is D1516's question
+# (the Excel: "whether D1516 covered on which teeth"), and no carrier's
+# website names the teeth for D1516 (2,689 stored scrapes, 12/23): blank.
+FORM_QUESTIONS: dict[str, tuple[str, str]] = {
+    "post_comp_downgrade": ("CDQ2003", "Are Post Comps Downgraded to Amalgam?"),
+}
 GRID_QUESTIONS: dict[str, str] = {}
-QUESTION_LABELS: dict[str, list[str]] = {}
+WEBSITE_QUESTION_NAMES: set[str] = {"CDQ2003"}
+QUESTION_LABELS: dict[str, list[str]] = {"CDQ2003": ["Are Post Comps Downgraded to Amalgam*"]}
 QUESTION_ALIASES: dict[str, list[str]] = {}
 _SMILE_QUESTIONS: dict[str, str] = {}
 COVERED_BENEFIT_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -199,6 +281,13 @@ for _row, (_label, _cols) in FORM_GRID.items():
     ROW_LABELS[_row] = [_label.rstrip(":") + "*"]
     if not re.fullmatch(r"D\d{4}", _row):
         GRID_ALIASES.setdefault(_row, []).append(_squash(_label))
+
+
+# The range rows are found by the labels in _RANGE_ROWS (the form's own
+# spellings vary: "Frenectomry", "Sedation (D9244–D9247)", a trailing "%").
+for _row, (_label, _codes, _cols, _labels) in _RANGE_ROWS.items():
+    ROW_LABELS[_row] = list(_labels)
+    GRID_ALIASES.pop(_row, None)
 
 
 def _form_labels(item: dict) -> list[str]:
@@ -781,6 +870,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
+    grid += _range_cells(values, smile_rules, freq_reader, vocab)
+    fields, questions = _website_answers(values, fields, grid, questions)
     fields, grid, questions, dropped = _to_chord(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
     for item in grid + questions:
@@ -1029,7 +1120,7 @@ def _to_chord(fields: list, grid: list, questions: list) -> tuple[list, list, li
             seen.add(f["name"])
             out_fields.append(f)
 
-    known = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS)
+    known = set(GRID_QUESTIONS.values()) | set(COVERED_BENEFIT_QUESTIONS) | WEBSITE_QUESTION_NAMES
     out_q, seen = [], set()
     for q in questions:
         if q["question"] == "OrthoPaymentTiming":
@@ -1066,6 +1157,10 @@ def _to_chord(fields: list, grid: list, questions: list) -> tuple[list, list, li
         if row not in FORM_GRID:
             drop(g, "no such row on Chord's grid")
             continue
+        # A row naming several codes takes only what they agree on (_range_cells).
+        if row in _RANGE_ROWS and not g.get("range"):
+            drop(g, "a row naming several codes: filled only when they agree")
+            continue
         if g["column"] not in FORM_GRID[row][1]:
             drop(g, "no such column on this row of Chord's grid")
             continue
@@ -1074,6 +1169,124 @@ def _to_chord(fields: list, grid: list, questions: list) -> tuple[list, list, li
             seen.add(cell)
             out_g.append(g)
     return out_fields, out_g, out_q, dropped
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — ROWS NAMING SEVERAL CODES, YES/NO ROWS FROM THE WEBSITE
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _range_cells(values: dict, smile_rules: bool = False, freq_reader=None, vocab=None) -> list[dict]:
+    """
+    The _RANGE_ROWS cells: what every code of the row the website gives says
+    alike (user 12/23). Percentage: the code's % (Not Covered → 0). Frequency:
+    the carrier's reading, else the shared one; on the carriers that fill by
+    Smile's rules a 0% code's frequency is NC, as on the single-code rows.
+    Age Limit (the sealant molar rows): D1351's age; Not Covered → 0 on Smile's
+    carriers, else blank (Aetna's 12/22 rule: no age for a Not Covered code).
+    """
+    out = []
+    for row, (label, codes, columns, _labels) in _RANGE_ROWS.items():
+        for column in columns:
+            got, sources = [], []
+            for code in codes:
+                key = f"rng_{code.lower()}"
+                pct = _pct_option(values.get(key) or "") if values.get(key) else None
+                raw = values.get(key + _RANGE_SUFFIX[column])
+                value = None
+                if column == "percentage":
+                    value = pct
+                elif column == "frequency":
+                    if smile_rules and pct == "0":
+                        value = "NC"
+                    elif raw not in (None, ""):
+                        if freq_reader:
+                            try:
+                                value = freq_reader(raw)
+                            except Exception:      # the shared reading below still applies
+                                value = None
+                        if value is None:
+                            value = _frequency(raw, vocab)
+                else:
+                    if pct == "0":
+                        value = "0" if smile_rules else None
+                    elif raw not in (None, ""):
+                        value = _age_limit(raw)
+                if value:
+                    got.append(value)
+                    sources.append(key + _RANGE_SUFFIX[column])
+            if got and all(v == got[0] for v in got):
+                out.append({"code": row, "column": column, "value": got[0], "level": "plan", "range": True,
+                            "source": " = ".join(sources), "label": f"{label} · {column}",
+                            "form_labels": list(ROW_LABELS[row])})
+    return out
+
+
+def _alternate_answer(value) -> str | None:
+    """A code's alternate benefit (downgrade) in the website's words → Yes / No
+    (Pearl Street's reading, 12/22): "True" / "* Yes" / "Alternate Benefit … Will
+    Apply" / "optioned to" an amalgam → Yes; "No" / "No Alternate Benefit" → No;
+    no mention → None (a bare "False" is the code listed with no downgrade on
+    it: `_downgrade_answer`)."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip().lower()
+    if not text:
+        return None
+    if "no alternate benefit" in text or re.search(r"alternate benefit[^,\]']*will not apply", text):
+        return "No"
+    if re.search(r"alternate benefit[^,\]']*will apply", text):
+        return "Yes"
+    if re.search(r"\boptioned to\b|\balternate benefit\b|\bdowngrade", text):
+        return "Yes"
+    text = text.lstrip("* ").strip()
+    if text in ("true", "yes", "y"):
+        return "Yes"
+    if text in ("no", "n"):
+        return "No"
+    return None
+
+
+def _downgrade_answer(value, coverage) -> str | None:
+    """Is <code> downgraded?: its own downgrade wording (`_alternate_answer`);
+    else No when the carrier lists the code (a downgrade field / limitation
+    came back) and the website gives it a % or Not Covered (Pearl Street's 12/16
+    fill reports: "covered 50%, no downgrade wording -> No"); else None."""
+    answer = _alternate_answer(value)
+    if answer:
+        return answer
+    if value is None or not str(value).strip() or str(value).strip() in ("None", "N/A", "NA"):
+        return None
+    return "No" if _pct_state(coverage) is not None else None
+
+
+def _website_answers(values: dict, fields: list, grid: list, questions: list) -> tuple[list, list]:
+    """
+    Chord's Yes/No rows from what the website states (user 12/23, as Pearl
+    Street's 12/22 rule); a row it doesn't state stays blank.
+
+      * DOES MISSING TOOTH CLAUSE APPLY? (insuranceDetails.missingTooth): the
+        carrier's clause reading, where Aetna's own spec row didn't answer.
+      * Are Post Comps Downgraded to Amalgam? (CDQ2003): the carrier's
+        posterior-composite reading (Yes as stated; No only when the website
+        gives D2391-D2394 a % or Not Covered: a DHMO's "No" for codes it
+        prices by copay says nothing), else D2391's own alternate benefit
+        (`_downgrade_answer`).
+    """
+    if not any(f["name"] == "insuranceDetails.missingTooth" for f in fields):
+        answer = _yesno(values.get("q_missing_tooth") or "")
+        if answer:
+            fields = fields + [{"name": "insuranceDetails.missingTooth", "value": answer, "level": "plan",
+                                "source": "q_missing_tooth", "label": "Does Missing Tooth Clause Apply?"}]
+    asked = {q["question"] for q in questions}
+    if "CDQ2003" not in asked:
+        coverage = next((values.get(f"rng_{c}") for c in ("d2391", "d2392", "d2393", "d2394")
+                         if values.get(f"rng_{c}")), None)
+        stated = _alternate_answer(values.get("q_post_comp"))
+        answer = stated if stated == "Yes" or (stated == "No" and _pct_state(coverage) is not None) else None
+        answer = answer or _downgrade_answer(values.get("q_alt_d2391"), coverage)
+        if answer:
+            questions = questions + [{"question": "CDQ2003", "value": answer, "level": "plan",
+                                      "source": "posterior composite downgrade / D2391 alternate benefit",
+                                      "label": FORM_QUESTIONS["post_comp_downgrade"][1]}]
+    return fields, questions
 
 
 def _pct_state(value) -> bool | None:

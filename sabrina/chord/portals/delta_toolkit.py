@@ -74,6 +74,10 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D1208": ("fluoride treatments",),
     "D1351": ("sealants",),
     "D1510": ("space maintainers",),
+    # Chord's Toolkit fill report (12/23): the same sentence is D1516's and
+    # D1575's limitation ("once per area in 36 consecutive months").
+    "D1516": ("space maintainers",),
+    "D1575": ("space maintainers",),
     "D2140": ("amalgam and composite resin restorations",),
     "D2160": ("amalgam and composite resin restorations",),
     "D2331": ("amalgam and composite resin restorations",),
@@ -218,6 +222,7 @@ _AGE_PHRASES: dict[str, tuple[str, ...]] = {
     "D1208": ("fluoride treatments",),
     "D1351": ("sealants",),
     "D1510": ("space maintainers",),
+    "D1516": ("space maintainers",),     # Chord 12/23, as D1510
 }
 
 
