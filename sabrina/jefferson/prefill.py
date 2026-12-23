@@ -1402,6 +1402,8 @@ def _jefferson_cells() -> set[tuple[str, str]]:
     cells |= {("D4341", "ageLimit"), ("D6010", "ageLimit"), (STUDENT_AGE_ROW, "ageLimit")}
     # D4921 Gingival Irrigation's Age Limit (user 12/18).
     cells.add(("D4921", "ageLimit"))
+    # D6069 is a MetLife-only form row, including its Frequency cell.
+    cells.add(("D6069", "frequency"))
     # The question rows' code cells and the PAs row's Percentage (fill
     # reports, 12/15; `_question_row_cells`).
     cells |= {(question, column) for question, column, _codes in QUESTION_ROW_CELLS}

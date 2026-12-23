@@ -208,6 +208,60 @@ check("D9932-D9935 logical Yes/No cells stay blank while other cells fill",
       [(code, col) for code in ("D9932", "D9933", "D9934", "D9935")
        for col in ("frequency", "history", "percentage")])
 
+print("── Jefferson / MetLife additional code frequencies ──")
+code_benefits = {
+    "D8040": ("50%", "No Limitations"),
+    "D7220": ("80%", "No Limitations"),
+    "D7250": ("80%", "No Limitations"),
+    "D7510": ("80%", "No Limitations"),
+    "D7960": ("80%", "No Limitations"),
+    "D0180": ("100%", "2 TIMES IN 1 CALENDAR YEAR"),
+    "D4240": ("80%", "1 TIME IN 36 MONTHS"),
+    "D4249": ("80%", "1 TIME IN 36 MONTHS"),
+    "D4261": ("80%", "1 TIME IN 36 MONTHS"),
+    "D4263": ("80%", "1 TIME IN 36 MONTHS"),
+    "D4264": ("80%", "1 TIME IN 36 MONTHS"),
+    "D4266": ("80%", "1 TIME IN 36 MONTHS"),
+    "D6069": ("50%", "1 TIME IN 60 MONTHS"),
+    "D6100": ("50%", "No Limitations"),
+    "D3320": ("80%", "No Limitations"),
+    "D3332": ("80%", "No Limitations"),
+    "D3347": ("80%", "No Limitations"),
+    "D0171": ("N/A", "*NOT COVERED"),
+    "D0351": ("N/A", "*NOT COVERED"),
+    "D1354": ("100%", "ONCE PER LIFETIME"),
+    "D2520": ("50%", "1 TIME IN 10 CALENDAR YEARS"),
+    "D4267": ("80%", "1 TIME IN 36 MONTHS"),
+    "D2920": ("80%", "No Limitations"),
+    "D2991": ("N/A", "*NOT COVERED"),
+    "D5940": ("N/A", "*NOT COVERED"),
+    "D9311": ("80%", "No Limitations"),
+    "D9945": ("80%", "No Limitations"),
+    "D9932": ("50%", "2 TIMES IN 1 CALENDAR YEAR"),
+    "D9933": ("50%", "2 TIMES IN 1 CALENDAR YEAR"),
+    "D9934": ("50%", "2 TIMES IN 1 CALENDAR YEAR"),
+    "D9935": ("50%", "2 TIMES IN 1 CALENDAR YEAR"),
+    "D5510": ("50%", "No Limitations"),
+    "D5760": ("50%", "NOT AVAILABLE"),
+    "D5761": ("50%", "NOT AVAILABLE"),
+}
+code_result = build_prefill(export(extra=[
+    proc(code, frequency, percentage)
+    for code, (percentage, frequency) in code_benefits.items()
+]), "In")
+code_grid = {(item["code"], item["column"]): item["value"] for item in code_result["grid"]}
+check("all 34 actionable code percentages are sent",
+      sorted(code for code in code_benefits if (code, "percentage") in code_grid),
+      sorted(code_benefits))
+frequency_codes = set(code_benefits) - {"D8040", "D5760", "D5761"}
+check("usable frequency values are sent; unavailable/not-on-form cells stay blank",
+      sorted(code for code in code_benefits if (code, "frequency") in code_grid),
+      sorted(frequency_codes))
+check("not-covered codes retain explicit 0% / NC values",
+      [code_grid.get((code, column)) for code in ("D0171", "D0351", "D2991", "D5940")
+       for column in ("percentage", "frequency")],
+      ["0", "NC"] * 4)
+
 print("── Jefferson / MetLife Relation to Insured ──")
 for relationship, expected in (("Self", "Self"), ("Spouse", "Spouse"), ("Subscriber", None),
                                ("Dependent", None), ("Child", None), ("Domestic Partner", None)):

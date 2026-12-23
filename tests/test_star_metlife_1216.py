@@ -136,6 +136,24 @@ check("FAMILY MAX:$ = 0", F.get("insuranceDetails.familyMaxAmount"), "0")
 names = [f["name"] for f in ST.build_prefill(EXPORT, "In")["fields"]]
 check("no field sent twice", sorted({n for n in names if names.count(n) > 1}), [])
 
+print("── STAR METLIFE OBSERVATION: PRE-AUTHORIZE OVER DEFAULT ──")
+blank_overrides = STML.form_only(EXPORT, {"_raw": EXPORT})
+check("Pre-Authorize Over defaults to 300 and Crown Downgrade has a clear directive",
+      [(item.get("name") or item.get("question"), item.get("value"), item.get("replace"), item.get("clear"))
+       for item in blank_overrides
+       if item.get("name") == "insuranceDetails.preAuthRequiredAmount"
+       or item.get("question") == "CrownDowngradebasedonmaterial?"],
+      [("insuranceDetails.preAuthRequiredAmount", "300", True, None),
+       ("CrownDowngradebasedonmaterial?", None, True, True)])
+result = ST.build_prefill(EXPORT, "In")
+check("Pre-Authorize Over is sent as 300",
+      [f["value"] for f in result["fields"] if f["name"] == "insuranceDetails.preAuthRequiredAmount"],
+      ["300"])
+check("Crown Downgrade is sent as an explicit clear instruction",
+      [(q["value"], q.get("clear")) for q in result["questions"]
+       if q["question"] == "CrownDowngradebasedonmaterial?"],
+      [(None, True)])
+
 print()
 if FAILS:
     print(f"{len(FAILS)} FAILED")

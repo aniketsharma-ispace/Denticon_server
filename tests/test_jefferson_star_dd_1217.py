@@ -194,9 +194,59 @@ def test_jefferson_other_carriers_keep_the_bpo_blanks():
 def test_star_ins():
     got = out(star, INS)
     assert got[("D0230", "frequency")] == "1X1Day"
-    assert ("D0150freqperprovider?", "frequency") not in got
+    assert got[("D0150freqperprovider?", "frequency")] == "1XProvider"
+    assert got["insuranceDetails.familyDeductible"] == "150"
+    assert got["insuranceDetails.individualDeductible"] == "50"
+    assert got[("D2391", "percentage")] == "80%"
+    assert got[("D2391", "frequency")] == "1X24Months"
     assert "Q:SRPQuadsperday?" not in got        # the tracker's standard 4 is left blank (user 12/21)
     assert (got[("SubscriberAgeLimit?", "ageLimit")], got[("DependentAgeLimit?", "ageLimit")]) == ("99", "99")
+
+
+def test_star_ins_does_not_derive_ortho_deductible_from_general_deductible():
+    raw = copy.deepcopy(INS)
+    individual = next(row for row in raw["tabs"]["overview"]["deductibles"]
+                      if "individual deductible" in str(row.get("type") or "").lower())
+    individual["treatment_types"].append("Orthodontics")
+
+    got = out(star, raw)
+    assert "benefitsInfo.orthoDedAmount" not in got
+    assert "benefitsInfo.orthoDedMetAmount" not in got
+
+
+def test_star_ins_fills_explicit_ortho_deductible():
+    raw = copy.deepcopy(INS)
+    raw["tabs"]["overview"]["deductibles"].append({
+        "type": "Calendar Individual Deductible",
+        "treatment_types": ["Orthodontics"],
+        "networks": [],
+        "amount": "$100.00",
+        "used": "$25.00",
+        "remaining": "$75.00",
+    })
+
+    got = out(star, raw)
+    assert got["benefitsInfo.orthoDedAmount"] == "100"
+    assert got["benefitsInfo.orthoDedMetAmount"] == "25"
+
+
+def test_star_ins_family_deductible_is_always_three_times_individual():
+    raw = copy.deepcopy(INS)
+    deductibles = raw["tabs"]["overview"]["deductibles"]
+    for row in deductibles:
+        if "individual deductible" in str(row.get("type") or "").lower():
+            row["amount"] = "$10.00"
+        if "family deductible" in str(row.get("type") or "").lower():
+            row["amount"] = "$999.00"
+    got = out(star, raw)
+    assert got["insuranceDetails.individualDeductible"] == "10"
+    assert got["insuranceDetails.familyDeductible"] == "30"
+
+
+def test_star_ins_d0150_provider_default_overrides_portal_reading():
+    raw = ins(("D0150", "100%", "This procedure is a benefit twice per provider per lifetime"))
+    got = out(star, raw)
+    assert got[("D0150freqperprovider?", "frequency")] == "1XProvider"
 
 
 def test_star_ins_stated_or_not_covered_ortho_age_is_not_99():

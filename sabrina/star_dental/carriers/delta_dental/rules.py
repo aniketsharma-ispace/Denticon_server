@@ -318,32 +318,6 @@ def _dd_member_id(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return subscriber or own
 
 
-def _dd_general_ortho_deductible(bd: dict, portal_raw: dict) -> tuple[str, str] | None:
-    """
-    The orthodontic deductible and amount met, where the plan has no separate
-    orthodontic deductible.
-
-    Delta lists the treatment types each deductible applies to. Where the
-    ordinary individual deductible names Orthodontics among them, orthodontic
-    work draws on that same deductible, and the sheet records it as the
-    orthodontic deductible. A separate orthodontic deductible, which the
-    translation reads on its own, stands.
-    """
-    if ((portal_raw or {}).get("_dd_meta") or {}).get("ortho_deductible"):
-        return None
-    if not (_dd_pays(_dd_procedure(portal_raw, "D8080")) or _dd_pays(_dd_procedure(portal_raw, "D8090"))):
-        return None
-    raw = (portal_raw or {}).get("_raw_export") or {}
-    overview = (raw.get("tabs") or {}).get("overview") or {}
-    for record in overview.get("deductibles") or []:
-        if not isinstance(record, dict) or "individual" not in str(record.get("type") or "").lower():
-            continue
-        if any("orthodont" in str(t).lower() for t in record.get("treatment_types") or []):
-            total, used = bd.get("indiv_ded"), bd.get("indiv_ded_paid")
-            return None if _blank(total) else (str(total), "" if _blank(used) else str(used))
-    return None
-
-
 def _dd_member_active(portal_raw: dict) -> bool:
     """Whether the patient's coverage runs to the present ("08/09/2021 - present")."""
     raw = (portal_raw or {}).get("_raw_export") or {}

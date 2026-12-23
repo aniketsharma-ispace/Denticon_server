@@ -65,9 +65,8 @@ def test_not_covered_is_not_touched(mod):
     assert _freq(mod, [_proc(code, "0%", NO_COUNT)]).get(code) != "Frequency not available"
 
 
-def test_star_d0230():
-    # App 527432: PA addtn D0230 frequency stays blank.
-    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") is None
+def test_star_d0230_keeps_portal_frequency_when_available():
+    assert _freq(star, [_proc("D0230", "100%", "3x Per Day")]).get("D0230") == "3X1Day"
 
 
 def test_star_dd_ins_tracker_fields_and_rows_left_blank():
@@ -80,11 +79,14 @@ def test_star_dd_ins_tracker_fields_and_rows_left_blank():
         _proc("D8090", "50%", NO_LIMIT),
     ]), "In")
     assert [g["value"] for g in p["grid"]
-            if g["code"] == "D0230" and g["column"] == "frequency"] == []
+            if g["code"] == "D0230" and g["column"] == "frequency"] == ["Frequency not available"]
     assert [g["value"] for g in p["grid"]
             if g["code"] == "D0430" and g["column"] == "frequency"] == []
-    assert [g["value"] for g in p["grid"]
-            if g["code"] in {"D2391", "D2392", "D2393", "D2394"}] == []
+    d2391 = {(g["code"], g["column"]): g for g in p["grid"] if g["code"] == "D2391"}
+    assert d2391[("D2391", "percentage")]["value"] == "80%"
+    assert d2391[("D2391", "frequency")]["value"] == "No Frequency"
+    assert d2391[("D2391", "percentage")]["form_labels"] == ["D2391 Composite Fillings*", "*D2391*"]
+    assert d2391[("D2391", "frequency")]["form_labels"] == ["D2391 Composite Fillings*", "*D2391*"]
     assert "CrownDowngradebasedonmaterial?" not in {q["question"] for q in p["questions"]}
     assert [g["value"] for g in p["grid"]
             if g["code"] in {"D8080", "D8090"} and g["column"] == "covered"] == []
