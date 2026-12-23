@@ -961,6 +961,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     fields, grid, questions = _website_answers(values, fields, grid, questions)
     fields, grid, questions, dropped = _to_pearl_street(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
+    if carrier == "delta_dental":
+        questions = _fixed_dollar_covered(questions, portal_raw)
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1699,3 +1701,41 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
         grid.append(item)
     return questions, grid
+
+
+# ── 12/23: DD INS fixed-dollar plans (user 12/23: every client) ─────────────
+# On a fixed-dollar plan ("table of allowance") a code's level is a dollar
+# amount, which states no percentage, so it reads blank (carriers/delta_dental/
+# portal.py). A "... a Covered Benefit?" No read from the other codes alone (the
+# Not Covered / N/A ones) says nothing then: it is dropped when any of the
+# question's codes has a dollar allowance on the website.
+_DOLLAR_LEVEL = re.compile(r"^\$\s*[\d,]+(?:\.\d+)?$")
+
+
+def _dollar_codes(portal_raw) -> set:
+    """The codes a DD INS fixed-dollar plan pays a dollar allowance for (none on other plans)."""
+    from .carriers.delta_dental.portal import _fixed_dollar_plan
+    if not _fixed_dollar_plan(portal_raw):
+        return set()
+    out = set()
+    stack = [portal_raw]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            code, level = x.get("code"), x.get("benefit_level")
+            if isinstance(code, str) and isinstance(level, str) and _DOLLAR_LEVEL.match(level.strip()):
+                out.add(code.strip().upper())
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return out
+
+
+def _fixed_dollar_covered(questions: list, portal_raw) -> list:
+    dollar = _dollar_codes(portal_raw)
+    if not dollar:
+        return questions
+    return [q for q in questions
+            if not (q["question"] in COVERED_BENEFIT_QUESTIONS and q.get("value") == "No"
+                    and str(q.get("source") or "").startswith("coverage ")
+                    and dollar & set(COVERED_BENEFIT_QUESTIONS[q["question"]][1]))]

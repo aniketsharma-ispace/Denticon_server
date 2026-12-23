@@ -57,7 +57,7 @@ CLIENTS = {
     17: ("Riccobene Brush and Floss", ["Riccobene Dental"], "riccobene"),
     18: ("Dentologie", ["Dentologie"], "dentologie"),
     20: ("Chord SDP", ["Chord Dental"], "chord"),
-    21: ("Henritze Dental Group", ["Henritze Dental"], None),
+    21: ("Henritze Dental Group", ["Henritze Dental"], "henritze"),
     23: ("Eastern Dental", ["Eastern Dental"], "eastern"),
     24: ("Willis Dentistry", [], "willis"),
 }
