@@ -125,17 +125,20 @@ check("ORTHO USED AMOUNT 0, though the ortho maximum is blank",
 print("── ORTHODONTICS ──")
 check("Is Orthodontics a Covered Benefit? Yes from has_ortho (this adult's D8080 is not listed)",
       Q.get("IsOrthodonticsaCoveredBenefit?"), "Yes")
-check("…D8080 / D8090 still read not covered for this member",
-      [G.get(("D8080", "covered")), G.get(("D8090", "covered"))], ["No", "No"])
-check("Dependents through age 18 → Adult Ortho Coverage No, Subscriber Age Limit? No",
-      [Q.get("AdultOrthoCoverage"), G.get(("SubscriberAgeLimit?", "covered"))], ["No", "No"])
+# Always blank on Jefferson's form since user 12/24 (every carrier, every patient):
+# D8040 / D8080 / D8090 Yes/No, Adult Ortho Coverage, If Yes Covered as Major?,
+# Is Oral Surgery a Covered Benefit?.
+check("…D8080 / D8090 Yes/No blank (user 12/24)",
+      [G.get(("D8080", "covered")), G.get(("D8090", "covered"))], [None, None])
+check("Dependents through age 18 → Adult Ortho Coverage blank, Subscriber Age Limit? No",
+      [Q.get("AdultOrthoCoverage"), G.get(("SubscriberAgeLimit?", "covered"))], [None, "No"])
 _, _, G3, Q3 = fill(export(ortho_age="No age limit."))
-check("No age limit → Adult Ortho Coverage Yes",
-      [Q3.get("AdultOrthoCoverage"), G3.get(("SubscriberAgeLimit?", "covered"))], ["Yes", "Yes"])
+check("No age limit → Adult Ortho Coverage blank, Subscriber Age Limit? Yes",
+      [Q3.get("AdultOrthoCoverage"), G3.get(("SubscriberAgeLimit?", "covered"))], [None, "Yes"])
 _, _, G4, Q4 = fill(export(has_ortho="No", ortho_age=None))
-check("No ortho at all → covered No, adult No",
-      [Q4.get("IsOrthodonticsaCoveredBenefit?"), Q4.get("AdultOrthoCoverage")], ["No", "No"])
-check("D8040 covered? No (not listed)", G.get(("D8040", "covered")), "No")
+check("No ortho at all → covered No, adult blank",
+      [Q4.get("IsOrthodonticsaCoveredBenefit?"), Q4.get("AdultOrthoCoverage")], ["No", None])
+check("D8040 covered? blank (user 12/24)", G.get(("D8040", "covered")), None)
 
 print("── GENERAL BREAKDOWN / PERIODONTICS / ORAL SURGERY ──")
 check("Pre-Molars Covered? No: sealants on permanent molars only", Q.get("Pre-MolarsCovered?"), "No")
@@ -149,22 +152,24 @@ am = export()
 row(am, "D2391")["other_limitations"] = "Covered as amalgam on molars."
 check("…'covered as amalgam' stays the audit's Yes",
       fill(am)[3].get("Composite/WhitefillingsdowngradedtoAmalgamonBicuspids"), "Yes")
-check("If Yes Covered as Major? Yes: periodontal surgery in the Major group", Q.get("IfYesCoveredasMajor?"), "Yes")
+check("If Yes Covered as Major? blank (user 12/24; was Yes: perio surgery in Major)",
+      Q.get("IfYesCoveredasMajor?"), None)
 basic = export()
 for code in ("D4240", "D4260"):
     row(basic, code)["benefit_group"] = "Basic"
-check("…periodontal surgery in Basic → No", fill(basic)[3].get("IfYesCoveredasMajor?"), "No")
+check("…periodontal surgery in Basic → still blank", fill(basic)[3].get("IfYesCoveredasMajor?"), None)
 check("D6100 Frequency: No Frequency (none stated)", G.get(("D6100", "frequency")), "No Frequency")
 check("D4910 covered? Yes; D0140's Yes/No (ORAL SURGERY tab) Yes",
       [G.get(("D4910", "covered")), G.get(("D0140", "covered"))], ["Yes", "Yes"])
-check("Is Oral Surgery a Covered Benefit? Yes; D7140 90%; D7960 0",
+check("Is Oral Surgery a Covered Benefit? blank (user 12/24); D7140 90%; D7960 0",
       [Q.get("IsOralSurgeryaCoveredBenefit?"), G.get(("D7140", "percentage")), G.get(("D7960", "percentage"))],
-      ["Yes", "90%", "0"])
+      [None, "90%", "0"])
 check("PAs - D0220 and D0230: 90% on D0220's row",
       G.get(("D0220", "percentage")), "90%")
 check("nothing the report asked for is dropped as 'not on Jefferson's form'",
       [d["item"] for d in r["not_on_jefferson_form"]
-       if any(w in d["item"] for w in ("planName", "familyDeductible", "orthoUsed", "Molars", "Major",
+       if "user 12/24" not in d["why"]
+       and any(w in d["item"] for w in ("planName", "familyDeductible", "orthoUsed", "Molars", "Major",
                                        "IsOrthodontics", "AdultOrtho", "Subscriber", "D6100", "D4910",
                                        "D0140"))], [])
 

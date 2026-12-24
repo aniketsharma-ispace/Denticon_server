@@ -192,7 +192,7 @@ print("── 5. JEFFERSON CIGNA: IS THIS FOR BRUXISM ONLY? EMPTIED ON THE FORM 
 for label, procs in (("D9944 covered", BASE + [proc("D9944", True, "50%")]),
                      ("D9944 Not Covered", BASE + [proc("D9944", False)]), ("no D9944", BASE)):
     _out = jefferson(export(procs), "In")
-    _clear = {c["question"]: c for c in _out.get("clear", [])}
+    _clear = {c["question"]: c for c in _out.get("clear", []) if c.get("question")}
     _b = _clear.get("IsthisforBruxismOnly?") or {}
     check(f"{label}: Bruxism Only in `clear` (value '', clear True), with its form label",
           [_b.get("value"), _b.get("clear"), "Is this for Bruxism Only?" in (_b.get("form_labels") or [])],
@@ -222,7 +222,8 @@ check("Jefferson: D8090's % still sent (50%), its Yes/No blank (12/24)",
       [next((g["value"] for g in _j["grid"] if (g["code"], g["column"]) == ("D8090", c)), None)
        for c in ("percentage", "covered")], ["50%", None])
 check("Jefferson: Bruxism Only still in `clear` beside D8090 Age",
-      sorted(c.get("question") or c["code"] for c in _j["clear"]), ["D8090", "IsthisforBruxismOnly?"])
+      [("D8090", "ageLimit") in {(c.get("code"), c.get("column")) for c in _j["clear"]},
+       [c.get("question") for c in _j["clear"]].count("IsthisforBruxismOnly?")], [True, 1])
 print("── 7. JEFFERSON SPECIALITY ROWS: %, FREQUENCY, HISTORY FOR EVERY CODE; YES/NO BLANK (433150, 457849) ──")
 from sabrina.jefferson.prefill import SPECIALTY_CODES   # noqa: E402
 _spec_procs = [proc("D2160", True, "20%"), proc("D2740", True, "50%")]
@@ -289,6 +290,46 @@ _main = open(os.path.join(os.path.dirname(HERE), "main.py"), encoding="utf-8").r
 check("main.py builds every prefill through always_blank (the helper, called by both endpoints)",
       [_main.count("prefill.build_prefill("), _main.count("always_blank.apply("),
        _main.count(" = _build_prefill(prefill,") + _main.count("return _build_prefill(prefill,")], [1, 1, 2])
+
+print("── 9. JEFFERSON: SPECIALITY / ORTHO YES-NO ALWAYS BLANK, EVERY CARRIER, EVERY PATIENT (user 12/24) ──")
+from sabrina.jefferson.prefill import ALWAYS_BLANK_QUESTIONS, ALWAYS_BLANK_CELLS, _always_blank   # noqa: E402
+WANT_Q = {"IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?", "IfYesCoveredasMajor?",
+          "D4266bedoneonthesamedayasextractions", "IsOralSurgeryaCoveredBenefit?",
+          "AreBonegraftcoveredonteeth1,16,17,32(D7953)", "AdultOrthoCoverage"}
+WANT_C = {(c, "covered") for c in ("D4266", "D7953", "D8040", "D8080", "D8090")}
+check("the list: the 7 questions and the 5 rows' Yes/No of the 12/24 report",
+      [set(ALWAYS_BLANK_QUESTIONS) == WANT_Q, set(ALWAYS_BLANK_CELLS) == WANT_C], [True, True])
+for label, procs in (("all covered", BASE + [proc(c, True, "80%") for c in
+                                             ("D3310", "D4260", "D4266", "D7140", "D7953", "D8040", "D8080", "D8090")]),
+                     ("all Not Covered", BASE + [proc(c, False) for c in
+                                                 ("D3310", "D4260", "D4266", "D7140", "D7953", "D8040", "D8080",
+                                                  "D8090")]),
+                     ("none looked up", BASE)):
+    _out = jefferson(export(procs), "In")
+    _qs = {q["question"] for q in _out["questions"]}
+    _cells = {(g["code"], g["column"]) for g in _out["grid"]}
+    check(f"{label}: none of them sent with a Yes / No", [sorted(_qs & WANT_Q), sorted(_cells & WANT_C)], [[], []])
+    _cl = _out.get("clear", [])
+    check(f"{label}: all of them in `clear` (the panel empties a value already on the form)",
+          [WANT_Q <= {c.get("question") for c in _cl}, WANT_C <= {(c.get("code"), c.get("column")) for c in _cl},
+           all(c["value"] == "" and c["clear"] is True and c.get("form_labels") for c in _cl)], [True, True, True])
+    check(f"{label}: Bruxism Only still cleared once", [c.get("question") for c in _cl].count("IsthisforBruxismOnly?"), 1)
+_cov = jefferson(export(BASE + [proc("D8090", True, "50%"), proc("D7140", True, "80%")]), "In")
+_pg = {(g["code"], g["column"]): g["value"] for g in _cov["grid"]}
+check("the codes' % still filled (D8090, D7140); Is Orthodontics a Covered Benefit? still answered",
+      [bool(_pg.get(("D8090", "percentage"))), bool(_pg.get(("D7140", "percentage"))),
+       any(q["question"] == "IsOrthodonticsaCoveredBenefit?" for q in _cov["questions"])], [True, True, True])
+# Any carrier's answer is dropped (Delta MO / Toolkit / MetLife Adult Ortho, If Yes Covered as Major?).
+_g, _q, _dropped, _c = _always_blank(
+    [{"code": "D8080", "column": "covered", "value": "Yes"}, {"code": "D8080", "column": "percentage", "value": "50%"},
+     {"code": "D4910", "column": "covered", "value": "Yes"}],
+    [{"question": "AdultOrthoCoverage", "value": "No"}, {"question": "IfYesCoveredasMajor?", "value": "Yes"},
+     {"question": "IsOrthodonticsaCoveredBenefit?", "value": "Yes"},
+     {"question": "D4267bedoneonthesamedayasextractions", "value": "No"}])
+check("_always_blank: drops only the listed ones (D8080 %, D4910 Yes/No, Is Orthodontics, D4267 kept)",
+      [[(x["code"], x["column"]) for x in _g], [x["question"] for x in _q], len(_dropped), len(_c)],
+      [[("D8080", "percentage"), ("D4910", "covered")],
+       ["IsOrthodonticsaCoveredBenefit?", "D4267bedoneonthesamedayasextractions"], 3, 12])
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

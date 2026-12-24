@@ -202,25 +202,28 @@ check("…D4910 in the prophy code list → Yes",
       fill(ins_with("D1110", limitation=PROPHY.replace("and D4355.", "D4355, and D4910.")))[3]
       .get("D4910_Shared_Freq_Prophy"), "Yes")
 check("Pre-Molars Covered? left blank (tracker 12/17)", Q.get("Pre-MolarsCovered?"), None)
-check("D4266 / D4267 same day as extractions? No",
-      [Q.get("D4266bedoneonthesamedayasextractions"), Q.get("D4267bedoneonthesamedayasextractions")], ["No", "No"])
+# D4266's: always blank on Jefferson's form since user 12/24; D4267's still No.
+check("D4266 same day as extractions? blank (user 12/24); D4267's No",
+      [Q.get("D4266bedoneonthesamedayasextractions"), Q.get("D4267bedoneonthesamedayasextractions")], [None, "No"])
 check("Medical EOB required? No: impacted-teeth claims go to the dental plan first",
       Q.get("MedicalEOBrequired?"), "No")
 check("…'submitted to your medical plan' → Yes",
       fill(ins_export(provisions=[dict(IMPACTED, description=IMPACTED["description"].replace(
           "your dental plan", "your medical plan"))]))[3].get("MedicalEOBrequired?"), "Yes")
 check("…no such provision → left blank", "MedicalEOBrequired?" in fill(ins_export(provisions=()))[3], False)
-check("Adult Ortho Coverage Yes: D8090 80%", Q.get("AdultOrthoCoverage"), "Yes")
-check("…D8090 not a benefit → No",
+# Always blank on Jefferson's form since user 12/24 (every carrier, every patient).
+check("Adult Ortho Coverage blank (user 12/24; was Yes from D8090 80%)", Q.get("AdultOrthoCoverage"), None)
+check("…D8090 not a benefit → still blank",
       fill(ins_with("D8090", level="N/A", limitation="This procedure is not a benefit of most Delta Dental "
                                                       "plans. The fee is the patient's responsibility."))[3]
-      .get("AdultOrthoCoverage"), "No")
-check("D4910 / D8040 covered? Yes", [G.get(("D4910", "covered")), G.get(("D8040", "covered"))], ["Yes", "Yes"])
+      .get("AdultOrthoCoverage"), None)
+check("D4910 covered? Yes; D8040's blank (user 12/24)",
+      [G.get(("D4910", "covered")), G.get(("D8040", "covered"))], ["Yes", None])
 check("D6100 Frequency 1XLifetime", G.get(("D6100", "frequency")), "1XLifetime")
-check("Is Oral Surgery a Covered Benefit? Yes", Q.get("IsOralSurgeryaCoveredBenefit?"), "Yes")
+check("Is Oral Surgery a Covered Benefit? blank (user 12/24)", Q.get("IsOralSurgeryaCoveredBenefit?"), None)
 check("nothing the report asked for is dropped as 'not on Jefferson's form'",
       [d["item"] for d in r["not_on_jefferson_form"]
-       if any(w in d["item"] for w in ("planName", "familyDeductible", "orthoMaximumUnit", "D0171", "D2520 perc",
+       if "user 12/24" not in d["why"] and any(w in d["item"] for w in ("planName", "familyDeductible", "orthoMaximumUnit", "D0171", "D2520 perc",
                                        "D9311 perc", "D9311 freq", "D993", "share", "Shared", "Molars",
                                        "sameday", "MedicalEOB", "AdultOrtho"))], [])
 
@@ -398,28 +401,31 @@ check("…partials limited on their own → left blank",
       "DoPartialDenturessharefrequencywithDentures?" in fill(tk_export(codes=[
           (c, p, cat, ["Partial dentures are limited to once in a seven year period."] if c in ("D5211", "D5213")
            else lim) for c, p, cat, lim in _TK_CODES]))[3], False)
-check("If Yes Covered as Major? No: perio surgery 80% = Basic, Major 50%", Q.get("IfYesCoveredasMajor?"), "No")
-check("…perio surgery at the Major % → Yes",
+# Always blank on Jefferson's form since user 12/24 (every carrier, every patient).
+check("If Yes Covered as Major? blank (user 12/24; was No from perio surgery 80%)",
+      Q.get("IfYesCoveredasMajor?"), None)
+check("…perio surgery at the Major % → still blank",
       fill(tk_export(codes=[(c, "50%" if c in ("D4240", "D4260", "D4266") else p, cat, lim)
-                            for c, p, cat, lim in _TK_CODES]))[3].get("IfYesCoveredasMajor?"), "Yes")
+                            for c, p, cat, lim in _TK_CODES]))[3].get("IfYesCoveredasMajor?"), None)
 check("Ortho Waiting Period: No (no waiting period on the ortho codes)", Q.get("WaitingPeriod:"), "No")
 check("…a waiting period stated → left blank", "WaitingPeriod:" in fill(tk_export(waiting="12 Months"))[3], False)
-check("Adult Ortho Coverage Yes: D8090 50%, subscriber ortho to age 98",
-      [Q.get("AdultOrthoCoverage"), G.get(("SubscriberAgeLimit?", "covered"))], ["Yes", "Yes"])
+check("Adult Ortho Coverage blank (user 12/24); Subscriber row Yes: ortho to age 98",
+      [Q.get("AdultOrthoCoverage"), G.get(("SubscriberAgeLimit?", "covered"))], [None, "Yes"])
 check("Subscriber Age Limit? 98; D8090 / D8040 Age Limit 98",
       [G.get(("SubscriberAgeLimit?", "ageLimit")), G.get(("D8090", "ageLimit")), G.get(("D8040", "ageLimit"))],
       ["98", "98", "98"])
 _, _, g18, q18 = fill(tk_export(subscriber_max=19))
-check("…subscriber's ortho ends at 18 → Adult No, Subscriber row No, no adult ages",
+check("…subscriber's ortho ends at 18 → Adult blank, Subscriber row No, no adult ages",
       [q18.get("AdultOrthoCoverage"), g18.get(("SubscriberAgeLimit?", "covered")),
-       g18.get(("SubscriberAgeLimit?", "ageLimit")), g18.get(("D8090", "ageLimit"))], ["No", "No", "19", None])
-check("…D8090 Not Covered → Adult No", fill(tk_with("D8090", pct="Not Covered"))[3].get("AdultOrthoCoverage"), "No")
+       g18.get(("SubscriberAgeLimit?", "ageLimit")), g18.get(("D8090", "ageLimit"))], [None, "No", "19", None])
+check("…D8090 Not Covered → Adult still blank",
+      fill(tk_with("D8090", pct="Not Covered"))[3].get("AdultOrthoCoverage"), None)
 check("D4910 covered? Yes; D8040's left blank (tracker 12/17)",
       [G.get(("D4910", "covered")), G.get(("D8040", "covered"))], ["Yes", None])
-check("Is Oral Surgery a Covered Benefit? Yes", Q.get("IsOralSurgeryaCoveredBenefit?"), "Yes")
+check("Is Oral Surgery a Covered Benefit? blank (user 12/24)", Q.get("IsOralSurgeryaCoveredBenefit?"), None)
 check("nothing the report asked for is dropped as 'not on Jefferson's form'",
       [d["item"] for d in r["not_on_jefferson_form"]
-       if "BPO 12/17" not in d["why"]
+       if "BPO 12/17" not in d["why"] and "user 12/24" not in d["why"]
        and any(w in d["item"] for w in ("relation", "planName", "familyDeductible", "orthoMaximumUnit", "D7960",
                                        "share", "Molars", "Partial", "Major", "WaitingPeriod", "AdultOrtho",
                                        "Subscriber", "D8090", "D8040 age"))], [])
