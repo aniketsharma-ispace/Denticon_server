@@ -53,7 +53,8 @@
                          "7": "Affinity Dental",
                          "20": "Chord SDP",
                          "27": "Park Place Dental",
-                         "18": "Dentologie" };
+                         "18": "Dentologie",
+                         "21": "Henritze Dental Group" };
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -116,7 +117,9 @@
                           // Park Place Dental (12/21): "Park Place Dental", "Park Dental".
                           [/^park(\s+place)?(\s+dental)?(\s+group)?(\s*-?\s*test)?$/i, "27"],
                           // Dentologie (12/21).
-                          [/^dentologie(\s+dental)?(\s*-?\s*test)?$/i, "18"]];
+                          [/^dentologie(\s+dental)?(\s*-?\s*test)?$/i, "18"],
+                          // Henritze Dental Group (12/22).
+                          [/^henritze(\s+dental)?(\s+group)?(\s*-?\s*test)?$/i, "21"]];
   function clientByHeader() {
     for (const el of document.querySelectorAll("span, div, p, a, b, strong")) {
       if (el.children.length || el.closest("#iap-sabrina-panel")) continue;
@@ -1041,6 +1044,7 @@
                 <option value="chord">Chord SDP</option>
                 <option value="park_dental">Park Place Dental</option>
                 <option value="dentologie">Dentologie</option>
+                <option value="henritze">Henritze Dental Group</option>
               </select>
               <button class="go" id="saveSettings" style="padding:5px">Save settings</button>
             </div>
@@ -1561,7 +1565,7 @@
     const copies = String(prefill.sabrina_client_id) === "11";
     // Star: every tab, to list its blank cells under Details too (BPO 12/18).
     const scanBlanks = String(prefill.sabrina_client_id) === "19";
-    if (["19", "11", "17", "23", "16", "12", "24", "7", "18"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length) || scanBlanks)) {
+    if (["19", "11", "17", "23", "16", "12", "24", "7", "18", "21"].includes(String(prefill.sabrina_client_id)) && (offPage.length || (copies && filledCells.length) || scanBlanks)) {
       say("Filling the SPECIALITIES tabs…");
       setButtons(false);
       const { opened, seen } = await fillOnTabs(log, copies, scanBlanks);

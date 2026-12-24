@@ -1,0 +1,241 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Henritze Dental Group
+Provider Name 
+Pat Provider
+Provider Speciality 
+Appointment Date 
+12/08/2026 07:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+03/14/1980
+Member ID# 
+000111222
+Relation to Subscriber 
+Self
+Subscriber Name 
+Jamie Testpatient
+Date of Birth 
+03/14/1980
+SSN# 
+000111222
+Insurance Information
+Insurance Name 
+DELTA DENTAL PLAN (VA) 
+Premier In Network
+Insurance Plan Name 
+25/75/1000/100/80/50
+Group Name 
+TEST EMPLOYER
+Group Number 
+1234-0000000001-0000000001
+Fee Schedule 
+DELTA PREMIER
+Insurance Address 
+5415 Airport Road , , Roanok
+e, VA - 24012
+Insurance Phone 
+800-237-6060
+Payor ID 
+54084
+In Network 
+In
+Does Plan has OON Benefits? 
+Yes
+Coordination of Benefits 
+Standard
+Patient Eff Date 
+Eligibility Term Date 
+Calender Year/Fiscal Year 
+Calendar
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+Coverage
+Yearly Maximum 
+1000
+Paid to Date 
+Individual Deductible 
+25
+Paid to Date 
+Family Deductible 
+75
+Paid to Date 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+Pre-Authorize over 
+250
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+50%
+Ortho Lifetime Maximum $ 
+Paid to Date 
+Ortho Deductible Amount 
+Paid to Date 
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+General Breakdown
+Does Missing Tooth Clause Apply?
+No
+Are major paid at prep or seat date?
+Seat
+Periodic Exam D0120
+2X12Months
+100%
+Full-Mouth Xray D0210
+1X36Months
+100%
+PAs D0220
+No Frequency
+100%
+Xray Bitewings D0274
+1X12Months
+100%
+Panoramic Xray D0330:
+1X36Months
+100%
+Cone Beam D0364
+NC
+0
+Cone Beam D0367
+NC
+0
+3D Surface Scan D0801
+NC
+0
+Prophylaxis D1110
+2X12Months
+100%
+D1206 - Topical Application Of Fluoride Varnish
+1X12Months
+100%
+18
+Sealants D1351
+1XLifetime
+50%
+15
+Pre-Molars Covered?
+No
+Resin Restoration D1352
+1XLifetime
+50%
+15
+Space Maintainer D1516
+1XLifetime
+100%
+Anterior composite fillings D2331
+No Frequency
+80%
+Crowns D2740
+1X60Months
+50%
+Core Buildup (D2950) %
+No Frequency
+50%
+D3221
+80%
+Endodontics D3310
+80%
+Endodontics: Molar D3330
+80%
+D3348
+80%
+D3425
+80%
+Osseous Surgery D4260
+80%
+D4266
+0
+Scaling Root Planing D4341
+1X24Months
+80%
+4
+Scaling in presence of Gingival Inflammation D4346 
+%
+2X12Months
+100%
+Arestin D4381 %
+NC
+0
+Perio Maintenance D4910 %
+2X12Months
+100%
+Dentures D5110
+1X60Months
+50%
+Maxillofacial Prosthetics D5911
+NC
+0
+Implants D6010
+NC
+0
+Implant Abutment D6057
+NC
+0
+Implants Crowns D6058
+1XLifetime
+50%
+D6104
+NC
+0
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age 
+Limit
+History
+Oral Surgery D7140
+80%
+Oral Surgery: Impactions D7220
+80%
+Bone Graft D7953
+0
+D2160_Amalgam_Three_Surfaces
+Frequency not 
+available
+80%
+Ortho Coverage
+0
+Subscriber Age Limit?
+NC
+Dependent Age Limit?
+18
+Orthodontics Adult D8090
+0
+Palliative D9110
+2X12Months
+80%
+Analgesia/Nitrous D9230 %
+No Frequency
+100%
+Intravenous Sedation D9239
+No Frequency
+80%
+Occlusal Guard D9944
+NC
+0
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 12/02/2026 21:22:33
