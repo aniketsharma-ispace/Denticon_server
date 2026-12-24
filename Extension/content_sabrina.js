@@ -661,7 +661,16 @@
     const existing = mode === "existing";
     // existing_only: a cell for "Fill as Existing plan" only, e.g. NH on an
     // Aetna code left blank because it is Not Covered (BPO feedback 12/03).
-    const wanted = x => existing ? x.level === "appointment" : !x.existing_only;
+    const ddriOverride = x => prefill.carrier === "delta_dental_ri" &&
+      ((x.name === "insuranceDetails.individualDeductibleAppliesPrev" &&
+        (x.value === "Yes" || x.value === "No")) ||
+       (x.code === "D4346" &&
+        ((x.column === "percentage" && x.value === "NA") ||
+         (x.column === "frequency" && x.value === "Frequency not available"))) ||
+       (x.code === "D4341" && x.column === "quads" && x.value === "--Select--"));
+    const wanted = x => existing
+      ? x.level === "appointment" || ddriOverride(x)
+      : !x.existing_only;
     const log = [];
     offPage = [];
     tabBlanks = [];
@@ -708,7 +717,7 @@
                            byLabel: () => byFormLabel(g.form_labels, g.column),
                            copies: copiesOf(g),
                            value: g.value, key: `g:${g.code}:${g.column}`, label: `${g.code} ${g.column}`,
-                           overwrite: existing && g.level === "appointment" }));
+                           overwrite: ddriOverride(g) || (existing && g.level === "appointment") }));
     // Questions and cells the server wants empty, whatever the form holds
     // (Jefferson Cigna's Bruxism Only; D8090 Age on every form; user 12/23):
     // on both "new" and "existing" fills.

@@ -321,7 +321,6 @@ const BENEFIT_SERVICES_BY_CODE = {
   D4261: ["Osseous (bone) surgery"],
   D4341: ["Root planing and scaling"],
   D4342: ["Root planing and scaling"],
-  D4346: ["Gingivectomies"],
   D9243: [
     "General anesthesia or intravenous (I.V.) sedation for certain complex surgical procedures",
   ],
@@ -649,7 +648,6 @@ async function collectPlan() {
     preventive_in_yearly_max: collectPreventiveAnnualMaximumTreatment(),
     major_services_paid_on: collectMajorServicesPaidOn(),
     perio_maintenance_after_srp: "N/A",
-    d4341_quadrants: "4",
   };
 }
 
@@ -1320,10 +1318,16 @@ function collectBenefitCategories() {
 function collectPlanLevelBenefitAnswers(benefitCategories) {
   const deductibleAnswer = (categoryHint) => {
     const services = (benefitCategories || [])
-      .filter((category) =>
-        normalizeText(category.category).includes(categoryHint),
-      )
-      .flatMap((category) => category.services || []);
+      .flatMap((category) => {
+        const categoryMatches =
+          normalizeText(category.category).includes(categoryHint);
+        return (category.services || []).filter(
+          (service) =>
+            categoryMatches ||
+            (categoryHint === "preventive" &&
+              /space maintainer/i.test(String(service.procedure || ""))),
+        );
+      });
     if (!services.length) return "N/A";
     const answers = new Set(
       services.map((service) => service.deductible_applies || "N/A"),
@@ -1629,7 +1633,10 @@ async function collectProcedures(requestedCodes = null) {
       }
       if (data && data._ddriStatus === "covered") {
         const codeMatch = findBenefitServiceForCode(code, benefitCats);
-        const match = findBestBenefitMatch(data.description, benefitCats);
+        const match =
+          code === "D4346"
+            ? null
+            : findBestBenefitMatch(data.description, benefitCats);
 
         if (codeMatch) {
           const rawFrequency = frequencyTextForCode(
@@ -1651,10 +1658,7 @@ async function collectProcedures(requestedCodes = null) {
           ) {
             data.age_limit = "99";
           }
-          if (
-            ["D4346", "D9243"].includes(code) &&
-            codeMatch.service.covered_at
-          ) {
+          if (code === "D9243" && codeMatch.service.covered_at) {
             data.coverage_percentage = codeMatch.service.covered_at;
           }
         }
@@ -1698,6 +1702,12 @@ async function collectProcedures(requestedCodes = null) {
         // A covered code with no verified label keeps frequency "N/A" (not
         // on portal). It is deliberately not turned into "Frequency not
         // available", which the audit reads as "No Frequency".
+      }
+
+      if (data && code === "D4346") {
+        data.coverage_percentage = "N/A";
+        data.frequency = "N/A";
+        data.frequency_details = "N/A";
       }
 
       return data;

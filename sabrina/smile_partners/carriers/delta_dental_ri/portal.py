@@ -33,7 +33,6 @@ _BENEFIT_SERVICES_BY_CODE = {
     "D9310": ("consultations",),
     "D4341": ("root planing and scaling",),
     "D4342": ("root planing and scaling",),
-    "D4346": ("gingivectomies",),
     "D9243": (
         "general anesthesia or intravenous (i v) sedation for certain complex surgical procedures",
     ),
@@ -393,26 +392,42 @@ def _waiting_period(raw: dict) -> str | None:
 
 def _deductible_applies(raw: dict, category_term: str) -> str | None:
     plan_value = _value(_plan(raw), f"deductible_applies_to_{category_term}")
-    if plan_value:
-        return str(plan_value)
     categories = ddri_export(raw).get("benefit_categories") or []
     answers = set()
     for category in categories:
-        if not isinstance(category, dict) or category_term not in str(category.get("category") or "").lower():
+        if not isinstance(category, dict):
             continue
         for service in category.get("services") or []:
-            if isinstance(service, dict) and not _blank(service.get("deductible_applies")):
+            if not isinstance(service, dict):
+                continue
+            category_matches = category_term in str(category.get("category") or "").lower()
+            is_preventive_space_maintainer = (
+                category_term == "preventive"
+                and "space maintainer" in str(service.get("procedure") or "").lower()
+            )
+            if (
+                (category_matches or is_preventive_space_maintainer)
+                and not _blank(service.get("deductible_applies"))
+            ):
                 answers.add(str(service["deductible_applies"]))
     if len(answers) == 1:
         return answers.pop()
     if answers:
+        if category_term == "preventive" and any(
+            str(answer).strip().lower() == "yes" for answer in answers
+        ):
+            return "Yes"
         return "Varies"
+    if not _blank(plan_value):
+        return str(plan_value)
     return None
 
 
 def _procedure_percentage(raw: dict, codes: tuple[str, ...]) -> str | None:
     for code in codes:
-        if code.upper() in {"D4346", "D9243"}:
+        if code.upper() == "D4346":
+            return "N/A"
+        if code.upper() == "D9243":
             service = _benefit_service(raw, code)
             table_percentage = _value(service, "covered_at")
             if table_percentage:
@@ -452,6 +467,8 @@ def _procedure_field(raw: dict, field: str, codes: tuple[str, ...]):
     code = codes[0].upper()
     procedure = _procedure(raw, code)
     if ddri_field == "frequency":
+        if code == "D4346":
+            return "N/A"
         if code in _UNAVAILABLE_FREQUENCY_CODES:
             return "NC" if _is_not_covered(procedure) else None
         service = _benefit_service(raw, code)
@@ -561,7 +578,7 @@ def _field_value(field: dict, raw: dict):
     if source == "_perio_after_srp":
         return _value(plan, "perio_maintenance_after_srp")
     if source == "_d4341_quads":
-        return _value(plan, "d4341_quadrants") or "4"
+        return None
     if source == "_ortho_age":
         value = _value(plan, "orthodontic_age_limit")
         if str(value or "").strip() != "99":

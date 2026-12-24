@@ -145,15 +145,80 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         self.assertIsNone(portal_value({"portal": "_oon_benefits"}, portal))
         portal["plan_details"]["posterior_composite_downgrade"] = "No"
         self.assertEqual(portal_value({"portal": "_cob"}, portal), "Standard")
-        self.assertEqual(portal_value({"portal": "_d4341_quads"}, portal), "4")
+        self.assertIsNone(portal_value({"portal": "_d4341_quads"}, portal))
         self.assertEqual(portal_value({"portal": "yearly_max"}, portal), "1,000.00")
         self.assertEqual(portal_value({"portal": "indiv_ded_paid"}, portal), "20.00")
         self.assertEqual(portal_value({"portal": "posterior_composite_downgrade"}, portal), "Yes")
         self.assertEqual(portal_value({"portal": ("code", "D9230")}, portal), "0%")
+        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
         self.assertEqual(
             portal_value({"portal": ("codefield", "frequency_limit", "D0120")}, portal),
             "2X1Year",
         )
+
+    def test_ddri_prefill_leaves_d4341_quads_blank_and_d4346_unmapped(self):
+        portal = _portal()
+        portal["plan_details"]["d4341_quadrants"] = "2"
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D4346",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "100%",
+            "frequency": "N/A",
+        })
+        portal["benefit_categories"][0]["services"].append({
+            "procedure": "Gingivectomies",
+            "covered_at": "80%",
+            "frequency_limitations": "Once per site every 36 months",
+        })
+
+        self.assertIsNone(portal_value({"portal": "_d4341_quads"}, portal))
+        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
+        self.assertEqual(
+            portal_value({
+                "portal": ("codefield", "frequency_limit", "D4346"),
+            }, portal),
+            "N/A",
+        )
+
+    def test_preventive_deductible_uses_service_indicator_when_plan_value_is_na(self):
+        portal = _portal()
+        portal["plan_details"]["deductible_applies_to_preventive"] = "N/A"
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "No")
+
+    def test_preventive_deductible_is_yes_when_any_service_says_yes(self):
+        portal = _portal()
+        portal["plan_details"]["deductible_applies_to_preventive"] = "Varies"
+        portal["benefit_categories"][0]["services"].append({
+            "procedure": "Additional preventive service",
+            "deductible_applies": "Yes",
+        })
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
+
+    def test_space_maintainer_deductible_counts_as_preventive(self):
+        portal = _portal()
+        portal["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Space maintainers",
+                "deductible_applies": "Yes",
+            }],
+        })
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
+
+    def test_other_service_deductible_does_not_count_as_preventive(self):
+        portal = _portal()
+        portal["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Consultation",
+                "deductible_applies": "Yes",
+            }],
+        })
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "No")
 
     def test_ddri_frequency_and_age_phrasing_normalizes_without_hiding_differences(self):
         equivalent_frequency_pairs = [
@@ -412,7 +477,7 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         self.assertEqual(procedure_value(portal, "D1510", "age_limit"), "99")
         self.assertEqual(procedure_value(portal, "D4341", "frequency_limit"), "1X24Months")
         self.assertEqual(procedure_value(portal, "D4342", "frequency_limit"), "1X24Months")
-        self.assertEqual(procedure_value(portal, "D4346", "frequency_limit"), "1X36Months")
+        self.assertEqual(procedure_value(portal, "D4346", "frequency_limit"), "N/A")
         self.assertEqual(procedure_value(portal, "D1510", "frequency_limit"), "1XLifetime")
         self.assertEqual(procedure_value(portal, "D1516", "frequency_limit"), "1X60Months")
         # The extension maps D6010 to this implant row (BENEFIT_SERVICES_BY_CODE),
@@ -429,14 +494,14 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             portal_value({"portal": ("code", "D9243", "D9223", "D9222")}, portal),
             "80%",
         )
-        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "80%")
+        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
         self.assertEqual(
             portal_value({"portal": ("codefield", "history", "D0330")}, portal),
             "09/10/2026",
         )
         self.assertIsNone(procedure_value(portal, "D2980", "frequency_limit"))
         self.assertIsNone(procedure_value(portal, "D2980", "age_limit"))
-        self.assertEqual(portal_value({"portal": "_d4341_quads"}, portal), "4")
+        self.assertIsNone(portal_value({"portal": "_d4341_quads"}, portal))
 
         parsed = {"fields": {"d4910__freq": "1X3Years"}}
         result = compare_sabrina_to_portal(parsed, portal)
@@ -878,10 +943,76 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
     def test_grid_and_team_answers(self):
         result = self._prefill()
         self.assertEqual(self._cell(result, "D0120", "frequency"), "2X1Year")
-        self.assertEqual(self._cell(result, "D4341", "quads"), "4")
+        quads = next(
+            g for g in result["grid"]
+            if g["code"] == "D4341" and g["column"] == "quads"
+        )
+        self.assertEqual(quads["value"], "--Select--")
+        self.assertEqual(quads["level"], "plan")
+        self.assertEqual(
+            self._field(result, "insuranceDetails.individualDeductibleAppliesPrev"),
+            "No",
+        )
         # The audit reads D2160 as No Frequency (above); the Fill Form says
         # "Frequency not available" for a frequency the portal does not state (12/01).
         self.assertEqual(self._cell(result, "D2160", "frequency"), "Frequency not available")
+
+    def test_fill_form_uses_yes_when_any_preventive_service_says_yes(self):
+        portal = _portal()
+        portal["plan_details"]["deductible_applies_to_preventive"] = "Varies"
+        portal["benefit_categories"][0]["services"].append({
+            "procedure": "Additional preventive service",
+            "deductible_applies": "Yes",
+        })
+
+        result = self._prefill(portal)
+
+        self.assertEqual(
+            self._field(result, "insuranceDetails.individualDeductibleAppliesPrev"),
+            "Yes",
+        )
+
+    def test_d4346_percentage_and_frequency_prefill_with_selectable_values(self):
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D4346",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "100%",
+            "frequency": "N/A",
+        })
+        portal["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Gingivectomies",
+                "covered_at": "80%",
+                "frequency_limitations": "Once per site every 36 months",
+            }],
+        })
+
+        result = self._prefill(portal)
+
+        percentage = next(
+            g for g in result["grid"]
+            if g["code"] == "D4346" and g["column"] == "percentage"
+        )
+        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["level"], "plan")
+        self.assertEqual(self._cell(result, "D4346", "frequency"), "Frequency not available")
+
+    def test_jefferson_prefill_marks_ddri_percentage_for_existing_fill(self):
+        from sabrina.jefferson.prefill import build_prefill
+
+        result = build_prefill(_portal(), "In")
+        percentage = next(
+            g for g in result["grid"]
+            if g["code"] == "D4346" and g["column"] == "percentage"
+        )
+        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["level"], "plan")
+        self.assertEqual(
+            self._cell(result, "D4346", "frequency"),
+            "Frequency not available",
+        )
 
     def test_as_required_is_not_replaced_with_frequency_not_available(self):
         portal = _portal()
