@@ -1088,7 +1088,7 @@ def _extract(portal_raw, denticon_raw):
         'pre_auth':      pre_auth_val,
 
         'dep_age_limit': _extract_dependent_age_limit(provisions),
-        # No ortho deductible stated → 0.00, as Smile's (user 12/23, Park Place fill
+        # No ortho deductible stated → 0.00, as Smile's (user 12/24, as Willis 12/23, Park Place fill
         # reports: unstated ortho amounts 0 like Smile, every carrier, as
         # Marquee / Eastern 12/22; MetLife since 12/17). A Toolkit export that can't show one
         # stays blank, as on Smile.

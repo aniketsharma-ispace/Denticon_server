@@ -1356,7 +1356,7 @@ def teeth_answer(text) -> str | None:
     the breakdown's options: all (permanent) teeth → All Teeth; molars only →
     Permanent Molars; premolars / bicuspids only → Pre-Molars. Premolars and
     molars together (Toolkit "permanent bicuspids and first and second
-    permanent molars") match no option: blank (Toolkit fill report 12/23,
+    permanent molars") match no option: blank (Willis Toolkit fill report 12/23,
     needs a decision). "Not covered" / nothing stated → None.
     """
     clause = str(text or "")

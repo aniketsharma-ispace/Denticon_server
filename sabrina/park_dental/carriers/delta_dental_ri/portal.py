@@ -152,7 +152,7 @@ def _financial_entry(raw: dict, collection: str, *terms: str) -> dict | None:
 def _family_deductible_default(raw: dict):
     """
     3 x the individual deductible when the portal lists no family one, as
-    Smile's DD RI (user 12/23, as Eastern / Pearl Street 12/22; Madhu's 12/15
+    Smile's DD RI (user 12/24, as Willis 12/23, as Eastern / Pearl Street 12/22; Madhu's 12/15
     copy left it blank). The amount met mirrors the individual's.
     """
     individual = _value(_financial_entry(raw, "deductibles", "individual"), "total")

@@ -114,8 +114,12 @@ for carrier, (export, network) in EXPORTS.items():
           [x.get("code") for x in r["grid"] if not x.get("form_labels")], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
-FILLED_Q = {"DoesMissingToothClauseApply?", "PreventativeIncludedinYearlyMax?"}
-check("the only questions filled are Missing Tooth and Preventative in Yearly Max; no other Covered cell",
+# 12/24 (user, Park Place fill reports: "Both from website"): the other
+# Covered-column rows fill from what the website states (WEBSITE_QUESTIONS);
+# still no Covered cell of a code row.
+FILLED_Q = {"DoesMissingToothClauseApply?", "PreventativeIncludedinYearlyMax?",
+            *RP.WEBSITE_QUESTION_NAMES.values()}
+check("questions filled: Missing Tooth, Preventative in Yearly Max and the website rows (12/24); no Covered cell",
       {c: sorted({q["question"] for q in r["questions"]} - FILLED_Q)
        + [g["code"] for g in r["grid"] if g["column"] == "covered"]
        for c, r in results.items()
@@ -137,12 +141,20 @@ _no_mt["plan_level_remarks"] = ["MISSING TOOTH CLAUSE DOES NOT APPLY",
 check("Aetna \"MISSING TOOTH CLAUSE DOES NOT APPLY\" fills No (Mad 12/21: it was left blank)",
       [q["value"] for q in build_prefill(_no_mt, "In")["questions"]
        if q["question"] == "DoesMissingToothClauseApply?"], ["No"])
-MULTI_ROWS = ("D7310,D7311,D7320,D7321", "D7953/D6104", "D7961/D7962", "OrthoCoverage")
-check("rows naming several codes, and Ortho Coverage, are not on the grid map, so never filled",
-      ([r for r in MULTI_ROWS if r in RP.FORM_GRID],
-       {c: sorted(k for k in cells[c] if k[0] in MULTI_ROWS or k[0] in ("D7310", "D7953", "D7961", "D7962", "D8080"))
-        for c in cells if any(k[0] in MULTI_ROWS + ("D7310", "D7953", "D7961", "D7962", "D8080") for k in cells[c])}),
-      ([], {}))
+MULTI_ROWS = ("D7310,D7311,D7320,D7321", "D7953/D6104", "D7961/D7962")
+# 12/24 (user: "When codes agree"): the rows naming several codes fill only
+# from what their codes agree on (`range` cells), Ortho Coverage from D8080's
+# %; a single code's own cell (D7310, D8080, ...) is still never sent.
+check("rows naming several codes fill only when their codes agree; Ortho Coverage = D8080 % (12/24)",
+      ({c: sorted(g["code"] for g in r["grid"] if g["code"] in MULTI_ROWS and not g.get("range"))
+        for c, r in results.items() if any(g["code"] in MULTI_ROWS and not g.get("range") for g in r["grid"])},
+       {c: sorted(k for k in cells[c] if k[0] in ("D7310", "D7953", "D7961", "D7962", "D8080"))
+        for c in cells if any(k[0] in ("D7310", "D7953", "D7961", "D7962", "D8080") for k in cells[c])},
+       {c: sorted(g["column"] for g in r["grid"] if g["code"] in MULTI_ROWS + ("OrthoCoverage",)
+                  and g["column"] != "percentage")
+        for c, r in results.items() if any(g["code"] in MULTI_ROWS + ("OrthoCoverage",)
+                                           and g["column"] != "percentage" for g in r["grid"])}),
+      ({}, {}, {}))
 check("Ortho - Age limit is the plan's orthodontic age, on its own grid row",
       {c: next((g["value"] for g in r["grid"] if g["code"] == "Ortho-Agelimit"), None)
        for c, r in results.items()},

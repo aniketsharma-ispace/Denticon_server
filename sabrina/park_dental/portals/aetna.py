@@ -118,7 +118,7 @@ def _apply_aetna_output_rules(data, normalized):
         # Park Place: only what the page states (Smile: pre-auth 350, NAL).
         'pre_auth': '',
         'dep_age_limit': meta.get('dependent_age') or '',
-        # Ortho amounts the page doesn't give: 0.00 as Smile's (user 12/23,
+        # Ortho amounts the page doesn't give: 0.00 as Smile's (user 12/24, as Willis 12/23,
         # "0 like Smile", every carrier).
         'ortho_ded': _dollar(meta.get('ortho_ded_total'), default='0.00'),
         'ortho_ded_paid': _dollar(meta.get('ortho_ded_used'), default='0.00'),

@@ -347,7 +347,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/23)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -357,7 +357,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/23)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
@@ -552,7 +552,7 @@ _DERIVED = {
 # (unlimited), not 0.
 # Park Place: an amount Cigna doesn't give stays blank (Smile wrote 0.00 for
 # these), except the ortho maximum / used / deductible / met: 0.00 as Smile's
-# (user 12/23: "0 like Smile", every carrier).
+# (user 12/24, as Willis 12/23: "0 like Smile", every carrier).
 _CIGNA_ZERO_WHEN_ABSENT: set = {"ortho_max", "ortho_max_paid", "ortho_ded", "ortho_ded_paid"}
 
 

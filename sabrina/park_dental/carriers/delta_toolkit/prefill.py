@@ -237,7 +237,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Ortho Payment Timing — the ortho payment schedule's frequency, only when
     # the plan covers ortho (the schedule is printed even when it doesn't).
     # Park Place reads no "ortho_coverage" (Madhu's spec, portal None): D8080's %
-    # (12/23 fill report: Orthodontic Services 50%, D8080 50% → Quarterly).
+    # (Willis 12/23 fill report: Orthodontic Services 50%, D8080 50% → Quarterly).
     covered = values.get("ortho_coverage") or values.get("d8080")
     if covered and not re.search(r"not\s*covered|^0+%?$", str(covered), re.IGNORECASE):
         sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
@@ -285,9 +285,9 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+#  12/24 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
 # ══════════════════════════════════════════════════════════════════════════════
-# User 12/23 ("All three from website"): Park Place's Coverage-column rows fill
+# User 12/24 ("Both from website", as Willis 12/23): Park Place's Coverage-column rows fill
 # where the website states them. The engine reads most rows itself
 # (prefill._website_answers); this carrier's own field names / readings for
 # the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.

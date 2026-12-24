@@ -188,9 +188,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+#  12/24 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
 # ══════════════════════════════════════════════════════════════════════════════
-# User 12/23 ("All three from website"): Park Place's Coverage-column rows fill
+# User 12/24 ("Both from website", as Willis 12/23): Park Place's Coverage-column rows fill
 # where the website states them. The engine reads most rows itself
 # (prefill._website_answers); this carrier's own field names / readings for
 # the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
@@ -221,7 +221,7 @@ def _lookup_rows(values: dict) -> list[dict]:
 
 def _fill_report_1223(values: dict, meta: dict) -> list[dict]:
     """
-    Park Place DD NJ fill report (12/23, export with an empty patient_info):
+    Willis DD NJ fill report (12/23, export with an empty patient_info):
 
       * Crowns Pay On: D2740's "This Service paid upon Completion Date" →
         Seat Date (prep wording → Prep Date).

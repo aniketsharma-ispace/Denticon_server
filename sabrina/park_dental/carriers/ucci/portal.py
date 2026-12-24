@@ -214,7 +214,7 @@ def _no_ortho_deductible(portal_raw: dict) -> bool:
     No orthodontic deductible: ortho not covered, or an ortho maximum beside a
     deductible table that lists no ortho deductible.
     """
-    # As Smile's (user 12/23, "0 like Smile"; Park Place had kept only the Not
+    # As Smile's (user 12/24, as Willis 12/23, "0 like Smile"; Park Place had kept only the Not
     # Covered case): a deductible table without an ortho line is 0.00.
     if _ortho_not_covered(portal_raw):
         return True

@@ -184,7 +184,7 @@ def waiting_periods(view: dict) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  12/23 FILL REPORT
+#  12/24 (Willis's 12/23 fill report readings, ported)
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _raw(view: dict) -> dict:
@@ -206,7 +206,7 @@ def _procedures(view: dict) -> dict:
 
 def _unstated_ortho_amounts(view: dict, values: dict, done: list) -> list[dict]:
     """
-    Smile's DD RI rule (user 12/23, "0 like Smile", as Marquee 12/22): an ortho
+    Smile's DD RI rule (user 12/24, as Willis 12/23, "0 like Smile", as Marquee 12/22): an ortho
     maximum / used / deductible / met the export doesn't give is 0 once its
     table was read (maximums / deductibles), or when the ortho codes are Not
     Covered ("Elective Orthodontic Lifetime Maximum: Not Covered" → 0). An

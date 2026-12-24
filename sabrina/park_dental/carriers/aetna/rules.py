@@ -458,7 +458,7 @@ def _aetna_field_override(field: dict, value, portal_raw: dict, sab_raw=None):
                     if m:
                         return f"{int(m.group(2))}%"
     # Park Place: an amount Aetna doesn't give stays blank (Smile wrote 0), except
-    # the ortho maximum / used / deductible / met: 0 as Smile's (user 12/23,
+    # the ortho maximum / used / deductible / met: 0 as Smile's (user 12/24, as Willis 12/23,
     # "0 like Smile", every carrier).
     if (field.get("key") in ("ortho_max", "ortho_max_paid", "ortho_ded", "ortho_ded_paid")
             and (value is None or str(value).strip().lower() in _BLANK_AMOUNTS)):

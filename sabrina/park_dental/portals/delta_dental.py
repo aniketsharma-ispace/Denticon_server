@@ -1216,7 +1216,7 @@ def _apply_dd_output_rules(data, normalized):
 
     ortho_ded = meta.get('ortho_deductible') or {}
     if ortho_ded.get('total'):
-        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')   # as Smile's (user 12/23)
+        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')   # as Smile's (user 12/24, as Willis 12/23)
         data['ortho_ded_paid'] = _dollar(ortho_ded.get('used'), default='0.00')
 
     # Delta gives waiting periods a tab of their own, one row per group of
