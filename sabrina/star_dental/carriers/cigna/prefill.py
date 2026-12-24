@@ -254,13 +254,17 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Frequency' & '60%'"). Cigna's code search flags them msgCode "M" (D9947
     # Sleep Apnea Appliance, D7962) and the website gives no benefit, but the
     # benefits API still answers with the class's coinsurance (Major 40% → 60%,
-    # "Not Applicable" → No Frequency). Every cell of such a code is left blank.
-    # Not NC / 0 either: tried 12/23 and reported back the same day ("D9947
-    # benefit is not available on website but incorrectly updated 'NC' & '0%'").
+    # "Not Applicable" → No Frequency). Such a code fills as Not Covered, as
+    # Star fills any Not Covered code: Frequency NC, Percentage 0; its other
+    # cells are left blank (BPO 12/24, appt 572925: "D9947 benefit is not
+    # available on website but currently updating blank, need to update NC &
+    # 0%"; UAT and Prod, every patient). History: NC / 0 on 12/23, then blank
+    # the same day after a report against NC / 0, now NC / 0 again (12/24).
     for code in _medical_flagged(raw):
-        for column in ("percentage", "frequency", "ageLimit", "history", "covered"):
-            out.append({"code": code, "column": column, "value": None, "replace": True,
-                        "level": "plan", "source": "code search msgCode M: no benefit on the website",
+        for column, value in (("percentage", "0"), ("frequency", "NC"), ("ageLimit", None),
+                              ("history", None), ("covered", None)):
+            out.append({"code": code, "column": column, "value": value, "replace": True,
+                        "level": "plan", "source": "code search msgCode M: no benefit on the website (NC)",
                         "label": f"{code} · {column}"})
     return out
 

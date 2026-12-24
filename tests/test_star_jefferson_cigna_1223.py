@@ -87,15 +87,16 @@ def grid(build, payload):
 
 CELLS = ("percentage", "frequency", "ageLimit", "history", "covered")
 
-print("── 1. D9947 FLAGGED msgCode M → BLANK (Star) ──")
+print("── 1. D9947 FLAGGED msgCode M → NC / 0 (Star, appt 572925, 12/24) ──")
+NC0 = ["0", "NC", None, None, None]          # percentage, frequency, ageLimit, history, covered
 g = grid(star, export([proc("D9947", True, "40%", msg="M")]))
-check("covered 40% (would be 60% / No Frequency) → every cell blank",
-      [g.get(("D9947", c)) for c in CELLS], [None] * 5)
+check("covered 40% (would be 60% / No Frequency) → 0, NC, rest blank",
+      [g.get(("D9947", c)) for c in CELLS], NC0)
 g = grid(star, export([proc("D9947", True, "30%", msg="M")]))
-check("covered 30% (12/23 report: would be 70%) → every cell blank, not NC / 0",
-      [g.get(("D9947", c)) for c in CELLS], [None] * 5)
+check("covered 30% (12/23 report: would be 70%) → 0, NC, not blank",
+      [g.get(("D9947", c)) for c in CELLS], NC0)
 g = grid(star, export([proc("D9947", False, msg="M")]))
-check("Not Covered and flagged → blank, not NC / 0", [g.get(("D9947", c)) for c in CELLS], [None] * 5)
+check("Not Covered and flagged → 0, NC", [g.get(("D9947", c)) for c in CELLS], NC0)
 g = grid(star, export([proc("D9947", True, "40%")]))
 check("not flagged: filled as before (60%)", g.get(("D9947", "percentage")), "60%")
 g = grid(star, export([proc("D9947", True, "40%", msg="M"), proc("D2740", True, "50%", "Once Per 60 Consecutive Months")]))

@@ -1523,8 +1523,8 @@ User 12/23, on the 9-carrier Affinity zip (Aetna, Cigna, DD INS, DD MO, DD NJ, D
 Fill Form only; the audit is unchanged. Checked against the 12/23 exports: 2 from Star, 2 from Jefferson, plus a third Star export that has the D9947 case. Test: `tests/test_star_jefferson_cigna_1223.py` (synthetic).
 
 - **D9947 not available on the website** (Star, appt 572925: "No Frequency" and "60%" were filled). Cigna's code search flags some codes msgCode "M" (`api_details.search_msg_code`). So far: D9947 Sleep Apnea Appliance and D7962. For these codes the website shows no dental benefit, but the benefits API still answers with the class's coinsurance (Major 40% → 60%; "Not Applicable" → No Frequency).
-  - Now every cell of a flagged code is left blank: Percentage, Frequency, Age Limit, History and Yes/No. This applies whether the API says covered or Not Covered.
-  - **Not NC / 0 either.** NC / 0 was tried the same day and reported back: "D9947 benefit is not available on website but incorrectly updated 'NC' & '0%'". A code the website doesn't show is left blank (12/23 report: covered 30%, was 70% / No Frequency).
+  - **Since 12/24: NC / 0%** (same appt 572925: "currently updating blank, need to update NC & 0%"). A flagged code fills as Star fills any Not Covered code: Frequency NC, Percentage 0. Age Limit, History and Yes/No stay blank. This applies whether the API says covered or Not Covered.
+  - History of this rule: NC / 0 first (12/23), then every cell blank the same day after a report ("incorrectly updated 'NC' & '0%'"), then NC / 0 again on 12/24 at the user's word, which is the rule now.
   - Codes without the flag fill as before.
   - Code: `star_dental/carriers/cigna/prefill.py` `form_only`, `_medical_flagged`. Jefferson's form has no D9947 row.
 - **Fluoride (D1206 / D1208) and sealant (D1351) age** (user 12/23): the age Cigna's Frequency & Limitations states ("Exclude after age 13" → 13), else 99. This holds whether the code's lookup is covered or Not Covered, on both clients. The 12/18 and 12/22 rules already gave this, and the test now pins it.
