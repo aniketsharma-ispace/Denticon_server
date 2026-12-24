@@ -239,9 +239,10 @@ for _tab, _codes in SPECIALTY_CODES.items():
 _g7 = grid(jefferson, export(_spec_procs))
 for _tab in ("ENDODONTICS", "PERIODONTICS", "ORAL SURGERY"):
     _codes = [c for c in SPECIALTY_CODES[_tab] if c != "D3320"]
+    # D7960's Percentage: always blank on Jefferson Cigna (user 12/24).
     check(f"{_tab}: every covered code → 80%, No Frequency, NH; Yes/No blank (12/24)",
           {c: [_g7.get((c, k)) for k in ("percentage", "frequency", "history", "covered")] for c in _codes},
-          {c: ["80%", "No Frequency", "NH", None] for c in _codes})
+          {c: [None if c == "D7960" else "80%", "No Frequency", "NH", None] for c in _codes})
 check("D3320 Not Covered → 0, NC, NH; Yes/No blank", [_g7.get(("D3320", k)) for k in ("percentage", "frequency", "history", "covered")],
       ["0", "NC", "NH", None])
 _once = [p for p in _spec_procs if p["procedure_code"] != "D7140"] + [proc("D7140", True, "20%", "Once Per 60 Consecutive Months")]
@@ -336,6 +337,19 @@ check("_always_blank: drops only the listed ones (D8080 %, D4910 Yes/No, Is Orth
       [[(x["code"], x["column"]) for x in _g], [x["question"] for x in _q], len(_dropped), len(_c)],
       [[("D8080", "percentage"), ("D4910", "covered")],
        ["IsOrthodonticsaCoveredBenefit?", "D4267bedoneonthesamedayasextractions"], 3, 12])
+
+print("── 10. JEFFERSON CIGNA: D7960 PERCENTAGE ALWAYS BLANK, EVERY PATIENT (user 12/24) ──")
+for label, procs in (("D7960 covered 80%", BASE + [proc("D7960", True, "20%")]),
+                     ("D7960 Not Covered", BASE + [proc("D7960", False)]), ("no D7960", BASE)):
+    _out = jefferson(export(procs), "In")
+    _d = {g["column"]: g["value"] for g in _out["grid"] if g["code"] == "D7960"}
+    check(f"{label}: no D7960 Percentage sent", _d.get("percentage"), None)
+    _c = [c for c in _out.get("clear", []) if (c.get("code"), c.get("column")) == ("D7960", "percentage")]
+    check(f"{label}: D7960 Percentage in `clear` once (emptied on the form), with its row labels",
+          [len(_c), bool(_c and _c[0]["value"] == "" and _c[0]["clear"] and _c[0].get("form_labels"))], [1, True])
+# (D7960's Frequency is not touched here; on master since c933bb2 it reads blank, see section 7.)
+check("Star Cigna: D7960 untouched (Jefferson Cigna only)",
+      [c for c in star(export(BASE), "In").get("clear", []) if c.get("code") == "D7960"], [])
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")
