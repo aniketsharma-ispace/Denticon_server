@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 FAILED = []
 
 CLIENTS = ("smile_partners", "star_dental", "jefferson", "riccobene", "eastern", "pearl_street",
-           "marquee", "willis", "affinity", "chord", "park_dental", "henritze", "beacon")
+           "marquee", "willis", "affinity", "chord", "park_dental", "henritze", "beacon", "plum")
 
 
 def check(label, got, want):

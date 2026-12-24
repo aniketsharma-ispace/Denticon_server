@@ -1,0 +1,308 @@
+ Alex Tester
+02/03/1990 - Male
+Eligibility (Currently Eligible)
+ Insurance Name
+Blue Cross Blue Shield of Rhode Island (P)
+ Member Id
+000111222
+Network
+In
+If OON - Does the carrier assign benefits to the office?
+  Demographics - Office&Patient/Subscriberinformatinon
+Subscriber Name
+Pat Tester
+Provider Name
+Dr. Sample, Lee
+Subscriber Date of Birth
+05/06/1988
+OfficeName
+Test Family Dental
+PT Relation to Subscriber
+Dependent
+Appointment Date
+12/08/2026 02:00 PM
+  Insurance Information
+Insurance Name
+Blue Cross Blue Shield of Rhode 
+Island
+Group Name
+TEST EMPLOYER FOR DP-
+BASIC
+Group Number
+T00012345
+Insurance Address
+P.O. BOX 69427, HARRISBURG, 
+PA - 17106
+Insurance Phone
+8005550100
+Payor ID
+CB870
+Patient Eff Date
+Eligibility Term Date
+Plan Year Start month
+January
+Coverage Information
+On Plan
+Used
+Are Major Services Paid on Prep Or Seat
+Seat
+Eligibility Requirement
+Yearly Max
+1000
+Does Missing Tooth Clause Apply?
+No
+Waiting Period
+0
+Carry Over Max
+0
+(Remains)
+Coordination of Benefits
+Standard
+Eligibility Notes
+Individual Deductible 0
+PreAuthorize over
+Mandatory$300
+Family Deductible
+0
+General Benefits
+Codes
+Frequency%
+Percentage
+Coverage
+AgeLimit
+History
+Deductible
+D0120 Preventative
+100%
+D0272 Diagnostic
+100%
+D2160 Basic
+50%
+D2740 Major
+0%
+Exams
+Periodic Exam D0120
+1X1Year
+Comprehensive Exam D0150
+1X1Year
+Limited Exam D0140
+1X1Year
+            Does it share Freq with Routine Exams?
+Yes
+Xray
+D0274 Bitewings
+1X1Year
+             Are Four Bitewings D0274 Downgraded to 
+Two Bitewings D0272?
+D0220 & D0230 PA's
+100%
+No
+D0210 Full Mouth Xray
+1X5Years
+100%
+No
+D0330 Panoramic Xray
+1X5Years
+D0364 CT Capture Limited View <1 Jaw
+D0367 CT Capture Both Jaws
+Cleanings +
+D1110 Prophylaxis
+2X1Year
+D4346 Scaling with gingival inflamation
+Perio Maintenance D4910 %
+NC
+0
+No
+D4355 Full Mouth Debridement
+D1206 Fluoride
+NC
+NC
+D1351 Sealants
+NC
+0
+NC
+No
+            PreMolars Covered?
+No
+D4341 Scaling & Root Planning
+NC
+0
+            Does plan allow 4 quads in one visit?
+D4921 Gingival Irregation - Per Quad
+D4381 Arestin
+0
+D1354 Interim Caries Arresting Medicament SDF
+NC
+0
+NC
+No
+             Maximum teeth per visit
+D2991 Application of Hydroxyapatite Regeneration
+Fillings
+Frequency
+Percentage
+Coverage
+Fillings
+1X12Months
+50%
+Online benefits states ‘Alternate Benefit May Apply’ for Composite 
+Fillings
+No
+Are one surface composite fillings downgraded D2391?
+No
+Are two surface composite fillings downgraded D2392?
+No
+D2391 is downgraded D2392 will be downgraded as well?
+No
+Are composites downgraded on premolars?
+No
+Are composites downgraded on molars?
+No
+Crown/Bridges/Implants
+Frequency
+Percentage
+Coverage
+Crowns
+NC
+0
+D2740 Downgraded to D2791 or similar?
+No
+Core Buildup (D2950) %
+No Frequency
+50%
+Recement Crown D2920
+No Frequency
+50%
+No
+Bridges
+NC
+0
+Implant Abutment (D6057) %
+NC
+0
+Implant Crown/Bridge (D6058) %
+NC
+0
+Dentures
+Frequency%
+Percentage
+Coverage
+AgeLimit
+History
+Deductible
+Dentures
+NC
+0
+D5511 Repair broken complete denture base, mandibular
+NC
+0
+D5730 Reline complete maxillary denture (chairside)
+NC
+0
+D9932 Cleaning/Inspection of Complete Denture
+D9934 Cleaning/Inspection of Partial Denture
+            Are D9932 and D9934 considered inclusive of D1110?
+Adjunctive
+D9310 Consultation
+NC
+0
+D9944 Occlusal Guard
+1X5Years
+50%
+D9936 Cleaning and Inspection of Occlusal Guard
+            Is it considered inclusive of D1110?
+Palliative D9110 %
+2X1Year
+50%
+No
+D9910 Gluma/Desensitizer per Visit
+Analgesia/Nitrous D9230 %
+0
+
+Special Benefit Details
+Oral Surgery
+Covered %
+D0140 Limited oral evaluation - problem focused %
+100%
+D7140 Extraction, erupted tooth or exposed root %
+0
+D7210 Extraction, erupted tooh requiring removal of bone and//or 
+sectioninng of tooth
+0
+D7240 Removal of impacted tooth completely bony
+0
+D7250 Removal of residual tooth roots %
+0
+D7510 Incision and drainage of abscess  intraoral soft tissue %
+0
+D7953 Bone replacement graft for ridge preservation per site %
+0
+D7956 Guided Tissue Regeneration – Resorbable
+0
+D7961 Frenulectomy also known as frenectomy or frenotomy separate 
+procedure not incidental to another procedure %
+0
+Periodontics
+Covered %
+D0180 Comprehensive periodontal evaluation
+100%
+D4240 Gingival flap procedure, including root planning four or more contiguous teeth per quadrant
+0
+D4249 Clinical crown lengthening hard tissue
+0
+D4260 Osseous surgery, four or more contiguous teeth or tooth bounded spaces per quadrant
+0
+D4266 Guided tissue regeneration  resorbable barrier, per site %
+0
+D6010 Surgical placement of implant body
+0
+D6104 Bone Graft with Implant Placement
+0
+D6106 Guided Tissue Regeneration – Resorbable
+0
+D4263 Bone Replacement Graft Retained Natural Tooth First Site
+0
+ 
+Endodontics
+Covered %
+D3310 Endodontic therapy, anterior tooth
+0
+D3330 Endodontic therapy, molar
+0
+D3332 Incomplete endodontic therapy; inoperable, un restorable or 
+fractured tooth
+0
+D3346 Retreatment of previous root canal therapy anterio
+0
+D3348 Retreatment of previous root canal therapy molar
+0
+ 
+ 
+ 
+ 
+ 
+ 
+Staff: 
+Date: 12/03/2026 06:59 AM
+Orthodontics
+Covered %
+Lifetime Maximum
+Paid to Date
+Coverage
+0
+Ortho Deductible Amount
+Paid to Date
+Is Work in Progress Covered
+No
+Waiting Period
+No
+Waiting Period:Months
+0
+Subscriber Age Limit
+NC
+Dependent Age Limit
+NC
+Amount or Percent Paid on Initial Install
+0
+Payment Timing
+

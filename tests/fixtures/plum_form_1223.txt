@@ -1,0 +1,208 @@
+kind	name	column	label
+field	demographic.officeName		OFFICE
+field	demographic.providerFirstName		VALID FOR DR
+field	demographic.apptDate		
+field	demographic.patientFirstName		PATIENT FIRST NAME
+field	demographic.patientLastName		PATIENT LAST NAME
+field	demographic.patientDOB		
+field	demographic.relationToInsured		RELATION TO INSURED *
+field	demographic.insuredFirstName		INSURED FIRST NAME *
+field	demographic.insuredLastName		INSURED LAST NAME *
+field	demographic.insuredDob		
+field	demographic.memberId		MEMBER# *
+field	demographic.ssn		SSN#
+field	insuranceDetails.planMonth		Starting Month of Plan Year *
+field	insuranceDetails.carrierName		Dental Exchange Payer Name *
+field	PMSPayerName		PMS Payer Name *
+field	insuranceDetails.payerId		INS E-CLAIM PAYOR ID *
+field	insuranceDetails.addressId		--Select--
+field	insuranceDetails.street1		STREET1 *
+field	insuranceDetails.city		CITY *
+field	insuranceDetails.state		STATE *
+field	insuranceDetails.zip		Insurance Details - ZIP *
+field	insuranceDetails.phone		INS PHONE# *
+field	insuranceDetails.insPlanName		INS PLAN NAME
+field	insuranceDetails.groupName		INS GROUP NAME *
+field	insuranceDetails.groupNumber		INS GROUP NUMBER *
+field	insuranceDetails.individualDeductible		INDIVIDUAL DEDUCTIBLE:$ *
+field	insuranceDetails.familyDeductible		FAMILY DEDUCTIBLE:$ *
+field	insuranceDetails.yearlyMaxAmount		YEARLY MAX:$ *
+field	insuranceDetails.network		IN OR OON *
+field	insuranceDetails.oon_carrier		If OON-Does the carrier assign benefits to the office? *
+field	insuranceDetails.coordinationOfBenefits		COORDINATION OF BENEFITS *
+field	insuranceDetails.preAuthRequiredAmount		PRE-AUTHORIZE OVER:$ *
+field	insuranceDetails.orthoAmountFlag		$/%
+field	insuranceDetails.OrthoAmountPercent		Ortho-Amount-or-Percent Paid on Initial Install
+field	insuranceDetails.workInProgress		ORTHO-IS WORK IN PROGRESS COVERED?
+field	insuranceDetails.ded_appliesto_preventative		Deductible Applies To Preventative
+field	insuranceDetails.ded_appliesto_major		Deductible Applies To Diagnostic
+field	insuranceDetails.ded_appliesto_basic		Deductible Applies To Basic
+field	insuranceDetails.preventive		PREVENTIVE(D0120)% *
+field	insuranceDetails.basic		BASIC(D2160)% *
+field	insuranceDetails.major		MAJOR(D2740)% *
+field	insuranceDetails.waitingPeriodFlag		IS THERE A WAITING PERIOD
+field	insuranceDetails.majorProcedureWaitingPeriod		PERIOD
+field	insuranceDetails.periodDetail		--Select--
+field	insuranceDetails.appliesTo		APPLIES TO
+field	benefitsInfo.appointmentId		APPOINTMENT ID
+field	benefitsInfo.insurancePlanId		INSURANCE PLAN ID
+field	benefitsInfo.effectiveDate		
+field	benefitsInfo.expirationDate		
+field	benefitsInfo.individualMetAmount		INDIVIDUAL MET AMOUNT: *
+field	benefitsInfo.familyMetAmount		FAMILY MET AMOUNT *
+field	benefitsInfo.yearlyMaxUsed		YEARLY MAX USED *
+field	benefitsInfo.orthoDedMetAmount		ORTHO DED MET AMOUNT *
+field	benefitsInfo.orthoUsedAmount		ORTHO USED AMOUNT *
+field	benefitsInfo.orthoMaximumAmount		LIFETIME MAXIMUM $ *
+field	benefitsInfo.orthoDedAmount		ORTHODONTICS DED AMOUNT $ *
+field	noteInfo.eligibilityResult		MODE OF VERIFICATION:*
+grid	BOT-CDQ-019	covered	Is Endodontic Treatment a Covered Benefit?
+grid	D3310	percentage	D3310
+grid	D3330	percentage	D3330
+grid	D3332	percentage	D3332
+grid	D3346	percentage	D3346
+grid	D3348	percentage	D3348
+grid	BOT-CDQ-020	covered	Is Periodontic Treatment a Covered Benefit?
+grid	D0180	percentage	D0180
+grid	D4240	percentage	D4240
+grid	D4249	percentage	D4249
+grid	D4260	percentage	D4260
+grid	D4263	percentage	D4263
+grid	D4266	percentage	D4266
+grid	D6010	percentage	D6010
+grid	D6104	percentage	*
+grid	D6106	percentage	*
+grid	CDQ601	percentage	D0140
+grid	D7140	percentage	D7140
+grid	D7210	percentage	D7210
+grid	D7240	percentage	D7240
+grid	D7250	percentage	D7250
+grid	D7510	percentage	D7510
+grid	D7953	percentage	D7953
+grid	D7956	percentage	*
+grid	D7961	percentage	*
+grid	BOT-CDQ-006	percentage	Coverage
+grid	CDQ0212	covered	Waiting Period:
+grid	CDQ944	covered	Waiting Period:Months
+grid	CDQ1221	covered	Is Work in Progress Covered?
+grid	BOT-CDQ-004	ageLimit	Subscriber Age Limit?
+grid	BOT-CDQ-005	ageLimit	Dependent Age Limit?
+grid	D0272	percentage	Diagnostic (D0272)
+grid	BOT-CDQ-007	covered	Does Missing Tooth Clause Apply?
+grid	CDQ1022	covered	Are one surface composite fillings downgraded D2391?
+grid	D2392	covered	Are two surface composite fillings downgraded D2392?
+grid	D2391	covered	If D2391 is downgraded D2392 will be downgraded as well?
+grid	CDQ1015	covered	Are composites downgraded on premolars?
+grid	CDQ1016	covered	Are composites downgraded on molars?
+grid	CDQ1024	covered	*
+grid	CDQ1101	covered	Are Major Services Paid on Prep or Seat?
+grid	D2740	covered	Is D2740 (All Ceramic/Porcelain Crown) Downgraded To D2791 (Base Metal Crown) or similar?
+grid	D4381	percentage	Arestin D4381 %
+grid	D9230	percentage	Analgesia/Nitrous D9230 %
+grid	D9945	frequency	Occlusal Guard D9944
+grid	D9945	percentage	Occlusal Guard D9944
+grid	D9936CleaningandInspectionofOcclusalGuard	frequency	D9936 Cleaning and Inspection of Occlusal Guard
+grid	D9936CleaningandInspectionofOcclusalGuard	percentage	D9936 Cleaning and Inspection of Occlusal Guard
+grid	D9936CleaningandInspectionofOcclusalGuard	ded	D9936 Cleaning and Inspection of Occlusal Guard
+grid	inclusiveOfD1110	covered	Is it considered inclusive of D1110?
+grid	D0150	frequency	Comprehensive Exam D0150
+grid	D0150	history	Comprehensive Exam D0150
+grid	D0120	frequency	Periodic Exam D0120
+grid	D0120	history	Periodic Exam D0120
+grid	D0140	frequency	Limited Exam D0140
+grid	D0140	history	Limited Exam D0140
+grid	CDQ1121	covered	Does it share Freq with Routine Exams?
+grid	D1110	frequency	Prophylaxis
+grid	D1110	history	Prophylaxis
+grid	D4346	frequency	D4346 Scaling with gingival inflamation
+grid	D4346	percentage	D4346 Scaling with gingival inflamation
+grid	D4346	ded	D4346 Scaling with gingival inflamation
+grid	D4346	history	D4346 Scaling with gingival inflamation
+grid	D1354	frequency	*
+grid	D1354	percentage	*
+grid	D1354	ageLimit	*
+grid	D1354	ded	*
+grid	Maximumteethpervisit	ageLimit	Maximum teeth per visit
+grid	D2991	frequency	D2991 Application of Hydroxyapatite Regeneration
+grid	D2991	percentage	D2991 Application of Hydroxyapatite Regeneration
+grid	D2991	ageLimit	D2991 Application of Hydroxyapatite Regeneration
+grid	D0210	frequency	Full-Mouth Xray D0210
+grid	D0210	percentage	Full-Mouth Xray D0210
+grid	D0210	ded	Full-Mouth Xray D0210
+grid	D0210	history	Full-Mouth Xray D0210
+grid	D0330	frequency	Panoramic Xray D0330:
+grid	D0330	history	Panoramic Xray D0330:
+grid	D0364	frequency	D0364 CT Capture Limited View <1 Jaw
+grid	D0364	percentage	D0364 CT Capture Limited View <1 Jaw
+grid	D0364	ded	D0364 CT Capture Limited View <1 Jaw
+grid	D0367	frequency	D0367 CT Capture Both Jaws
+grid	D0367	percentage	D0367 CT Capture Both Jaws
+grid	D0367	ded	D0367 CT Capture Both Jaws
+grid	D0274	frequency	Xray_Bitewings
+grid	D0274	history	Xray_Bitewings
+grid	D0274-D0272	covered	Are Four Bitewings D0274 Downgraded to Two Bitewings D0272?
+grid	D1351	frequency	Sealants D1351
+grid	D1351	percentage	Sealants D1351
+grid	D1351	ageLimit	Sealants D1351
+grid	D1351	ded	Sealants D1351
+grid	D1351	history	Sealants D1351
+grid	BOT-CDQ-017	covered	Pre-Molars Covered?
+grid	D1206	frequency	Fluoride D1206
+grid	D1206	ageLimit	Fluoride D1206
+grid	D1206	history	Fluoride D1206
+grid	D4341	frequency	Scaling Root Planing
+grid	D4341	percentage	Scaling Root Planing
+grid	D4341	quads	Scaling Root Planing
+grid	D4341	history	Scaling Root Planing
+grid	planallow4quads	covered	Does plan allow 4 quads in one visit?
+grid	D4921	frequency	D4921 Gingival Irregation - Per Quad
+grid	D4921	percentage	D4921 Gingival Irregation - Per Quad
+grid	D4910	frequency	Perio Maintenance D4910 %
+grid	D4910	percentage	Perio Maintenance D4910 %
+grid	D4910	ded	Perio Maintenance D4910 %
+grid	D4910	history	Perio Maintenance D4910 %
+grid	D4355	frequency	D4355 Full Mouth Debridement
+grid	D4355	percentage	D4355 Full Mouth Debridement
+grid	D4355	ded	D4355 Full Mouth Debridement
+grid	D4355	history	D4355 Full Mouth Debridement
+grid	D9310	frequency	Consultation D9310
+grid	D9310	percentage	Consultation D9310
+grid	D9310	history	Consultation D9310
+grid	CDQ602	frequency	Replacement Frequency:Crown
+grid	CDQ602	percentage	Replacement Frequency:Crown
+grid	D2950	frequency	Core Buildup (D2950) %
+grid	D2950	percentage	Core Buildup (D2950) %
+grid	D6240	frequency	Bridges
+grid	D6240	percentage	Bridges
+grid	D6057	frequency	Implant Abutment (D6057) %
+grid	D6057	percentage	Implant Abutment (D6057) %
+grid	D6058	frequency	Implant Crown/Bridge (D6058) %
+grid	D6058	percentage	Implant Crown/Bridge (D6058) %
+grid	D2160	frequency	Fillings
+grid	D2160	percentage	Fillings
+grid	D5110	frequency	Dentures
+grid	D5110	percentage	Dentures
+grid	D5511	frequency	D5511 %
+grid	D5511	percentage	D5511 %
+grid	D5730	frequency	D5730 %
+grid	D5730	percentage	D5730 %
+grid	D9932	frequency	D9932 Cleaning/Inspection of Complete Denture
+grid	D9932	percentage	D9932 Cleaning/Inspection of Complete Denture
+grid	D9932	ded	D9932 Cleaning/Inspection of Complete Denture
+grid	D9934	frequency	D9934 Cleaning/Inspection of Partial Denture
+grid	D9934	percentage	D9934 Cleaning/Inspection of Partial Denture
+grid	D9934	ded	D9934 Cleaning/Inspection of Partial Denture
+grid	AreD9932andD9934consideredinclusiveofD1110?	covered	Are D9932 and D9934 considered inclusive of D1110?
+grid	D9110	frequency	Palliative D9110 %
+grid	D9110	percentage	Palliative D9110 %
+grid	D9110	ded	Palliative D9110 %
+grid	D9910	frequency	D9910 Gluma/Desensitizer per Visit
+grid	D9910	percentage	D9910 Gluma/Desensitizer per Visit
+grid	D9910	ded	D9910 Gluma/Desensitizer per Visit
+grid	D2920	frequency	Recement Crown D2920
+grid	D2920	percentage	Recement Crown D2920
+grid	D2920	ded	Recement Crown D2920
+grid	D0220	percentage	PAs - D0220 and D0230 % ?
+grid	D0220	ded	PAs - D0220 and D0230 % ?
+grid	Sabrina023	history	*
+grid	Sabrina003	history	Carry over remaining

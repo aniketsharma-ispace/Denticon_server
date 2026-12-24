@@ -9,6 +9,7 @@ The Sabrina clients — one folder each.
       dentologie/       Dentologie       (Sabrina ClientID 18)
       henritze/         Henritze         (Sabrina ClientID 21)
       beacon/           Beacon           (Sabrina ClientID 15; its breakdown is an Excel)
+      plum/             Plum             (Sabrina ClientID 10)
 
 Every client folder has the same shape and keeps all of its own logic:
 
