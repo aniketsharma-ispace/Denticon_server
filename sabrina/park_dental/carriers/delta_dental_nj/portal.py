@@ -245,9 +245,17 @@ def _ortho_is_covered(portal_raw: dict) -> bool | None:
         if percents:
             return max(percents) > 0
         return "not covered" not in cells
-    # The All Networks dialog lists covered classes only; the Eligible Benefits
-    # table states "Orthodontics … Not A Covered Benefit" (Park Place DD NJ fill
-    # report 12/24: Ortho Maximum $ → 0).
+    return None
+
+
+def _ortho_not_covered_benefit(portal_raw: dict) -> bool:
+    """
+    The Eligible Benefits table states "Orthodontics … Not A Covered Benefit".
+    The All Networks dialog lists covered classes only, so `_ortho_is_covered`
+    never sees it. Used only to fill an ortho maximum / used amount the website
+    leaves blank with 0 (Park Place DD NJ fill report 12/24; user 12/24:
+    unstated ortho amounts 0, as Smile); a stated maximum is kept.
+    """
     raw = (portal_raw or {}).get("_raw_export") or {}
     for category in raw.get("eligible_benefits") or [] if isinstance(raw, dict) else []:
         for row in (category or {}).get("rows") or [] if isinstance(category, dict) else []:
@@ -255,8 +263,8 @@ def _ortho_is_covered(portal_raw: dict) -> bool | None:
                     r"\s*orthodontics?\s*", str(row.get("benefit_class") or ""), re.IGNORECASE):
                 continue
             if re.search(r"not\s+(?:a\s+)?covered", str(row.get("services_and_usage") or ""), re.IGNORECASE):
-                return False
-    return None
+                return True
+    return False
 
 
 def _lifetime_belongs_elsewhere(portal_raw: dict) -> str | None:
@@ -315,7 +323,9 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
-    return None if _blank(value) else str(value)
+    if _blank(value):
+        return "0.00" if _ortho_not_covered_benefit(portal_raw) else None
+    return str(value)
 
 
 def _portal_ortho_maximum_covered(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -339,7 +349,9 @@ def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
-    return None if _blank(value) else str(value)
+    if _blank(value):
+        return "0.00" if _ortho_not_covered_benefit(portal_raw) else None
+    return str(value)
 
 
 def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:

@@ -156,10 +156,15 @@ nj = copy.deepcopy(EXPORTS["delta_dental_nj"][0])
 nj["eligible_benefits"] = [{"category": "Unknown", "rows": [
     {"benefit_class": "Orthodontics", "plan_pays": "", "deductible": "", "waiting_period": "",
      "services_and_usage": "Not A Covered Benefit"}]}]
-check("DD NJ: Eligible Benefits \"Orthodontics … Not A Covered Benefit\" → ortho maximum 0",
-      NJ._ortho_is_covered({"_raw_export": nj}), False)
-check("DD NJ: ... and the plan's ortho maximum reads 0.00",
-      NJ._portal_ortho_max({"ortho_max": "2000"}, {"_raw_export": nj}), "0.00")
+check("DD NJ: Eligible Benefits \"Orthodontics … Not A Covered Benefit\" is read",
+      NJ._ortho_not_covered_benefit({"_raw_export": nj}), True)
+check("DD NJ: ... an ortho maximum / used the website leaves blank reads 0.00",
+      (NJ._portal_ortho_max({}, {"_raw_export": nj}), NJ._portal_ortho_used({}, {"_raw_export": nj})),
+      ("0.00", "0.00"))
+check("DD NJ: ... a maximum the website states is kept",
+      NJ._portal_ortho_max({"ortho_max": "1500.00"}, {"_raw_export": nj}), "1500.00")
+check("DD NJ: ortho not stated as Not Covered and no maximum: blank",
+      NJ._portal_ortho_max({}, {"_raw_export": EXPORTS["delta_dental_nj"][0]}), None)
 check("DD NJ: the export with ortho covered keeps its maximum (2000)",
       RESULTS["delta_dental_nj"][0].get("benefitsInfo.orthoMaximumAmount"), "2000")
 
