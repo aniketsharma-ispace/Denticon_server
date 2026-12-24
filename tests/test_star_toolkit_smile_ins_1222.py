@@ -62,7 +62,7 @@ NO_PLAN_TYPE = {"chord", "marquee", "henritze"}
 
 
 def test_every_client_is_covered():
-    assert len(CLIENTS) == 13 and {"smile_partners", "star_dental", "jefferson"} <= set(CLIENTS)
+    assert len(CLIENTS) == 14 and {"smile_partners", "star_dental", "jefferson"} <= set(CLIENTS)
 
 
 @pytest.mark.parametrize("client", CLIENTS)

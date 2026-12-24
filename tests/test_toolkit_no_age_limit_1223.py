@@ -30,6 +30,7 @@ CELLS = {
     "eastern": {"D1351"}, "henritze": {"D1351"}, "jefferson": {"D1351"}, "marquee": {"D1351", "D1510"},
     "park_dental": {"D1351"}, "pearl_street": {"D1351", "D1510"}, "riccobene": {"D1351"},
     "smile_partners": {"D1351", "D1510"}, "star_dental": {"D1351"}, "willis": {"D1351"},
+    "beacon": set(),       # Beacon's form has neither row
 }
 ROWS = {"D1351", "D1510", "D1516", "CDQ0771", "CDQ0772"}
 
