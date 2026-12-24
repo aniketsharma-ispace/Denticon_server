@@ -181,7 +181,42 @@ def form_only(view: dict, values: dict) -> list[dict]:
         })
 
     out += _frequency_not_available(view, values)
+    # Existing-plan fills overwrite these cells only when they are appointment-level.
+    out.append({
+        "code": "D4341",
+        "column": "quads",
+        "value": "--Select--",
+        "replace": True,
+        "level": "plan",
+        "source": "d4341_quads",
+        "label": "D4341 Scaling Root Planing · Quads",
+    })
     return out
+
+
+def adjust_grid(grid: list[dict]) -> list[dict]:
+    """DD RI does not map D4346 benefits to the gingivectomy row."""
+    for column in ("percentage", "frequency"):
+        row = next(
+            (
+                item for item in grid
+                if item.get("code") == "D4346" and item.get("column") == column
+            ),
+            None,
+        )
+        if row is None:
+            grid.append({
+                "code": "D4346",
+                "column": column,
+                "value": "NA" if column == "percentage" else "Frequency not available",
+                "level": "plan",
+                "source": "d4346",
+                "label": "D4346 Gingival Inflammation",
+            })
+        else:
+            row["value"] = "NA" if column == "percentage" else "Frequency not available"
+            row["level"] = "plan"
+    return grid
 
 
 def _amount_above_zero(value) -> bool:

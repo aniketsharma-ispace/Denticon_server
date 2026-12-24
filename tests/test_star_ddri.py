@@ -148,6 +148,48 @@ class DefaultsStayOut(unittest.TestCase):
         self.assertIsNone(_question(self.result, "SRPQuadsperday?"))
         self.assertNotEqual(self.bd.get("prev_in_max"), "Yes")
 
+    def test_ddri_prefill_d4346_dropdown_values_and_preventive_deductible_from_category(self):
+        raw = _export()
+        raw["plan_details"]["deductible_applies_to_preventive"] = "N/A"
+        raw["benefit_categories"].append({
+            "category": "PREVENTIVE",
+            "services": [{
+                "procedure": "Cleaning",
+                "deductible_applies": "No",
+            }],
+        })
+        raw["benefit_coverage"]["procedures"].append(
+            _proc("D4346", pct="100 %", freq="N/A")
+        )
+        raw["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Gingivectomies",
+                "covered_at": "80%",
+                "frequency_limitations": "Once per site every 36 months",
+            }],
+        })
+
+        result = star_prefill(raw, "In")
+
+        self.assertEqual(
+            _field(result, "insuranceDetails.individualDeductibleAppliesPrev"),
+            "No",
+        )
+        percentage = next(
+            g for g in result["grid"]
+            if g["code"] == "D4346" and g["column"] == "percentage"
+        )
+        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["level"], "plan")
+        self.assertEqual(_cell(result, "D4346", "frequency"), "Frequency not available")
+        quads = next(
+            g for g in result["grid"]
+            if g["code"] == "D4341" and g["column"] == "quads"
+        )
+        self.assertEqual(quads["value"], "--Select--")
+        self.assertEqual(quads["level"], "plan")
+
     def test_no_ortho_deductible_zero_without_a_listed_one(self):
         self.assertIsNone(_field(self.result, "benefitsInfo.orthoDedAmount"))
 
