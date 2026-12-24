@@ -187,9 +187,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Dentologie)
+#  WHAT THE WEBSITE STATES (Affinity's 12/23 readings, Dentologie 12/24)
 # ══════════════════════════════════════════════════════════════════════════════
-# User 12/23: yes/no rows and fields fill from what the website states, as
+# User 12/24 (Dentologie; Affinity 12/23): yes/no rows and fields fill from what the website states, as
 # Pearl Street since 12/22; the engine reads most of them
 # (prefill._website_answers), this carrier's own readings are here. Questions
 # go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
@@ -203,7 +203,7 @@ FORM_ONLY_SPEC += [
 
 def _fill_report_1223(view: dict, values: dict) -> list[dict]:
     """
-    Full Time Student / Dependent Age Limit: student_eligibility /
+    INS PLAN NAME: the plan type (12/24). Full Time Student / Dependent Age Limit: student_eligibility /
     dependent_eligibility ("Through age 26" → 26); Subscriber Age Limit?: the
     ortho age limit DD NJ states (none → NAL) where ortho is covered.
     """
@@ -211,6 +211,12 @@ def _fill_report_1223(view: dict, values: dict) -> list[dict]:
     raw = values.get("_raw") or {}
     info = raw.get("patient_info") or {}
     out = []
+    # INS PLAN NAME — the plan type DD NJ prints ("PPO Plus Premier"), as the
+    # 12/24 fill report reads it (DD INS sends its primary_patient.plan).
+    plan = str((((view or {}).get("metlife_data") or {}).get("plan_details") or {}).get("plan_type") or "").strip()
+    if plan:
+        out.append({"name": "insuranceDetails.planName", "value": plan, "level": "plan",
+                    "source": "patient_info.plan_type", "label": "INS Plan Name"})
     # Xray_Bitewings: D0274 listed "0x Per Calendar Year" with "Alternate
     # benefit applies" (paid as D0272) states no limit of its own; the Bitewing
     # X-Rays class's "Frequency: 1 per 1 Service Year" is the bitewings' limit

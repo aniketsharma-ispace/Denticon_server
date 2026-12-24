@@ -185,9 +185,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Dentologie)
+#  WHAT THE WEBSITE STATES (Affinity's 12/23 readings, Dentologie 12/24)
 # ══════════════════════════════════════════════════════════════════════════════
-# User 12/23: yes/no rows and fields fill from what the website states, as
+# User 12/24 (Dentologie; Affinity 12/23): yes/no rows and fields fill from what the website states, as
 # Pearl Street since 12/22; the engine reads most of them
 # (prefill._website_answers), this carrier's own readings are here. Questions
 # go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
