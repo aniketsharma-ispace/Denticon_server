@@ -236,7 +236,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Ortho Payment Timing — the ortho payment schedule's frequency, only when
     # the plan covers ortho (the schedule is printed even when it doesn't).
-    covered = values.get("ortho_coverage")
+    # Park Place reads no "ortho_coverage" (Madhu's spec, portal None): D8080's %
+    # (12/23 fill report: Orthodontic Services 50%, D8080 50% → Quarterly).
+    covered = values.get("ortho_coverage") or values.get("d8080")
     if covered and not re.search(r"not\s*covered|^0+%?$", str(covered), re.IGNORECASE):
         sched = (raw.get("ortho_information") or {}).get("orthoPaymentSchedule") or {}
         timing = _ortho_timing(sched) if isinstance(sched, dict) else None
@@ -253,6 +255,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     out += _fluoride_no_age_limit(values)
     out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
+    out += _website_questions_1223(raw)
     return out
 
 
@@ -279,3 +282,42 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23 ("All three from website"): Park Place's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+# The Toolkit's own prep / seat reading ("Payment for crowns, bridges, full and
+# partial dentures are based on the seat/delivery date"); its downgrade wording
+# is the code's limitation.
+FORM_ONLY_SPEC += [
+    {"key": "q_major_paid_on", "label": "Major services paid on (Prep / Seat)", "kind": "text",
+     "section": "Clauses", "portal": "_toolkit_major_payment_timing"},
+    *[{"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+       "section": _GRID, "portal": ("codefield", "limitation", code)}
+      for code in ("D2391", "D2740")],
+]
+
+
+def _q_results(raw: dict) -> dict:
+    search = (raw.get("coverages") or {}).get("procedure_code_search") or {}
+    return {str(r.get("procedureCode") or "").upper(): r for r in search.get("results") or []
+            if isinstance(r, dict)}
+
+
+def _website_questions_1223(raw: dict) -> list[dict]:
+    """D1110 or D4346 share freq with D4910 ?: D4910's service history exactly
+    D1110's, the Toolkit's sign that one limit counts both → Yes (Pearl Street
+    12/22). No history, or different dates, says nothing."""
+    results = _q_results(raw)
+    perio = {d for d in (results.get("D4910") or {}).get("utilization_history") or [] if d}
+    prophy = {d for d in (results.get("D1110") or {}).get("utilization_history") or [] if d}
+    if perio and perio == prophy:
+        return [{"question": "d4910_share", "value": "Yes", "level": "plan",
+                 "source": "D4910 history = D1110 history"}]
+    return []

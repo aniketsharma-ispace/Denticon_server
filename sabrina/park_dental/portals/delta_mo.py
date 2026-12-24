@@ -366,9 +366,13 @@ def _normalize_dd_mo_portal(raw):
 
     # A plan with orthodontics whose table has no orthodontic maximum or
     # deductible for this member has none: 0 (11/10, team rule, Mahesh).
-    # Jefferson (12/07): that is Smile's team rule; a maximum the table does
-    # not list stays not stated (as Star). Ortho coverage: No is still 0 below.
-    if False and not ortho_ded_stated:
+    # Park Place had left them not stated (Jefferson's 12/07 reading); since user
+    # 12/23 ("0 like Smile", Park Place fill reports) they are 0
+    # as on Smile.
+    zero_used = {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
+    if not str(ortho_max.get('total') or '').strip():
+        ortho_max = dict(zero_used)
+    if not ortho_ded_stated:
         ortho_ded_stated, ortho_ded = True, {'total': '$0.00', 'met': '$0.00', 'remaining': '$0.00',
                                              'used': '$0.00'}
 

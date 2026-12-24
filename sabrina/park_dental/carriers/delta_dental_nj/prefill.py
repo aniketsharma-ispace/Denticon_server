@@ -183,4 +183,64 @@ def form_only(view: dict, values: dict) -> list[dict]:
         out.append({"question": "AreMajorServicesPaidonPreporSeatdate?", "value": seat,
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
+    out += _fill_report_1223(values, meta)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23 ("All three from website"): Park Place's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+# DD NJ's missing-tooth reader is its own (Neha, PR #81); its prev-in-max
+# reader answers Yes when the portal says nothing, so only its stated part.
+FORM_ONLY_SPEC += [
+    {"key": "q_missing_tooth", "label": "Does Missing tooth Clause apply?", "kind": "yesno",
+     "section": "Clauses", "portal": "_missing_tooth"},
+    {"key": "q_prev_in_max", "label": "Preventative Included in Yearly max?", "kind": "yesno",
+     "section": "Clauses", "portal": "_prev_in_max_stated"},
+    {"key": "q_lim_d2740", "label": "D2740 · limitation", "kind": "text", "section": _GRID,
+     "portal": ("codefield", "limitation", "D2740")},
+]
+
+_PAID_UPON_RE = re.compile(r"paid\s+(?:up)?on\s+(?:the\s+)?(completion|seat|delivery|insertion|prep\w*)",
+                           re.IGNORECASE)
+_YEAR_RE = re.compile(r"\bper\s+(calendar|benefit|contract|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
+
+
+def _lookup_rows(values: dict) -> list[dict]:
+    raw = values.get("_raw") or {}
+    for candidate in (raw, raw.get("_raw_export") if isinstance(raw, dict) else None):
+        if isinstance(candidate, dict) and isinstance(candidate.get("procedure_lookup"), list):
+            return [r for r in candidate["procedure_lookup"] if isinstance(r, dict)]
+    return []
+
+
+def _fill_report_1223(values: dict, meta: dict) -> list[dict]:
+    """
+    Park Place DD NJ fill report (12/23, export with an empty patient_info):
+
+      * Crowns Pay On: D2740's "This Service paid upon Completion Date" →
+        Seat Date (prep wording → Prep Date).
+      * CALENDAR/FISCAL YEAR and PLAN START MONTH: with no service year on the
+        page, frequencies counted only "Per Calendar Year" (none per benefit /
+        contract / plan year) → Calendar, January.
+    """
+    out = []
+    m = _PAID_UPON_RE.search(str(values.get("q_lim_d2740") or ""))
+    if m:
+        out.append({"question": "crowns_pay_on", "value": "Prep Date" if m.group(1).lower().startswith("prep")
+                    else "Seat Date", "level": "plan", "source": "D2740 limitation (paid upon)"})
+    if not meta.get("benefit_period_start"):
+        years = {y.lower() for r in _lookup_rows(values) for y in _YEAR_RE.findall(str(r.get("frequency") or ""))}
+        if years == {"calendar"}:
+            out.append({"name": "insuranceDetails.calendarorfiscal", "value": "Calendar", "level": "plan",
+                        "source": "procedure_lookup frequencies (Per Calendar Year)", "label": "Calendar/Fiscal Year"})
+            if not values.get("plan_year_start"):
+                out.append({"name": "insuranceDetails.planMonth", "value": "January", "level": "plan",
+                            "source": "procedure_lookup frequencies (Per Calendar Year)",
+                            "label": "Starting Month of Plan Year"})
     return out

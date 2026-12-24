@@ -279,4 +279,42 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "provisions.Ortho payment method",
                         "label": "Ortho Payment Timing"})
+    out += _website_questions_1223(values.get("_raw") or {})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23 ("All three from website"): Park Place's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+def _website_questions_1223(portal_raw: dict) -> list[dict]:
+    """
+    D1110 or D4346 share freq with D4910 ?: Plan Provisions › Cleanings and
+    Periodontal Maintenance — combined with a limit above 0 → Yes; does not
+    combine, or a limit of 0 → No (user 12/11); no such provision → blank.
+    D0140 : Does share freq with other exams: a procedure footnote saying
+    limited oral exams share (or don't) frequency with comprehensive ones.
+    (Pearl Street 12/22.)
+    """
+    from .portal import _cleaning_perio_combined_limit
+    ml = (portal_raw or {}).get("metlife_data") or {}
+    out = []
+    for prov in ml.get("provisions") or []:
+        if isinstance(prov, dict) and _CLEANINGS_PERIO_RULE in str(prov.get("rule") or "").lower():
+            text = str(prov.get("value") or "")
+            limit = _cleaning_perio_combined_limit(portal_raw)
+            shared = bool(_COMBINES_RE.search(text) and not _NOT_COMBINED_RE.search(text) and limit and limit > 0)
+            out.append({"question": "d4910_share", "value": "Yes" if shared else "No", "level": "plan",
+                        "source": "provisions.Cleanings and Periodontal Maintenance"})
+            break
+    for p in ((portal_raw or {}).get("benefit_coverage") or {}).get("procedures") or ml.get("procedures") or []:
+        m = _EXAMS_SHARE_RE.search(str(p.get("footnote") or "")) if isinstance(p, dict) else None
+        if m:
+            out.append({"question": "d0140_share", "value": "No" if m.group(1) else "Yes",
+                        "level": "plan", "source": "procedure footnote"})
+            break
     return out

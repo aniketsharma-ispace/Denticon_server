@@ -260,8 +260,11 @@ def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
     if "yearly_max_paid" not in values:
         out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
                     "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
-    question = GRID_QUESTIONS.get("prev_in_max")      # not every form has it
-    if question and "prev_in_max" not in values:
+    # Park Place asks it as a website row since 12/23 (prefill.WEBSITE_QUESTIONS);
+    # a stated category list (q_prev_in_max) comes first.
+    from ...prefill import WEBSITE_QUESTIONS
+    question = GRID_QUESTIONS.get("prev_in_max") or ("prev_in_max" if "prev_in_max" in WEBSITE_QUESTIONS else None)
+    if question and "prev_in_max" not in values and "q_prev_in_max" not in values:
         out.append({"question": question, "value": "No", "level": "plan",
                     "source": "overview.maximums (no annual maximum)",
                     "label": "Preventative Included in Yearly Max?"})
