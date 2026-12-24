@@ -15,7 +15,7 @@ carrier:
   * DD RI: family deductible 3 x individual when only an individual is listed;
     a $0 deductible reads Met? Yes (Dentologie's form has no family
     deductible inputs, so only the individual Met? reaches it);
-  * DD NJ INS PLAN NAME is the plan type it prints.
+  * DD NJ INS PLAN NAME stays blank, as Affinity (its plan type is the network).
 
 Synthetic exports only (the shared test exports of test_jefferson_prefill_1207
 plus hand-made ones); no patient data.
@@ -121,7 +121,8 @@ check("nothing stated → no ortho answer, no D8090 / D0230 / CDQ1814 cell, no q
 # ══════════════════════════════════════════════════════════════════════════════
 print("── CARRIERS: the shared synthetic exports ──")
 nj = build_prefill(EXPORTS["delta_dental_nj"][0], "In")
-check("DD NJ: INS PLAN NAME is the plan type it prints", field(nj, "insuranceDetails.planName"), "PPO Plus Premier")
+check("DD NJ: INS PLAN NAME blank (its 'PPO Plus Premier' is the network; Affinity's 12/23 reading)",
+      field(nj, "insuranceDetails.planName"), None)
 check("DD NJ: D0220 / D0230 agree → PAs row 100%, Covered Yes",
       (grid(nj, "D0230", "percentage"), grid(nj, "D0230", "covered")), ("100%", "Yes"))
 check("DD NJ: Periodontic Treatment a Covered Benefit? Yes from the perio codes",
