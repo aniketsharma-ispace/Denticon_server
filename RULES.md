@@ -1631,3 +1631,12 @@ Mad 12/23. Fill Form only, Star and Aetna only; the audit is unchanged.
 - D8080 Not Covered, without an age, or not on the page: both blank.
 - Code: `star_dental/carriers/aetna/prefill.py` `_ortho_age_rows`. Test: `tests/test_star_aetna_ortho_age_1223.py` (synthetic).
 >>>>>>> ae844b4 (Star Aetna: ortho age limits from D8080)
+
+# Smile DD INS: a frequency the website hides is "Frequency not available" [12/24]
+
+Web Extension Tracker, Apps 404754, 401553, 405125 (D1510 filled 1XLifetime / 1X5Years, D1351 filled 1X24Months). Smile's Fill Form only; the audit and the other clients are unchanged. Tests: `tests/test_smile_ddins_website_frequency_1224.py`, `tests/js/ddins_website_shows_1224.test.js` (synthetic).
+
+- **Cause:** since 12/23 a code the patient cannot use shows "This procedure is covered only for: Dependents Only." (or "ages under 16.") in place of its limitation. The extension reads the plan's own data, which still has the limitation.
+- **Rule, from QA's saved answers on the three plans:** such a code keeps its frequency only where the website's Download summary PDF prints it (D1206, D1208, D1351 "once per tooth within a 24 month period"). Not on the summary (D1510), or "Limitations apply" there (D1351 with two limitations): "Frequency not available". Percentage, Age Limit and History are unchanged; Not Covered stays NC. Code: `smile_partners/carriers/delta_dental/prefill.py` `_hidden_frequencies`.
+- **Extension 1.106** exports both per code, from the page's own data: `not_applicable_reason` (`benefits/benefits-usage`) and `summary_limitation` (listed when `iVRSuppressionIndicator` is false; "Limitations apply" when several limitations bind the network).
+- **Older extension:** only D1510 is corrected, from the patient's age against the code's age limit. D1351 needs 1.106.
