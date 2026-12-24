@@ -150,8 +150,8 @@ check("no yearly maximum → 99999", fill(export(annual=None))[0].get("insurance
 check("Unlimited → 99999", fill(export(annual="Unlimited"))[0].get("insuranceDetails.yearlyMaxAmount"), "99999")
 _nofin = export()
 del _nofin["financials"]["maximum_records"]
-check("no maximum data in the export at all → blank",
-      fill(_nofin)[0].get("insuranceDetails.yearlyMaxAmount"), None)
+check("no maximum data in the export at all → 99999 (BPO 12/24, appt 441252; was blank)",
+      fill(_nofin)[0].get("insuranceDetails.yearlyMaxAmount"), "99999")
 
 print("── ORTHO MAXIMUM IN A 4,7 RECORD ──")
 for classes in ("4", "4,7"):

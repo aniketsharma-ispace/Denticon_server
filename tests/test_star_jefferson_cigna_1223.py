@@ -251,6 +251,40 @@ check("ORTHODONTICS: no Frequency / History sent (the rows have none), D8090 Age
       + [k for k in always_blank.apply({"grid": [{"code": c, "column": col, "value": v} for (c, col), v in _g7.items()]})["grid"]
          if (k["code"], k["column"]) == ("D8090", "ageLimit")], [])
 
+print("── 8. YEARLY MAX 99999 WHEN NOT AVAILABLE; PREP / SEAT BLANK WHEN MAJOR NOT COVERED (appt 441252) ──")
+PREP_QS = ("Aremajorpaidatpreporseatdate?", "AreMajorServicesPaidonPrep?", "-or-Seat?")
+
+
+def yearly_and_prep(build, payload):
+    out = build(copy.deepcopy(payload), "In")
+    ym = next((f["value"] for f in out["fields"] if f["name"] == "insuranceDetails.yearlyMaxAmount"), None)
+    return ym, {q["question"]: q["value"] for q in out["questions"] if q["question"] in PREP_QS}
+
+
+_crown = [proc("D2160", True, "20%"), proc("D2740", True, "50%", "Once Per 60 Consecutive Months")]
+for client, build in (("Star", star), ("Jefferson", jefferson)):
+    _no_key = export(_crown)
+    del _no_key["financials"]["maximum_records"]
+    _none = export(_crown)
+    _none.pop("financials")
+    _empty = export(_crown)
+    _empty["financials"]["maximum_records"] = []
+    _unl = export(_crown)
+    _unl["financials"]["maximum_records"][0]["amount"] = "Unlimited"
+    check(f"{client}: Yearly Max 99999 when not available (no records, no financials, empty) or Unlimited",
+          [yearly_and_prep(build, p)[0] for p in (_no_key, _none, _empty, _unl)], ["99999"] * 4)
+    check(f"{client}: a stated Yearly Max is kept ($2,000)", yearly_and_prep(build, export(_crown))[0], "2000")
+    _nc = export([proc("D2160", True, "20%"), proc("D2740", False)])
+    check(f"{client}: D2740 Not Covered → prep / seat blank", yearly_and_prep(build, _nc)[1], {})
+    _cls = export([proc("D2160", True, "20%")])
+    _cls["coinsurance"] = [{"category": "Major Restorative", "class_code": "3", "patient_pays": "100%",
+                            "network": "TOTAL", "network_id": "P0010"}]
+    check(f"{client}: D2740 not looked up, Major class not covered (member 100%) → prep / seat blank",
+          yearly_and_prep(build, _cls)[1], {})
+    _cls[  "coinsurance"][0]["patient_pays"] = "50%"
+    check(f"{client}: D2740 not looked up, Major class covered (member 50%) → prep / seat answered",
+          bool(yearly_and_prep(build, _cls)[1]), True)
+    check(f"{client}: D2740 covered → prep / seat answered", bool(yearly_and_prep(build, export(_crown))[1]), True)
 _main = open(os.path.join(os.path.dirname(HERE), "main.py"), encoding="utf-8").read()
 check("main.py builds every prefill through always_blank (the helper, called by both endpoints)",
       [_main.count("prefill.build_prefill("), _main.count("always_blank.apply("),

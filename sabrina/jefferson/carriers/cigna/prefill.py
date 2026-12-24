@@ -187,12 +187,11 @@ def _yearly_max_99999(raw: dict, values: dict) -> list[dict]:
     YEARLY MAX (Jefferson Cigna BPO 12/22): no yearly maximum on the website,
     or an unlimited one ("Unlimited", "No Maximum"), is 99999, Sabrina's
     largest amount. A stated amount is read as before (9999999.99 is capped
-    to 99999 by _money). An export with no maximum data at all (the crawl
-    never read Benefit Maximums) stays blank.
+    to 99999 by _money). Since BPO 12/24 (appt 441252: "If Yearly Maximum is
+    not available or unlimited, need to update 99999") also when the export
+    has no maximum data at all (was left blank).
     """
     from ...prefill import MONEY_CAP, _money
-    if "maximum_records" not in (raw.get("financials") or {}):
-        return []
     if _money(values.get("yearly_max") or "") is not None:
         return []
     return [{"name": "insuranceDetails.yearlyMaxAmount", "value": str(MONEY_CAP), "level": "plan",
@@ -433,6 +432,12 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
     d2740_nc = any(g["code"] == "D2740" and g["column"] == "frequency" and g.get("value") == "NC" for g in grid) \
         or any(g["code"] == "D2740" and g["column"] == "percentage" and str(g.get("value")) in ("0", "0%")
                for g in grid)
+    # BPO 12/24 (appt 441252): D2740 not looked up, but the Major class is not
+    # covered (Cigna's coinsurance table: member pays 100%, read as 0%).
+    d2740_stated = any(g["code"] == "D2740" and g["column"] in ("percentage", "frequency") and g.get("value")
+                       for g in grid)
+    if not d2740_stated and str(values.get("pct_major") or "").strip() in ("0", "0%"):
+        d2740_nc = True
     # "Yes" / "No" when D2391 is covered (with / without the phrase); "-" or
     # nothing when it's Not Covered or wasn't looked up: all three blank.
     said = str(values.get("posterior_composite_downgrade") or "").strip().lower()

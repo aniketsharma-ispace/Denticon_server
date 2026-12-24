@@ -784,7 +784,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     if carrier in COVERED_AGE_99_CARRIERS:
         grid = _covered_ages_99(spec, by_key, grid)
     # Major not covered leaves Prep or Seat blank (MetLife 12/17, Cigna 12/22).
-    if carrier in PREP_SEAT_BLANK_CARRIERS and _major_not_covered(grid):
+    # Cigna (BPO 12/24, appt 441252): also when D2740 wasn't looked up and the
+    # coinsurance table has the member paying 100% of Major Restorative.
+    major_nc = _major_not_covered(grid) or (
+        carrier == "cigna" and not _d2740_stated(grid) and _cigna_major_class_not_covered(portal_raw))
+    if carrier in PREP_SEAT_BLANK_CARRIERS and major_nc:
         questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
     fields = _relation_self_or_spouse(fields)
     grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
@@ -848,6 +852,23 @@ def _major_not_covered(grid: list) -> bool:
     return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
                (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
                for g in grid)
+
+
+def _d2740_stated(grid: list) -> bool:
+    """D2740's own % or frequency was read (its lookup answered)."""
+    return any(g["code"] == "D2740" and g["column"] in ("percentage", "frequency") and g.get("value")
+               for g in grid)
+
+
+def _cigna_major_class_not_covered(portal_raw: dict) -> bool:
+    """
+    Cigna's coinsurance table: every Major Restorative row has the member
+    paying 100% (the plan 0%). Used only when D2740 itself wasn't looked up.
+    """
+    rows = [r for r in (portal_raw or {}).get("coinsurance") or []
+            if isinstance(r, dict) and "major" in str(r.get("category") or "").lower()]
+    return bool(rows) and all(re.sub(r"\s", "", str(r.get("patient_pays") or "")) in ("100%", "100")
+                              for r in rows)
 
 
 def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:

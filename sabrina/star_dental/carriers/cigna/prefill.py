@@ -239,14 +239,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # YEARLY MAX (BPO 12/22): no yearly maximum on the website, or an unlimited
     # one ("Unlimited", "No Maximum"), is 99999, Sabrina's largest amount. A
     # stated amount is read as before (9999999.99 is capped to 99999 by _money).
-    # An export with no maximum data at all (the crawl never read Benefit
-    # Maximums) stays blank.
-    if "maximum_records" in financials:
-        stated = _money(values.get("yearly_max") or "")
-        if stated is None:
-            out.append({"name": "insuranceDetails.yearlyMaxAmount", "value": str(MONEY_CAP), "level": "plan",
-                        "source": "no / unlimited yearly maximum: 99999", "label": "Yearly Max",
-                        "replace": True})
+    # Since BPO 12/24 (appt 441252: "If Yearly Maximum is not available or
+    # unlimited, need to update 99999") also when the export has no maximum
+    # data at all (was left blank).
+    if _money(values.get("yearly_max") or "") is None:
+        out.append({"name": "insuranceDetails.yearlyMaxAmount", "value": str(MONEY_CAP), "level": "plan",
+                    "source": "no / unlimited yearly maximum: 99999", "label": "Yearly Max",
+                    "replace": True})
 
     # PRE-AUTHORIZE OVER (BPO 12/18, UAT 506642): Predetermination of Benefits,
     # "advised ... when charges exceed $200" → 200. Extension builds from 12/18
