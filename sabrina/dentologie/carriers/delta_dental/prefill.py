@@ -342,3 +342,68 @@ def waiting_periods(view: dict) -> list[dict]:
 # covered keeps Frequency NC and Percentage 0, as every other code (AI
 # Extension Findings 12/03, Apps 363880 / 353217 / 351299; user 12/03). This
 # replaces 11/26's blank Percentage, so the 11/26 `adjust_grid` hook is gone.
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHAT THE WEBSITE STATES (Affinity's 12/23 readings, Dentologie 12/24)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/24 (Dentologie; Affinity 12/23): yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+# Whether the plan pays fixed dollar amounts (portal._fixed_dollar_plan): the
+# engine then leaves the "… a Covered Benefit?" questions to the user, as the
+# website states coverage in dollars there, not percentages.
+FORM_ONLY_SPEC = [
+    {"key": "q_fixed_dollar", "label": "Fixed dollar plan", "kind": "text", "section": "Clauses",
+     "portal": "_fixed_dollar"},
+]
+
+_TURNS_RE = re.compile(r"until\s+the\s+(?:day|end\s+of\s+the\s+month)\s+they\s+turn\s+(\d{1,3})", re.IGNORECASE)
+
+
+def _provision(raw: dict, name: str) -> str:
+    tab = (raw.get("tabs") or {}).get("plan_provisions") or []
+    rows = tab.get("rows") if isinstance(tab, dict) else tab
+    for row in rows or []:
+        if isinstance(row, dict) and name in str(row.get("provision_name") or "").lower():
+            return str(row.get("description") or "")
+    return ""
+
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """
+    INS PLAN NAME (primary_patient.plan, Marquee's 12/16 reading); Full Time
+    Student / Dependent Age Limit from the "Student Covered to Age" / "Child
+    Covered to Age" provisions ("until the day they turn 25" → 25); Subscriber
+    Age Limit? NAL where the ortho age provision covers adults with no age limit.
+    """
+    from ...prefill import plan_age_cells, subscriber_age_cell
+    raw = values.get("_raw") or {}
+    out = []
+    plan = str((raw.get("primary_patient") or {}).get("plan") or "").strip()
+    if plan:
+        out.append({"name": "insuranceDetails.planName", "value": plan, "level": "plan",
+                    "source": "primary_patient.plan", "label": "INS Plan Name"})
+    student = _TURNS_RE.search(_provision(raw, "student covered to age"))
+    child = _TURNS_RE.search(_provision(raw, "child covered to age"))
+    out += plan_age_cells(student and student.group(1), child and child.group(1),
+                          "plan_provisions (Student / Child Covered to Age)")
+    ortho_age = _provision(raw, "orthodontic age limit").lower()
+    if _ortho_covered(values) and re.search(r"\badult", ortho_age) and re.search(r"no\s+age\s+limit", ortho_age):
+        out += subscriber_age_cell("99", "plan_provisions (Orthodontic Age Limit: no age limit)")
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out

@@ -280,3 +280,79 @@ def form_only(view: dict, values: dict) -> list[dict]:
                         "source": "provisions.Ortho payment method",
                         "label": "Ortho Payment Timing"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHAT THE WEBSITE STATES (Affinity's 12/23 readings, Dentologie 12/24)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/24 (Dentologie; Affinity 12/23): yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """
+    D4910_Shared_Freq_Prophy: Plan Provisions › Cleanings and Periodontal
+    Maintenance (combined with a limit above 0 → Yes; else No; user 12/11);
+    SHARED WITH D0120 OR D0150?: a procedure footnote on limited exams sharing
+    frequency (Pearl Street's 12/22); Full Time Student / Dependent Age Limit:
+    the "Maximum age for non-orthodontic services for a student / child"
+    provisions; $/% and ORTHO-AMOUNT-OR-PERCENT PAID ON INITIAL INSTALL:
+    "Percentage considered at initial ortho placement: 20%".
+    """
+    from .portal import _cleaning_perio_combined_limit
+    from ...prefill import ORTHO_INITIAL_FIELD, ORTHO_MAX_UNIT_FIELD, plan_age_cells
+    raw = values.get("_raw") or {}
+    ml = raw.get("metlife_data") or {}
+    provisions = [p for p in ml.get("provisions") or [] if isinstance(p, dict)]
+    out = []
+    for prov in provisions:
+        if _CLEANINGS_PERIO_RULE in str(prov.get("rule") or "").lower():
+            text = str(prov.get("value") or "")
+            limit = _cleaning_perio_combined_limit(raw)
+            shared = bool(_COMBINES_RE.search(text) and not _NOT_COMBINED_RE.search(text) and limit and limit > 0)
+            out.append({"code": "D4910", "column": "covered", "value": "Yes" if shared else "No",
+                        "level": "plan", "source": "provisions.Cleanings and Periodontal Maintenance",
+                        "label": "D4910_Shared_Freq_Prophy"})
+            break
+    for p in ((raw.get("benefit_coverage") or {}).get("procedures") or []):
+        m = _EXAMS_SHARE_RE.search(str(p.get("footnote") or "")) if isinstance(p, dict) else None
+        if m:
+            out.append({"question": "d0140_shared", "value": "No" if m.group(1) else "Yes",
+                        "level": "plan", "source": "procedure footnote"})
+            break
+    ages = {}
+    for prov in provisions:
+        m = re.search(r"non-orthodontic\s+services\s+for\s+a\s+(child|student)\s*:\s*(\d{1,3})",
+                      str(prov.get("value") or ""), re.IGNORECASE)
+        if m:
+            ages[m.group(1).lower()] = m.group(2)
+    out += plan_age_cells(ages.get("student"), ages.get("child"),
+                          "provisions (Maximum age for non-orthodontic services)")
+    covered = re.search(r"[1-9]", str(values.get("ortho_coverage") or "")) and \
+        not re.search(r"not\s*covered", str(values.get("ortho_coverage") or ""), re.IGNORECASE)
+    if covered:
+        for prov in provisions:
+            m = re.search(r"percentage\s+considered\s+at\s+initial\s+ortho\s+placement\s*:\s*(\d+(?:\.\d+)?)\s*%",
+                          str(prov.get("value") or ""), re.IGNORECASE)
+            if m and float(m.group(1)) > 0:
+                out.append({"name": ORTHO_MAX_UNIT_FIELD, "value": "%", "level": "appointment",
+                            "source": "provisions (initial ortho placement %)", "label": "$/% (ortho)"})
+                out.append({"name": ORTHO_INITIAL_FIELD, "value": f"{float(m.group(1)):g}", "level": "appointment",
+                            "source": "provisions (initial ortho placement %)",
+                            "label": "Ortho Amount or Percent Paid on Initial Install"})
+                break
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out

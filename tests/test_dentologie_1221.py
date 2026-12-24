@@ -6,11 +6,12 @@ copies under sabrina/dentologie/:
     the live form's input names (console list of 12/21, five tabs: General,
     Endodontics, Periodontics, Oral Surgery, Orthodontics);
   * the breakdown parsed by every folder, every label found;
-  * every row reads only its own code: the rows that name several codes
-    (D0220 and D0230 PA's, the D2391-D2394 downgrades CDQ1804-CDQ1807, D4910 Combined with D1110
-    CDQ1814) are never filled, nor is any confirmative (C) question but
-    Missing Tooth (Mad 12/21: every client, every carrier, where the site
-    states it);
+  * every row reads only its own code (Mad 12/21). Since 12/24 (user): the
+    rows that name several codes (D0220 and D0230 PA's) fill when the codes
+    the website gives agree, the D2391-D2394 downgrades CDQ1804-CDQ1807 and
+    D4910 Combined with D1110 CDQ1814 take their code's %, and the
+    confirmative (C) questions and Covered cells fill from what the website
+    states (tests/test_dentologie_zip_1224.py), Missing Tooth as before;
   * only the plain inputs the form has;
   * ClientID 18 routed here.
 The sheet text is tests/fixtures/dentologie_metlife_1221.txt (Dentologie's
@@ -130,12 +131,25 @@ for carrier, (export, network) in EXPORTS.items():
           [x.get("code") for x in r["grid"] if not x.get("form_labels")], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
-check("the only question filled is Missing Tooth (BOT-CDQ-007); no Covered cell",
-      {c: sorted({q["question"] for q in r["questions"]} - {"BOT-CDQ-007"})
-       + [g["code"] for g in r["grid"] if g["column"] == "covered"]
+# User 12/24: yes/no questions and Covered cells from what the website states
+# (Madhu's 12/21 build filled only Missing Tooth).
+check("12/24: questions and Covered cells only where the website states them",
+      {c: sorted((q["question"], q["value"]) for q in r["questions"] if q["question"] != "BOT-CDQ-007")
+       + sorted((g["code"], g["value"]) for g in r["grid"] if g["column"] == "covered")
        for c, r in results.items()
        if {q["question"] for q in r["questions"]} - {"BOT-CDQ-007"}
-       or any(g["column"] == "covered" for g in r["grid"])}, {})
+       or any(g["column"] == "covered" for g in r["grid"])},
+      {"aetna": [("IsPeriodonticTreatmentaCoveredBenefit?", "Yes")],
+       "delta_dental_nj": [("IsD2740Downgraded?andtowhatcode?", "No"),
+                           ("IsPeriodonticTreatmentaCoveredBenefit?", "Yes"),
+                           ("D0210", "Yes"), ("D0230", "Yes"), ("D4381", "No")],
+       "delta_dental_ri": [("BOT-CDQ-001", "Seat"), ("CDQ1804", "Yes"), ("CDQ1805", "Yes"),
+                           ("CDQ1806", "Yes"), ("CDQ1807", "Yes")],
+       "delta_toolkit": [("D4910", "Yes")],
+       "guardian": [("D0230", "Yes"), ("D4381", "No")],
+       "metlife": [("D0210", "Yes"), ("D4910", "Yes")],
+       "ucci": [("BOT-CDQ-017", "No"), ("CDQ1804", "No"), ("CDQ1805", "No"), ("CDQ1806", "No"),
+                ("CDQ1807", "No"), ("D0230", "Yes"), ("D4381", "No")]})
 check("DOES MISSING TOOTH CLAUSE APPLY? wherever the site states it (Mad 12/21)",
       {c: q["value"] for c, r in results.items() for q in r["questions"] if q["question"] == "BOT-CDQ-007"},
       {"aetna": "Yes", "cigna": "No", "delta_dental_nj": "No", "delta_dental_ri": "No", "guardian": "No",
@@ -145,10 +159,14 @@ _no_mt["plan_level_remarks"] = ["MISSING TOOTH CLAUSE DOES NOT APPLY",
                                 "Self Funded,CHLD TO 19 OR 25 IF FT STUDENT,Standard COB"]
 check("Aetna \"MISSING TOOTH CLAUSE DOES NOT APPLY\" fills No (Park Place's fix carried over)",
       [q["value"] for q in build_prefill(_no_mt, "In")["questions"] if q["question"] == "BOT-CDQ-007"], ["No"])
-MULTI = ("D0230", "CDQ1804", "CDQ1805", "CDQ1806", "CDQ1807", "CDQ1808", "CDQ1814", "BOT-CDQ-001", "BOT-CDQ-014",
-         "BOT-CDQ-017", "BOT-CDQ-019", "BOT-CDQ-020", "BOT-CDQ-021", "BOT-CDQ-022", "D8090")
-check("multi-code rows and C rows are not on the grid map, so never filled",
-      ([r for r in MULTI if r in DP.FORM_GRID], {c for c in cells if any(k[0] in MULTI for k in cells[c])}),
+# 12/24: the grouped / C rows whose input names are known are on the grid map;
+# the ones still unknown (CDQ1808, BOT-CDQ-014/019-022) are not, so never filled.
+check("12/24: D0230, CDQ1804-CDQ1807, CDQ1814, D8090 on the grid map",
+      [r for r in ("D0230", "CDQ1804", "CDQ1805", "CDQ1806", "CDQ1807", "CDQ1814", "D8090") if r not in DP.FORM_GRID],
+      [])
+UNKNOWN = ("CDQ1808", "BOT-CDQ-014", "BOT-CDQ-019", "BOT-CDQ-020", "BOT-CDQ-021", "BOT-CDQ-022")
+check("rows whose input names are unknown are not on the grid map, so never filled",
+      ([r for r in UNKNOWN if r in DP.FORM_GRID], {c for c in cells if any(k[0] in UNKNOWN for k in cells[c])}),
       ([], set()))
 check("Dependent Age Limit? (BOT-CDQ-005) is the plan's orthodontic age",
       {c: next((g["value"] for g in r["grid"] if g["code"] == "BOT-CDQ-005"), None) for c, r in results.items()},
@@ -164,10 +182,13 @@ check("Endo / Perio / Oral Surgery tab rows fill their %",
 check("D0120 / D0150 / D1110 / D0274 / D0330 / D1351: no Percentage cell on the form",
       {c for c in cells for k in cells[c] if k[1] == "percentage" and k[0] in
        ("D0120", "D0140", "D0150", "D1110", "D0274", "D0330", "D1351")}, set())
-check("family deductible, Calendar/Fiscal, IS ORTHO A COVERED BENEFIT?: never sent",
+check("family deductible, Calendar/Fiscal: never sent",
       {c for c, r in results.items() for f in r["fields"]
        if f["name"] in ("benefitsInfo.familyDeductibleMet", "insuranceDetails.calendarorfiscal",
-                        "benefitsInfo.orthoMaximumCovered", "insuranceDetails.familyDeductible")}, set())
+                        "insuranceDetails.familyDeductible")}, set())
+check("12/24: IS ORTHO A COVERED BENEFIT? from the ortho codes / maximum the website gives",
+      {c: f["value"] for c, r in results.items() for f in r["fields"] if f["name"] == "benefitsInfo.orthoMaximumCovered"},
+      {"aetna": "Yes", "delta_dental_nj": "Yes", "delta_toolkit": "No", "ucci": "Yes"})
 check("SRP: Frequency, %, Quads, History", DP.FORM_GRID["D4341"][1],
       {"frequency", "percentage", "quads", "history"})
 _tk = copy.deepcopy(EXPORTS["delta_toolkit"][0])
@@ -206,8 +227,9 @@ got = api.get("/api/prefill", params=dict(network="In", member_id="W000111222", 
 body = got.json()
 check("Fill Form with ClientID 18 → Dentologie's prefill, whatever the extension's setting",
       (got.status_code, body.get("client"), body.get("sabrina_client_id")), (200, "dentologie", 18))
-check("…and only Missing Tooth among the questions",
-      [(q["question"], q["value"]) for q in body.get("questions") or []], [("BOT-CDQ-007", "Yes")])
+check("…and Missing Tooth plus the website-stated questions (12/24)",
+      [(q["question"], q["value"]) for q in body.get("questions") or []],
+      [("BOT-CDQ-007", "Yes"), ("IsPeriodonticTreatmentaCoveredBenefit?", "Yes")])
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── EXTENSION: Dentologie's SPECIALITIES tabs ──")

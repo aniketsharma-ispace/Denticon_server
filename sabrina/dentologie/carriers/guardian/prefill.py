@@ -187,3 +187,21 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     out += _frequency_not_available(values, export)
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHAT THE WEBSITE STATES (Affinity's 12/23 readings, Dentologie 12/24)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/24 (Dentologie; Affinity 12/23): yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+# Guardian's posterior-crown answer falls back to a standard answer the page
+# doesn't state (portal._breakdown_for_sheet): not read for the form (Pearl
+# Street's 12/22).
+FORM_ONLY_SPEC = [
+    {"key": "q_crowns_downgraded", "label": "Posterior crowns downgraded", "kind": "yesno",
+     "section": "Clauses", "portal": None},
+]
