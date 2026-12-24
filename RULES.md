@@ -1590,6 +1590,7 @@ User 12/23: fix it for every client (found on Affinity's 12/23 DD INS fill repor
 - **Stored scrapes:** 333 DD INS scrapes, every client, master against this change. No new errors. The same 8 fixed-dollar fills change on each of the 11 clients; Affinity is unchanged. Examples: code and class percentages 0 → blank, Frequency NC → the stated one (2X1Year, 1X5Years, 1X24Months, ...), D1206 / D1208 / D1351 Age 0 → 19 / 14. Jefferson / Pearl Street Endo, Perio, Oral Surgery, posterior composites and crowns covered No → blank on 7 fills, Riccobene ortho covered No → blank on 1.
 - **Tests:** `tests/test_ddins_fixed_dollar_1223.py` (synthetic; all twelve clients).
 
+<<<<<<< HEAD
 # Star Toolkit Fill Form: SRP Quads blank, D2610 "Optional" is Pre-D [12/23]
 
 User 12/23. Fill Form only, Star's Toolkit only; the audit is unchanged. Code: `star_dental/carriers/delta_toolkit/prefill.py` `_tracker_rows`. Tests: `tests/test_tracker_1217_followup.py` (synthetic).
@@ -1610,3 +1611,13 @@ Reviewer 12/23: "Left blank for annual max used amount, missed to update age lim
 
 - **Yearly Max Used** (`smile_partners/carriers/delta_toolkit/portal.py` `_portal_yearly_max_paid`, so the **audit's Paid to Date changes too**): the Toolkit writes "no annual maximum" as 99,999,999.99 and still states the used and remaining amounts, so the used amount is filled (145) beside Yearly Max 99999. It was left blank.
 - **D1351 Age Limit:** 99 for "no age limitation"; on every client, see the section above.
+=======
+# Sabrina Fill Form: Star Aetna, ortho age rows from D8080 [12/23]
+
+Mad 12/23. Fill Form only, Star and Aetna only; the audit is unchanged.
+
+- **Dependent Age Limit?** is the Maximum Age on Aetna's D8080 row, in the picked network. It was the plan's non-orthodontic dependent age ("CHLD TO 26").
+- **Subscriber Age Limit?** is 99 when D8080's age is 99. Any other age leaves it blank.
+- D8080 Not Covered, without an age, or not on the page: both blank.
+- Code: `star_dental/carriers/aetna/prefill.py` `_ortho_age_rows`. Test: `tests/test_star_aetna_ortho_age_1223.py` (synthetic).
+>>>>>>> ae844b4 (Star Aetna: ortho age limits from D8080)

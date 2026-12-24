@@ -131,14 +131,42 @@ def _share_answer(rows: dict, a: str, b: str) -> str | None:
     return "Yes" if b in _shares_with(rows[a]) or a in _shares_with(rows[b]) else "No"
 
 
+def _ortho_age_rows(view: dict) -> list[dict]:
+    """
+    Subscriber / Dependent Age Limit? on the Orthodontics tab (Mad 12/23), from
+    the D8080 row's own Maximum Age in the picked network:
+      99             -> Dependent 99, Subscriber 99
+      any other (19) -> Dependent 19, Subscriber blank
+      Not Covered, no age stated or no D8080 row -> both blank
+    Always replaces the spec's reading of Dependent, which is the plan's
+    non-orthodontic dependent age ("CHLD TO 26").
+    """
+    from .rules import _aetna_row_covered, _aetna_rows
+    age = None
+    # An Out of Network table can list D8080 twice, one row without an age.
+    for row in _aetna_rows(view, "service_level_benefits"):
+        if str(row.get("procedure_code") or "").strip().upper() != "D8080" or not _aetna_row_covered(row):
+            continue
+        m = re.search(r"\d{1,3}", str(row.get("age_limit") or ""))
+        if m:
+            age = str(int(m.group(0)))
+            break
+    return [{"code": code, "column": "ageLimit", "value": value, "level": "plan",
+             "source": "service_level_benefits[D8080].age_limit", "label": label, "replace": True}
+            for code, value, label in (
+                ("DependentAgeLimit?", age, "Dependent Age Limit"),
+                ("SubscriberAgeLimit?", age if age == "99" else None, "Subscriber Age Limit"))]
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Subscriber, COB, the share-freq questions, Ortho Maximum
     Covered, Plan Type, Calendar/Fiscal Year, Day and Family Preventative /
-    Diagnostic? (the last four added 11/30 with the other carriers).
+    Diagnostic? (the last four added 11/30 with the other carriers), and the
+    two ortho age rows (12/23).
     """
     raw = _export(values)
-    out = []
+    out = _ortho_age_rows(view)
 
     relation, source = _relation(raw)
     if relation:

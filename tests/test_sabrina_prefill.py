@@ -1034,7 +1034,8 @@ check("Star: Ortho Maximum Covered is a form field, not a grid question (11/30)"
       field(r_star, "benefitsInfo.orthoMaximumCovered"), "Lifetime")
 check("Star: Seat Date in Star's words (Seat)",
       next(q["value"] for q in r_star["questions"] if q["question"] == "Aremajorpaidatpreporseatdate?"), "Seat")
-check("Star: Orthodontics' Dependent Age Limit? row", cell(r_star, "DependentAgeLimit?", "ageLimit"), "26")
+check("Star: Orthodontics' Dependent Age Limit? is D8080's age, not the plan's 26 (Aetna, 12/23)",
+      cell(r_star, "DependentAgeLimit?", "ageLimit"), None)
 check("Star: no Quads column (Smile's D4341 quads)", cell(r_star, "D4341", "quads"), None)
 check("Star: bitewings row also tried by its label",
       next(g.get("aliases") for g in r_star["grid"] if g["code"] == "D0274"),
