@@ -107,10 +107,10 @@ NOT_COVERED = [proc("D1206", False), proc("D1208", False), proc("D1351", False)]
 COVERED = [proc("D1206", True, "0%", "Once Per Calendar Year"), proc("D1208", True, "0%", "Once Per Calendar Year"),
            proc("D1351", True, "0%", "Once Per 36 Consecutive Months")]
 AGES = (("D1206", "ageLimit"), ("D1208", "ageLimit"), ("D1351", "ageLimit"))
-# Sealant D1351 "Exclude after age 13": Star fills 14, the next age (BPO
-# 12/24, Prod appt 547573); Star's fluoride D1206 / D1208 keep 18. Jefferson
-# Cigna (user 12/24): fluoride "Exclude after age 18" → 19, sealant 13 → 14.
-STATED = {"Star": ["18", "18", "14"], "Jefferson": ["19", "19", "14"]}
+# "Exclude after age N" → N + 1 on Star Cigna only (user 12/24): fluoride
+# D1206 / D1208 18 → 19, sealant D1351 13 → 14 (Prod appt 547573). Jefferson
+# Cigna keeps the stated age: fluoride 18, sealant 13.
+STATED = {"Star": ["19", "19", "14"], "Jefferson": ["18", "18", "13"]}
 for client, build in (("Star", star), ("Jefferson", jefferson)):
     for lookup, procs in (("lookup Not Covered", NOT_COVERED), ("lookup covered", COVERED)):
         g = grid(build, export(procs))
@@ -127,14 +127,20 @@ from sabrina.star_dental.prefill import _age_limit as star_age   # noqa: E402
 check("Star sealant (next_age): 'Exclude after age 13' → 14, 'after age 15' → 16 (appt 547573)",
       [star_age("Exclude after age 13", next_age=True), star_age("exclude after age 15", next_age=True)],
       ["14", "16"])
-check("Star, any other age cell: 'Exclude after age 18' stays 18, 'after age 13' stays 13",
+check("Star, without next_age (not Cigna's D1206 / D1208 / D1351): 'Exclude after age 18' stays 18",
       [star_age("Exclude after age 18"), star_age("Exclude after age 13")], ["18", "13"])
 check("Star sealant: plain numbers and other wordings unchanged ('up to age 19' 19, '14' 14, '0-18' 18)",
       [star_age(v, next_age=True) for v in ("Covered up to age 19", "14", "0-18")], ["19", "14", "18"])
 _k = export([proc("D1206", True, "0%", "Once Per Calendar Year"), proc("D1208", True, "0%", "Once Per Calendar Year"),
              proc("D1351", True, "0%", "Once Per 36 Consecutive Months")], sealant_age="Exclude after age 15")
-check("Star, fluoride 'after age 18' + sealant 'after age 15' → 18 / 18 / 16",
-      [grid(star, _k).get(k) for k in AGES], ["18", "18", "16"])
+check("Star, fluoride 'after age 18' + sealant 'after age 15' → 19 / 19 / 16",
+      [grid(star, _k).get(k) for k in AGES], ["19", "19", "16"])
+check("Jefferson, the same export → 18 / 18 / 15 (stated, unchanged)",
+      [grid(jefferson, _k).get(k) for k in AGES], ["18", "18", "15"])
+from sabrina.star_dental.prefill import _form_value as star_form_value   # noqa: E402
+check("Star: N + 1 only with carrier cigna (another carrier's 'Exclude after age 18' stays 18)",
+      [star_form_value("d1208__age", "age", "age", "Exclude after age 18", None, c)
+       for c in ("cigna", "metlife", None)], ["19", "18", "18"])
 
 print("── 3. ORTHO AGE A NUMBER, ORTHO COVERED → SUBSCRIBER BLANK, NOT 0 (appt 441252) ──")
 ORTHO = [proc("D8080", True, "50%"), proc("D8090", True, "50%")]

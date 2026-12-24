@@ -525,17 +525,19 @@ def _frequency(value, vocab=None) -> str | None:
     return text
 
 
-# Age cells where Cigna's "Exclude after age N" fills the next age, N + 1:
-# D1351 sealant only (BPO 12/24, Prod appt 547573: "Exclude after age 13",
-# update 14). Fluoride D1206 / D1208 keep the stated age (user 12/24).
-_NEXT_AGE_KEYS = {"d1351__age"}
+# Age cells where Cigna's "Exclude after age N" fills the next age, N + 1,
+# Star Cigna only: sealant D1351 (BPO 12/24, Prod appt 547573: "Exclude after
+# age 13", update 14) and, since user 12/24, fluoride D1206 / D1208 too
+# ("Exclude after age 18" → 19). Jefferson Cigna keeps the stated age.
+_NEXT_AGE_KEYS = {"d1351__age", "d1206__age", "d1208__age"}
 
 
 def _age_limit(value, next_age: bool = False) -> str | None:
     """
     An age-limit input: '14'. Cigna states it as 'Exclude after age 18'.
 
-    `next_age` (D1351 only, _NEXT_AGE_KEYS): "Exclude after age 13" → 14.
+    `next_age` (Star Cigna D1351 / D1206 / D1208, _NEXT_AGE_KEYS): "Exclude
+    after age 13" → 14, "Exclude after age 18" → 19.
     """
     text = str(value).strip()
     if re.fullmatch(r"\d+|STR|Pre-D", text):
@@ -579,7 +581,8 @@ def _cob_option(value) -> str | None:
                  if re.search(pattern, text, re.IGNORECASE)), None)
 
 
-def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None) -> str | None:
+def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None,
+                carrier: str | None = None) -> str | None:
     """A portal value rewritten for its Fill Form input, or None to leave it empty."""
     if spec_key == "cob":
         return _cob_option(value)
@@ -588,7 +591,7 @@ def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None)
     if aspect == "freq":
         return _frequency(value, vocab)
     if aspect == "age":
-        return _age_limit(value, next_age=spec_key in _NEXT_AGE_KEYS)
+        return _age_limit(value, next_age=carrier == "cigna" and spec_key in _NEXT_AGE_KEYS)
     if aspect == "pct":
         return _pct_option(value)
     if kind == "money":
@@ -737,7 +740,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 except Exception:      # the shared reading below still applies
                     value = None
             if value is None:
-                value = _form_value(key, field["kind"], aspect, raw, vocab)
+                value = _form_value(key, field["kind"], aspect, raw, vocab, carrier)
             if value is not None:
                 item = {"code": code, "column": column, "value": value,
                         # History changes every visit; the rest is the plan's.
