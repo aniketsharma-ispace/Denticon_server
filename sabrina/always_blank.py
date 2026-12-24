@@ -1,5 +1,5 @@
 """
-Cells left blank on every client's Fill Form, whatever the carrier, the
+Cells left blank on every client's Fill Form, whatever the client, the
 network or the appointment.
 
   * D8090 · Age ("Is D8090 Comprehensive orthodontic treatment of the adult
@@ -8,10 +8,19 @@ network or the appointment.
     already on a form stayed, since the panel never overwrites a value it
     didn't write.
 
-apply(result) drops the cell from the prefill's grid and lists it under
+  * Delta Dental INS only: Frequency of D1206, D1208, D1351, D1510 and D1516.
+    User 12/24: the website shows no frequency for them. Not sent, but not
+    listed under `clear`: a frequency the form already holds stays. A Not
+    Covered code keeps NC, which is not a frequency read off the website.
+
+apply(result) drops the D8090 cell from the prefill's grid and lists it under
 `clear`, so the panel also empties a value the form already holds (as for
 Jefferson Cigna's Is this for Bruxism Only?).
 """
+
+# DD INS is the `delta_dental` carrier folder; DD MO, NJ, RI and the Toolkit
+# have their own.
+_DD_INS_NO_FREQUENCY = {"D1206", "D1208", "D1351", "D1510", "D1516"}
 
 ALWAYS_BLANK_CELLS = {
     ("D8090", "ageLimit"): "Is D8090 Comprehensive orthodontic treatment of the adult dentition a covered benefit? · Age",
@@ -35,6 +44,9 @@ def apply(result: dict) -> dict:
         if row.get("aliases"):
             item["aliases"] = row["aliases"]
         clear.append(item)
+    if result.get("carrier") == "delta_dental":
+        grid = [g for g in grid if not (g.get("code") in _DD_INS_NO_FREQUENCY and g.get("column") == "frequency"
+                                        and g.get("value") != "NC")]
     result["grid"] = grid
     result["clear"] = clear
     return result

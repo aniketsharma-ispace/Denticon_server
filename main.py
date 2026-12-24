@@ -606,7 +606,7 @@ def _prefill_module(client):
 
 
 def _build_prefill(prefill, portal_data, network):
-    """A client's prefill, with the cells every client leaves blank (D8090 Age, 12/23)."""
+    """A client's prefill, with the cells every client leaves blank (D8090 Age, 12/23; DD INS frequencies, 12/24)."""
     return always_blank.apply(prefill.build_prefill(portal_data, network))
 
 
