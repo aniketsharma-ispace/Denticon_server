@@ -1646,3 +1646,91 @@ Web Extension Tracker, Apps 404754, 401553, 405125 (D1510 filled 1XLifetime / 1X
 Web Extension Tracker, App 397792 (Currently Eligible): Family Met Amount filled 0 instead of 25. Smile's Toolkit only (`smile_partners/portals/delta_toolkit.py`), read in the portal reading, so **the audit's family Paid to Date changes too**. Test: `tests/test_smile_toolkit_family_met_1224.py` (synthetic).
 
 - **Rule:** where the website lists only an individual deductible (family $0 / $0) and the family one is three times it, the family amount met is the individual's ($25 of $25 -> family 75, met 25), as on Smile's DD INS and DD RI. A family deductible the website states keeps its own amount met, $0 included.
+
+# Park Place Dental (ClientID 27): yes/no rows from what the website states; unstated ortho amounts 0; grouped rows when the codes agree; Toolkit implants 1X5Years [12/24]
+
+User 12/24, from the 12/24 Park Place fill-report zip (Aetna, Cigna, DD NJ, Toolkit, UCCI). The user chose, for every Park Place carrier:
+- the Covered-column (C) rows fill "from what the website states", as Willis / Affinity (12/23) and Pearl Street (12/22). This reverses Madhu's 12/21 blank rule **for Park Place**;
+- unstated ortho amounts are 0, as on Smile;
+- rows naming several codes fill when the codes the website gives agree, as Chord (12/23);
+- the Toolkit implants frequency comes from the website's implants line (**Park Place only**).
+
+DD RI also gets the family deductible as 3 × individual, with a $0 deductible reading Met? Yes. A row the website doesn't state stays blank. This is Fill Form only; the audit reads none of these rows.
+
+Code:
+- `sabrina/park_dental/prefill.py`: `WEBSITE_QUESTIONS`, `_RANGE_ROWS`, `_range_cells`, `_website_answers`, `ZERO_IS_MET_CARRIERS`.
+- Each carrier's own reading: `sabrina/park_dental/carriers/<carrier>/prefill.py` (`_website_questions_1223`), ported from Willis 127e11d.
+
+Tests: `tests/test_park_zip_1224.py` (synthetic). Madhu's `tests/test_park_place_1221.py` blank-rule checks are updated.
+
+- **Ortho amounts:** ORTHO MAXIMUM $ / ORTHO USED / ORTHODONTICS DED AMOUNT $ / ORTHO DED MET AMOUNT that the website doesn't give → 0, on every carrier. This is Willis's port, including Cigna's "4,7" class record read as the ortho maximum. A stated amount is kept.
+  - **DD NJ:** the All Networks dialog lists covered classes only. When the Eligible Benefits table says "Orthodontics … Not A Covered Benefit", a blank ortho maximum / used now reads 0 (`_ortho_not_covered_benefit`). A maximum the website does state, such as "$1,500.00 max" on 2 stored scrapes, is kept.
+  - Guardian is as Smile (blank).
+- **Rows naming several codes** ("D7310,D7311,D7320,D7321", "D7953/D6104", "D7961/D7962"; percentage only):
+  - filled when every listed code the website gives has the same %, with Not Covered read as 0;
+  - a code the website doesn't give is passed over;
+  - codes that differ leave the row blank.
+  - Each code is read by its own `rng_<code>` spec row. The code's own cell is never sent.
+- **Ortho Coverage %:** the D8080 % cell.
+- **D1351 Sealants · History:** a new row in the FORM_ONLY_SPEC (the Excel's Park Dental tab has no History tick on D1351, so the audit is unchanged). It takes the carrier's history reading: NH where the website gives no date (Cigna, DD NJ, Toolkit, UCCI and the Smile-rule carriers), or the website's dates.
+- **Crowns Pay On:** the paid-on date the website gives. Seat / Completion / delivery → "Seat", Prep → "Prep" (the breakdown's values). This covers DD RI, DD NJ ("paid upon Completion Date"), MetLife and Toolkit ("seat/delivery date").
+- **D2391 Composite Fillings downgraded to Amalgam:**
+  - first, the carrier's posterior-composite reading;
+  - else D2391's downgrade / alternate-benefit wording → Yes;
+  - D2391 listed with a % and no such wording → No.
+  - Cigna keeps its existing rule: the alternate-benefit phrase on a covered code → Yes.
+- **D4346 / D4355 Share Freq, D4910 Shares frequency with Prophy?, D9110 share freq with other exams:** read from the codes' limitations, either naming each other or sharing one group limit:
+  - D4346 against D1110 / D1120 / D4910;
+  - D4355 against D1110 / D1120 / D4346 / D4910;
+  - D4910 against D1110 / D1120;
+  - D9110 against D0120 / D0140 / D0150.
+  - Sources: Aetna's shared-frequency column (D4910 only against D1110; both covered and neither lists the other → No, as Aetna's shared reading does), DD NJ "Similar Procedures", the DD INS / Toolkit / UCCI wording, DD RI's benefit lines (same line → Yes, separate → No), and MetLife's Cleanings provision.
+  - Toolkit D4910 is also Yes when its history equals D1110's.
+- **Ortho Payment Timing:** the website's stated timing, only when D8080 is covered.
+- **Toolkit D6057 / D6058 frequency:** read from the website's "Implants and/or the restorations are payable once per tooth per five-year period" line → 1X5Years (or 1X7Years etc. as stated). Before, this was Smile's 12/03 "Frequency not available"; Smile and every other client keep that rule. The reading is in `portals/delta_toolkit.py`, so Park Place's Toolkit audit (D6058 is in its spec) reads it too. Willis's D5130 / D6740 phrases came with the port; they have no effect here, since neither code is on Park Place's form or spec.
+- **DD NJ plan year:** no stated benefit period and every frequency "Per Calendar Year" → Calendar, January (as Willis).
+- **FAMILY DEDUCTIBLE:$ (DD RI):** 3 × the individual deductible when the website lists only an individual one, as Smile's DD RI. A $0 individual or family deductible reads Met? Yes on DD RI (`ZERO_IS_MET_CARRIERS`), as Willis / Affinity.
+- **Kept, though the fill reports disagree:**
+  - form values the panel keeps (UCCI D9110 %, D1351 age, NAL/99);
+  - the D0210 / D0330 shared-history date (Toolkit; Smile / Star fill NH);
+  - Not Covered age limits stay blank (DD NJ D1208 / D1351 / ortho age "Not Covered"; age 0 only on Smile-rule carriers).
+- **Left blank:**
+  - ORTHO MAXIMUM COVERED: the BPO breakdown shows "0", the engine offers Lifetime / Yearly, and the input type is unconfirmed;
+  - COB where unstated;
+  - SRP Quads;
+  - D5510 (not in the portals' code lists);
+  - share rows where no limit is stated (Toolkit);
+  - Aetna's plan year, yearly maximum, histories and ages (not in the Aetna export).
+- **Form input names:** only Missing Tooth and Preventative in Yearly Max are known on Park Place's form. The other rows go out under their label without spaces, for the panel's label search: CrownsPayOn, D2391CompositeFillingsdowngradedtoAmalgam, D4346GingivalTherapy-ShareFreq?, D4355DebridementShareFreq, D4910SharesfrequencywithProphy?, D9110sharefreqwith/otherexams?, OrthoPaymentTiming, plus the grouped rows and OrthoCoverage by Madhu's row names. Ortho Payment Timing option values other than "Quarterly" are unconfirmed: Monthly, Yearly, Semi Yearly, One Time.
+- **Stored scrapes** (2,680, Park Place engine, master vs this change):
+  - No new errors: Guardian 13 on both.
+  - Fills changed: Cigna 1,155, Aetna 386, DD INS 367, MetLife 358, Toolkit 208, UCCI 60, DD NJ 55, DD MO 49, DD RI 27, Guardian 2.
+  - Ortho deductible / met blank → 0: Cigna 1,097, Aetna 383, DD INS 340, Toolkit 203.
+  - Ortho Coverage % cells on almost every scrape. D1351 history (mostly NH) on every carrier.
+  - Toolkit D6058 "Frequency not available" → 1X5Years ×133, 1X7Years ×19, 1X8Years ×6, 1X10Years ×2.
+  - DD RI family deductible on 14 (150 ×7, 0 ×7), with Met? (No 7, Yes 7).
+  - DD NJ ortho maximum 0 on 28 (blank before) and Calendar / January on 6.
+
+# Dentologie (ClientID 18): the 12/24 fill reports — yes/no rows from the website, ortho amounts 0, grouped rows when the codes agree, Toolkit implants 1X5Years [12/24]
+
+User 12/24, on the 8-carrier Dentologie zip (Aetna, Cigna, DD INS, DD MO, DD NJ, DD RI, Toolkit, UCCI): (1) the yes/no (C) rows and Covered cells fill from what each carrier's website states, as Pearl Street / Willis / Affinity since 12/22-23, reversing Madhu's 12/21 blank rule for Dentologie; a row the website doesn't state stays blank; (2) unstated ortho amounts are 0 like Smile (Marquee cbb1272, as ported to Affinity / Willis); (3) the grouped row "PAs - D0220 and D0230" fills when the codes the website gives agree, else blank (Chord's 12/23 rule); (4) Toolkit D6057 / D6058 read the website's implants line ("Implants and/or the restorations are payable once per tooth per five-year period" → 1X5Years), not Smile's 12/03 "Frequency not available" — Dentologie only. Also DD RI: a $0 deductible reads Met? Yes (as Willis / Affinity; Dentologie's form has no family deductible inputs, so the 3 x individual family amount never reaches it). Affinity's 12/23 carrier readings were ported as is (Dentologie's carrier files were Affinity's pre-12/23 copies). Fill Form only, except the DD RI family deductible, which the audit reads too. Code: `sabrina/dentologie/prefill.py` (`_website_answers`, `_prep_or_seat`, `_downgrade_answer`, `_shares_answer`, `pre_molars_covered`, `subscriber_age_cell`, `plan_age_cells`), each carrier's `_fill_report_1223` in `sabrina/dentologie/carriers/<carrier>/prefill.py`, `portals/delta_toolkit.py` (D5120 / D6250 / D6057 / D6058 phrases). Tests: `tests/test_dentologie_zip_1224.py` (synthetic); Madhu's `tests/test_dentologie_1221.py` blank checks updated to this rule.
+
+- **Ortho amounts:** LIFETIME MAXIMUM $, ORTHO USED, ORTHODONTICS DED AMOUNT $ and ORTHO DED MET AMOUNT the website doesn't give fill 0 on every carrier, as Smile's readers do (DD INS: 0 when ortho is stated Not Covered or the only lifetime maximum is another class's; a DD INS export with no ortho row at all stays blank, as on Smile). DD RI via Affinity's DD RI prefill: also NC frequency on NOT COVERED codes, 0% on LOOKUP UNAVAILABLE codes whose frequency reads NC (e.g. D3220).
+- **Yes/No rows (engine, every carrier):**
+  - Are major paid at prep or seat date? (BOT-CDQ-001): the paid-on date → Prep / Seat ("Completion" / "Delivery" → Seat); MetLife: blank when Major is not covered (Smile's 12/08 rule).
+  - IS ORTHO A COVERED BENEFIT? (benefitsInfo.orthoMaximumCovered) Yes / No only: an ortho code above 0% or an ortho maximum above $0 → Yes, every stated ortho code Not Covered / 0 → No.
+  - Is D8090 Comprehensive orthodontic treatment of the adult dentition a covered benefit? (D8090 row): D8090's %.
+  - PAs - D0220 and D0230 (D0230 row): % and Yes / No when D0220 and D0230, as the website gives them, agree; a code it doesn't give is ignored; if they differ, blank.
+  - D2391-D2394 downgraded to D2140-D2161? (CDQ1804-CDQ1807): the code's %; Yes / No from the posterior-composite reading, else the code's own downgrade wording.
+  - Is D2740 Downgraded? and to what code?: the posterior-crown reading, else D2740's / D2752's downgrade wording (Amount cell not filled).
+  - D4910 Combined with D1110? (CDQ1814): D4910's %; Yes / No from a carrier's own sharing answer, else D4910's and D1110's limitations naming each other.
+  - D0210 / D4381 / D4910 covered benefit? cells: each code's %.
+  - Pre-Molars Covered? (BOT-CDQ-017): D1351's limitation ("first and second permanent molars only" → No).
+  - Is Endodontic / Periodontic Treatment / Oral Surgery a Covered Benefit? (tab questions): from D3220/D3320/D3330, D4260/D4266/D4277/D4341, D7140/D7210/D7220/D7241. On a DD INS fixed-dollar plan a No read only from Not Covered codes beside dollar allowances is dropped.
+  - Missing Tooth as before (Madhu 12/21).
+- **Carrier readings (Affinity's 12/23, ported):** DD INS INS PLAN NAME (primary_patient.plan), Student / Dependent ages from the provisions, Subscriber Age NAL for adult ortho with no age limit; DD MO INS PLAN NAME (plan_name as printed), Student age, Subscriber Age from ortho_age; DD NJ Student / Dependent ages, Subscriber Age (one ortho age, none → NAL), Xray_Bitewings from the Bitewing X-Rays class when D0274 reads "0x … Alternate benefit applies"; DD RI Sealants (Pre-Molars) from the Sealants line, Dependent age, Subscriber Age NAL from the scraper's 99 with ortho paid; Toolkit INS PLAN NAME (product), PRE-AUTH REQUIRED? ("not required, but recommended" → Suggested), Prep / Seat, Student / Dependent / Subscriber ages, composites No from "Composite resin … on a posterior tooth is not covered", Partials (D5120) from the dentures line and Bridges (D6250) from the bridgework line; UCCI INS PLAN NAME = the group (UCCI prints no plan name), D4910 sharing, D1351, Subscriber Age; Aetna / Cigna downgrade and sharing rows from their own fields; MetLife as Affinity.
+- **New form rows:** PAs - D0220 and D0230 (D0230: % + Yes/No), CDQ1804-CDQ1807 (% + Yes/No), CDQ1814 (% + Yes/No), D8090 (Yes/No), the Yes/No cells of D0210 / D4381 / D4910. Fields: INS PLAN NAME, PRE-AUTH REQUIRED?, IS ORTHO A COVERED BENEFIT?. Questions: BOT-CDQ-001 (Prep / Seat), BOT-CDQ-017 (Pre-Molars), Is D2740 Downgraded?, the three Covered Benefit tab questions. Input names not known on Dentologie's form (the D2740 question, the tab questions) go out with their label patterns for the panel's label search; the first real fill report shows whether any fails to land. CDQ1808 and BOT-CDQ-014/019-022 stay off the map (unknown).
+- **Kept against a report (team rules):** kept form values; NH on Smile-rule carriers only (Aetna D1351 / D1208 / D9310 History stay blank); D0210 / D0330 shared frequency and history; DD NJ Not Covered codes' age stays blank (not a Smile-rule carrier; report: "Not Covered"); DD INS ORTHODONTICS DED AMOUNT 0 when the plan's general deductible merely lists Orthodontics among its treatment types (team rule 11-04: only a deductible standing for orthodontics is the ortho deductible; report: 50 / 50); DD MO / Toolkit Dependent Age Limit? 0 and Coverage 0 when the ortho codes are Not Covered / unlisted (Smile's rule); UCCI past-age D8090 blank.
+- **Left blank (not stated / not decided):** D2391-D2394 downgrade Yes/No where the carrier gives no downgrade wording (DD MO always, Aetna on this export; DD MO report: "likely No"); D4910 Combined with D1110 Yes/No on DD MO / Toolkit (website doesn't say); INS PLAN NAME on DD NJ ("PPO Plus Premier" is the network; Affinity's 12/23 decision; report asks for it), DD RI, MetLife, Aetna, Cigna; Is D2740 Downgraded · Amount; Medical EOB, bruxism, SRP Quads (no decision; Smile's 4 not used), PRE-AUTHORIZE OVER $, $/%.
+- **DD RI Kensington Hatcher (12/23 export):** every code lookup reads NOT COVERED while the benefit table pays the classes — a scraper failure. Not derived from the benefit table; the code-based answers (Endo / Perio / Oral Surgery No, D0230 0 / No, composites 0 / No) follow the failed lookups until the patient is re-scraped.
+- **Stored scrapes** (2,681, Dentologie engine, master bbe71bc vs this change): no new errors (13 before and after). Blanks filled: yes/no questions on 2,654 fills, Covered / downgrade / sharing cells 2,649, grouped / downgrade % 2,641, IS ORTHO A COVERED BENEFIT? 2,646, ortho amounts 0 on 2,177, INS PLAN NAME 668, plan / subscriber ages 670, PRE-AUTH REQUIRED? 208 (Toolkit), DD RI Met? Yes 7. Values that change: Toolkit D5120 "Frequency not available" → the dentures line on 173 fills (1X5Years 148, 1X7Years 18, 1X8Years 5, 1X10Years 2), D6057 / D6058 → the implants line on 164 / 162 (1X5Years 133), D6250 → the bridgework line on 21; DD NJ D0274 0X1Year → 1X1Year on 2. No other client changes.
