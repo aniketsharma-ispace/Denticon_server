@@ -113,8 +113,9 @@ AMOUNTS = ("insuranceDetails.individualDeductible", "benefitsInfo.individualMetA
 print("── COVERED CODE, NO AGE STATED → 99 ──")
 f, g, q = fill(export())
 check("D1351 (D0120's %, no age in Frequency & Limitations) → 99", g.get(("D1351", "ageLimit")), "99")
-check("D1208 keeps its stated 18", g.get(("D1208", "ageLimit")), "18")
-check("D1206 keeps D1208's stated 18", g.get(("D1206", "ageLimit")), "18")
+# "Exclude after age 18" → 19 on Jefferson Cigna since 12/24 (user); D2991 keeps its number.
+check("D1208 'Exclude after age 18' → 19", g.get(("D1208", "ageLimit")), "19")
+check("D1206 reads D1208's 'Exclude after age 18' → 19", g.get(("D1206", "ageLimit")), "19")
 check("D1354 → 99", g.get(("D1354", "ageLimit")), "99")
 check("D2991 keeps its stated 15", g.get(("D2991", "ageLimit")), "15")
 check("D8090 covered → 99", g.get(("D8090", "ageLimit")), "99")
@@ -173,8 +174,8 @@ check("failed lookups → D0120's 100%",
       [gf.get((c, "percentage")) for c in ("D1206", "D1208", "D1351")], ["100%", "100%", "100%"])
 check("failed lookups → the Frequency & Limitations limit (D1208, D1351)",
       [gf.get((c, "frequency")) for c in ("D1208", "D1351")], ["1X1Year", "1X36Months"])
-check("failed lookups → D1208's stated 18, D1351 none stated → 99",
-      [gf.get((c, "ageLimit")) for c in ("D1208", "D1351")], ["18", "99"])
+check("failed lookups → D1208's 'Exclude after age 18' → 19, D1351 none stated → 99",
+      [gf.get((c, "ageLimit")) for c in ("D1208", "D1351")], ["19", "99"])
 _missing = export()
 _missing["procedures"]["results"] = [r for r in _missing["procedures"]["results"]
                                      if r["procedure_code"] not in ("D1206", "D1208", "D1351")]

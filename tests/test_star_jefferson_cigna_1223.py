@@ -108,9 +108,9 @@ COVERED = [proc("D1206", True, "0%", "Once Per Calendar Year"), proc("D1208", Tr
            proc("D1351", True, "0%", "Once Per 36 Consecutive Months")]
 AGES = (("D1206", "ageLimit"), ("D1208", "ageLimit"), ("D1351", "ageLimit"))
 # Sealant D1351 "Exclude after age 13": Star fills 14, the next age (BPO
-# 12/24, Prod appt 547573); fluoride D1206 / D1208 keep 18. Jefferson keeps
-# the stated numbers.
-STATED = {"Star": ["18", "18", "14"], "Jefferson": ["18", "18", "13"]}
+# 12/24, Prod appt 547573); Star's fluoride D1206 / D1208 keep 18. Jefferson
+# Cigna (user 12/24): fluoride "Exclude after age 18" → 19, sealant 13 → 14.
+STATED = {"Star": ["18", "18", "14"], "Jefferson": ["19", "19", "14"]}
 for client, build in (("Star", star), ("Jefferson", jefferson)):
     for lookup, procs in (("lookup Not Covered", NOT_COVERED), ("lookup covered", COVERED)):
         g = grid(build, export(procs))

@@ -1561,6 +1561,8 @@ Fill Form only; the audit is unchanged. Checked against the 12/23 exports: 2 fro
 
 # Sabrina Fill Form: Star Dental, BPO tracker of 12/24
 
+- **Jefferson Cigna: fluoride and sealant "Exclude after age N" → N + 1** (user 12/24: "Topical Fluoride — Exclude after age 18" → 19). D1206 / D1208 18 → 19 and D1351 13 → 14 (as Star's sealant). Other wordings, plain numbers and the 99 default (no age stated) are kept. Star keeps its own rule: sealant only, fluoride stays 18. Code: `jefferson/carriers/cigna/prefill.py` `_NEXT_AGE_CODES` in `bpo_blanks`.
+
 - **Yearly Max 99999 when not available, Jefferson and Star Cigna** (appt 441252: "If Yearly Maximum is not available or unlimited, need to update 99999"). 99999 whenever no amount is stated: no maximum on the website, "Unlimited" / "No Maximum", N/A, and now also an export with no maximum data at all (left blank before). A stated amount is kept; a stated $0.00 stays 0.
 - **Prep / Seat blank when Major is not covered, Jefferson and Star Cigna** (appt 441252). Blank when D2740 is Not Covered (NC / 0%, since 12/22), and now also when D2740 wasn't looked up and Cigna's coinsurance table has the member paying 100% of Major Restorative. D2740's own answer wins over the class. Star: "Are major paid at prep or seat date?" (`star_dental/prefill.py` `_cigna_major_class_not_covered`); Jefferson: "Are Major Services Paid on Prep?" / "-or- Seat?" (`bpo_blanks`).
 
