@@ -7,11 +7,12 @@ Clients Excel:
   * the Fill Form prefill for every carrier, onto Park Place's rows only, by
     the live form's input names (console list of 12/21: one grid, rows by
     code, the Yes/No questions in its Covered column);
-  * every row reads only its own code: rows that name several codes
-    ("D7310,D7311,D7320,D7321", "D7953/D6104", "D7961/D7962") are never
-    filled, nor is any confirmative (C) question but Missing Tooth (Mad 12/21:
-    every client, every carrier, where the site states it) and Preventative
-    Included in Yearly Max (Mad 12/21), nor Ortho Coverage (no code, marked C);
+  * every row reads only its own code; since 12/24 (user, fill reports) the
+    rows that name several codes ("D7310,D7311,D7320,D7321", "D7953/D6104",
+    "D7961/D7962") fill only when their codes agree, Ortho Coverage from
+    D8080's %, and the confirmative (C) questions from what the website
+    states (Missing Tooth and Preventative Included in Yearly Max since Mad
+    12/21; the rest tests/test_park_zip_1224.py);
   * the audit still running, and ClientID 27 routed here.
 The sheet text is tests/fixtures/park_place_ucci_1221.txt, with the patient's
 details replaced.
