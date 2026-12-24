@@ -1830,7 +1830,9 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
     # Family deductible $0 under an individual deductible (user 12/10, App
     # 360590: individual $30, family $0): the family deductible is three times
     # the individual one, as Star's Toolkit reads it. It replaces 12/09's blank.
-    # The family amount used is kept as exported. A missing family amount is
+    # What is met toward the individual deductible is met toward the family one
+    # too (12/24, App 397792: $25 met, family filled 0), as on DD INS and DD RI;
+    # a family amount used that the export states is kept. A missing family amount is
     # not made up, and a plan with no deductible keeps $0.
     family_deductible_derived = False
     if _is_zero(ded_family.get("amount")):
@@ -1840,11 +1842,13 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
             individual_amount = None
         if individual_amount and individual_amount > 0:
             family_total = round(individual_amount * 3, 2)
+            ded_family = dict(ded_family)
+            if _is_zero(ded_family.get("used")) and ded_individual.get("used") is not None:
+                ded_family["used"] = ded_individual["used"]
             try:
                 used_amount = float(ded_family.get("used")) if ded_family.get("used") is not None else None
             except (TypeError, ValueError):
                 used_amount = None
-            ded_family = dict(ded_family)
             ded_family["amount"] = family_total
             ded_family["remaining"] = (max(round(family_total - used_amount, 2), 0.0)
                                        if used_amount is not None else family_total)

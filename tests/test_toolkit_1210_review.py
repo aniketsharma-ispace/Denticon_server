@@ -119,7 +119,8 @@ def _financials(ded_ind, ded_fam):
 
 def test_family_deductible_three_times_individual():
     fam = _financials((30, 30), (0, 0))["deductible_fam"]
-    assert (fam["total"], fam["used"], fam["remaining"]) == ("$90.00", "$0.00", "$90.00")
+    # Met as the individual deductible since 12/24 (App 397792); $0 before.
+    assert (fam["total"], fam["used"], fam["remaining"]) == ("$90.00", "$30.00", "$60.00")
 
 
 def test_family_deductible_stated_or_no_deductible_unchanged():
