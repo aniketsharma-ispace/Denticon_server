@@ -220,7 +220,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Family deductible $0 under an individual deductible: three times the
     # individual one, read in the portal reading (user 12/10, App 360590; it
-    # replaces 12/09's blank), so the audit and the Fill Form agree.
+    # replaces 12/09's blank), so the audit and the Fill Form agree. Its met
+    # amount is the individual one's (12/24, App 397792).
 
     # Ortho Used Amount above the ortho maximum (12/09, user: used 2000 under a
     # 1500 maximum, remaining 0): the maximum. Sabrina refuses a used amount

@@ -112,6 +112,57 @@ def _frequency_not_available(values: dict) -> list[dict]:
     return out
 
 
+# ── Frequency the website hides (12/24, Apps 404754, 401553, 405125) ────────
+# Since 12/23 a code the patient cannot use ("This procedure is covered only
+# for: Dependents Only.") shows that sentence in place of its limitation. QA
+# then takes the frequency from the website's Download summary PDF; where that
+# doesn't list the code, or only says "Limitations apply", it is "Frequency not
+# available". Fill Form only: the plan's own limit stays in the export.
+
+def _age_on(born: date, day: date) -> int:
+    return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+
+def _hidden_by_age(raw: dict, entry: dict) -> bool:
+    """The patient is past every age band of the code ("Child up to and not including age 14")."""
+    fields = (raw.get("primary_patient") or {}).get("static_fields") or {}
+    born = _parse_date(fields.get("Date of birth"))
+    if not born:
+        return False
+    age = _age_on(born, _parse_date(str(raw.get("timestamp") or "")[:10]) or date.today())
+    limits = [re.search(r"not\s+including\s+age\s+(\d{1,2})", str(r.get("age_limits") or ""), re.IGNORECASE)
+              for r in entry.get("rows") or [] if isinstance(r, dict)]
+    return bool(limits) and all(m and age >= int(m.group(1)) for m in limits)
+
+
+def _website_shows_no_frequency(raw: dict, entry: dict) -> bool:
+    if "not_applicable_reason" not in entry:
+        # An extension before 1.106 doesn't export what the website shows. D1510
+        # is never on the summary, so the patient's age answers for it alone.
+        return entry.get("code") == "D1510" and _hidden_by_age(raw, entry)
+    return (bool(entry["not_applicable_reason"])
+            and entry.get("summary_limitation") in (None, "", "Limitations apply"))
+
+
+def _hidden_frequencies(raw: dict, values: dict) -> list[dict]:
+    from importlib import import_module
+    entries = {str(e.get("code") or "").upper(): e
+               for e in (raw.get("tabs") or {}).get("benefits_search") or [] if isinstance(e, dict)}
+    out = []
+    for field in import_module(f"{__package__}.spec")._SPEC:
+        key, src = field["key"], field.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
+            continue
+        if not str(values.get(f"{key}__freq") or "").strip() or not _covered(values.get(key)):
+            continue
+        code = str(src[1]).upper()
+        if code in entries and _website_shows_no_frequency(raw, entries[code]):
+            out.append({"code": code, "column": "frequency", "value": "Frequency not available", "level": "plan",
+                        "source": f"{key}__freq (not shown for this patient)", "label": f"{code} Frequency",
+                        "replace": True})
+    return out
+
+
 # ── AI Extension Findings 12/03 (Apps 363880, 353217, 351299) ───────────────
 
 # primary_patient's "Member type" → Smile's RELATION TO INSURED options (as the
@@ -302,7 +353,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
     plan); Relation to Insured, ortho maximum / used / covered / payment
     timing and D4341 Quads (12/03); Yearly Max 99999 with no annual maximum
-    (12/11); every History date (12/23).
+    (12/11); every History date (12/23); a frequency the website hides (12/24).
     """
     raw = values.get("_raw") or {}
     out = _no_annual_maximum_fields(raw, values)
@@ -316,6 +367,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "overview accumulation period, else benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _hidden_frequencies(raw, values)
     out += _full_history(view)
     return out
 
