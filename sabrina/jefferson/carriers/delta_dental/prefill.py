@@ -147,7 +147,13 @@ def _ortho_covered(values: dict) -> bool | None:
 
 
 def _ortho_maximum_type(raw: dict) -> str | None:
-    """A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly."""
+    """
+    A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly.
+    The plan's calendar maximum often lists every treatment type, Orthodontics
+    included, above the lifetime orthodontic maximum: a lifetime row wins
+    (Smile's 12/08 rule, here since 12/24).
+    """
+    kinds = []
     for row in ((raw.get("tabs") or {}).get("overview") or {}).get("maximums") or []:
         if not isinstance(row, dict):
             continue
@@ -156,8 +162,10 @@ def _ortho_maximum_type(raw: dict) -> str | None:
         m = re.search(r"\d[\d,]*(?:\.\d+)?", str(row.get("amount") or ""))
         if not m or float(m.group().replace(",", "")) <= 0:
             continue
-        return "Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly"
-    return None
+        kinds.append("Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly")
+    if not kinds:
+        return None
+    return "Lifetime" if "Lifetime" in kinds else "Yearly"
 
 
 def _ortho_payment_timing(raw: dict) -> str | None:
