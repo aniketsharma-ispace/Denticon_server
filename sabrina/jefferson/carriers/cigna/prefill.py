@@ -154,10 +154,13 @@ def clear_on_form(values: dict) -> list[dict]:
     value (user 12/23, UAT and Prod: "Bruxism Only on the form should always
     be blank"; a "Yes" left from an earlier fill or a default stayed, since
     the panel never overwrites a value it didn't write). [{question, label}]
+    D7960's Percentage too (user 12/24): [{code, column, label}].
     """
     return [{"question": "IsthisforBruxismOnly?", "label": "Is this for Bruxism Only?",
              "form_labels": ["Is this for Bruxism Only?", "*Bruxism Only*"],
-             "source": "Cigna: always blank (user 12/23)"}]
+             "source": "Cigna: always blank (user 12/23)"},
+            {"code": "D7960", "column": "percentage", "label": "D7960 Frenulectomy · Percentage",
+             "source": "Cigna: always blank (user 12/24)"}]
 
 
 def _safe(fn, default, *args):
@@ -371,6 +374,10 @@ _BLANK_CELLS = {
     ("D4910", "covered"), ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
     ("SubscriberAgeLimit?", "covered"),
     ("D4266", "covered"), ("D4267", "covered"), ("D7953", "covered"),
+    # D7960 Frenulectomy's Percentage (user 12/24: blank for every Jefferson
+    # Cigna patient; also emptied on the form, clear_on_form). Its Frequency
+    # and History are kept. Other Jefferson carriers still fill it.
+    ("D7960", "percentage"),
 }
 _BLANK_ROWS = ("D0351", "D2391", "D2392", "D2393", "D2394", "BOT-CDQ-024", "WaitingPeriod:")
 _ORTHO_AGE_ROWS = ("DependentAgeLimit?", "SubscriberAgeLimit?")
