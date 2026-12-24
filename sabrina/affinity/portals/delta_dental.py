@@ -22,6 +22,30 @@ _DD_SHEET_HISTORY_FROM = {
 }
 
 
+# Since 12/23 the website's Treatment History table has no "Limitation may also
+# apply to" column. The codes are in a row of their own under each code's dates,
+# "Limitations apply to:D0210, D0330", which the extension exports as one more
+# row with that text in every cell.
+_DD_APPLIES_TO_ROW = re.compile(r'^\s*limitations?\s+(?:may\s+also\s+)?appl(?:y|ies)\s+to\s*:',
+                                re.IGNORECASE)
+
+
+def _dd_date_key(text) -> tuple:
+    """'08/24/2026' → (2026, 8, 24)."""
+    month, day, year = (int(x) for x in text.split('/'))
+    return (year + 2000 if year < 100 else year, month, day)
+
+
+def _dd_limitations_apply_to(rows) -> set:
+    """The codes named in one Treatment History code's "Limitations apply to:" row."""
+    codes = set()
+    for row in rows or []:
+        text = str(row.get('description') or '') if isinstance(row, dict) else ''
+        if _DD_APPLIES_TO_ROW.match(text):
+            codes.update(re.findall(r'\bD\d{4}\b', text.upper()))
+    return codes
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DELTA DENTAL — provider portal export
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -86,11 +110,17 @@ _DD_COUNT_RE = re.compile(
 # other service, not this code's limit.
 #
 # The article varies by programme: "within a contract period" and "within the
-# contract period" (Deion Reid) are the same benefit year.
+# contract period" (Deion Reid) are the same benefit year. So are
+# "within a group contract period" and "within a contract year" (12/24).
+#
+# Some limits say "per" rather than "within": D4341's "limited to four
+# quadrants per calendar year" is 4X1Year. Only a period may
+# follow it — "per tooth", "per quadrant" and "per lifetime" are not periods.
 _DD_PERIOD_RE = re.compile(
-    r'within\s+(?:a\s+|an\s+|the\s+)?'
+    r'(?:within|per)\s+(?:a\s+|an\s+|the\s+)?'
     r'(?:(one|two|three|four|five|six|seven|eight|nine|ten|\d+)[\s-]+)?'
-    r'(?:calendar\s+|consecutive\s+)?(year|month|day(?=s?\s+period)|contract\s+period)s?',
+    r'(?:calendar\s+|consecutive\s+)?'
+    r'(year|month|day(?=s?\s+period)|(?:group\s+)?contract\s+(?:period|year))s?',
     re.IGNORECASE)
 
 
@@ -253,6 +283,22 @@ def _dd_not_covered(entry, row):
         return False
     text = f"{(row or {}).get('limitation') or ''} {(row or {}).get('description') or ''}"
     return bool(_DD_NOT_COVERED_RE.search(text) or _DD_BY_REPORT_RE.search(text))
+
+
+def _dd_pays_nothing(entry, row) -> bool:
+    """
+    Whether the plan pays nothing for a code: Not Covered as above, 0%, or an
+    "N/A" that states no limit ("not separately payable", D9932). A code paid at
+    another code's benefit (a posterior composite at the amalgam's) is paid.
+    """
+    if (_dd_alternate_benefit(row)
+            or str(entry.get('code') or '').upper().strip() in _DD_ALTERNATE_FOR):
+        return False
+    level = str(entry.get('benefit_level') or '').strip().upper()
+    if re.fullmatch(r'0+(?:\.0+)?\s*%?', level) or _dd_not_covered(entry, row):
+        return True
+    return level in ('N/A', 'NA') and not re.search(
+        r'\blimited\s+to\b', str((row or {}).get('limitation') or ''), re.IGNORECASE)
 
 
 # Delta's wording for a code it prices only once a narrative is sent.
@@ -845,11 +891,20 @@ def _normalize_dd_portal(raw):
     # against the whole set, which is why the sheet shows the panoramic date on
     # the FMX row and the fluoride dates on both fluoride codes. The dates are
     # therefore pooled per code before being published.
+    # The website's new row also names codes the plan does not cover (D9932 with
+    # the cleanings): no limitation of theirs is used up, so they take nothing
+    # from it and keep only their own dates.
+    not_covered_codes = {
+        str(entry['code']).upper().strip() for entry in tabs.get('benefits_search') or []
+        if isinstance(entry, dict) and entry.get('code')
+        for row in [_dd_best_row(entry.get('rows')) or {}]
+        if _dd_pays_nothing(entry, row)}
     history_by_code = {}
     for entry in (tabs.get('treatment_history') or {}).get('procedures') or []:
         if not isinstance(entry, dict) or not entry.get('code'):
             continue
         owner = str(entry['code']).upper().strip()
+        listed = _dd_limitations_apply_to(entry.get('rows')) - not_covered_codes
         for row in entry.get('rows') or []:
             if not isinstance(row, dict):
                 continue
@@ -857,7 +912,7 @@ def _normalize_dd_portal(raw):
                                            str(row.get('service_date') or ''))]
             if not dates:
                 continue
-            shared = {owner}
+            shared = {owner} | listed
             also = str(row.get('limitation_may_also_apply_to') or '')
             shared.update(re.findall(r'\bD\d{4}\b', also.upper()))
             for code in shared:
@@ -912,6 +967,9 @@ def _normalize_dd_portal(raw):
         for date in history_by_code.get(code, []):
             if date not in pooled:
                 pooled.append(date)
+        # Newest first, as the website lists a code's own dates: dates shared by
+        # several codes arrive one code after the other.
+        pooled.sort(key=_dd_date_key, reverse=True)
         service_date = ', '.join(pooled)
         # A code the plan does not pay for is stated as such rather than left
         # blank: the sheet records those as 0% and "NC", and a blank would read

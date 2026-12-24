@@ -1441,8 +1441,18 @@ Ops, 12/23: "As per website there is history, but AI missed to capture and updat
 
 - **Fill Form** (`smile_partners/carriers/delta_dental/prefill.py` `_full_history`): History fills every date the website has, newest first, shared dates included, whether or not it still counts against the code's frequency (D0140 2X1Year last done 09/22/2025 was NH). NH only where the website has no date.
 - **Audit unchanged:** a sheet's NH or blank is still held to the frequency window (`rules._dd_history_in_window`), and a sheet listing dates is still compared with every portal date.
-- **Website change, audit and Fill Form** (`smile_partners/portals/delta_dental.py` `_dd_limitations_apply_to`): since 12/23 Treatment History has no "Limitation may also apply to" column. The codes are in a "Limitations apply to:D0210, D0330" row under each code's dates. Both layouts are read, so D0210's date reaches D0330 again. The other clients' readers know only the old column.
+- **Website change, audit and Fill Form** (`smile_partners/portals/delta_dental.py` `_dd_limitations_apply_to`): since 12/23 Treatment History has no "Limitation may also apply to" column. The codes are in a "Limitations apply to:D0210, D0330" row under each code's dates. Both layouts are read, so D0210's date reaches D0330 again. Every other client reads it since 12/24 (next section).
 - **Stored exports:** 32 DD INS files, before against after: only History cells change, no date already sent is lost, and 18 files had at least one NH where the website has dates.
+
+# DD INS (every client): history shared through the website's new row; benefit-year frequencies; Jefferson Ortho Maximum Covered [12/24]
+
+Found on 12/24 scrapes run through Star and Jefferson; the other clients the same day (user 12/24), Beacon included. Smile already read the row by its own every-date rule, and takes only the frequency change. Tests: `tests/test_star_jefferson_ddins_1224.py`, `tests/test_ddins_new_row_all_clients_1224.py` (synthetic).
+
+- **"Limitations apply to:" row, audit and Fill Form** (`<client>/portals/delta_dental.py`, Smile's `_dd_limitations_apply_to`): a date recorded under one code reaches the codes the row names, as the old column did. Without it D0150, D0210 / D0330, D4910 and, on Jefferson, D1120, D4346 and the extractions filled NH. Dates outside the code's frequency window are still NH: every date is Smile's rule only (user 12/23).
+- **Not Covered codes take nothing from the row** (`_dd_pays_nothing`): it also names codes the plan does not pay (D9932 / D9933 with the cleanings, D0171 with the exams), which have no frequency window and would fill every cleaning the patient had. They keep only their own dates, else NH (Jefferson 12/14). The sheet's own pairs (`_DD_SHEET_HISTORY_FROM`, D1206 / D1208) still share.
+- **Newest first:** dates shared by several codes are put in date order, both layouts.
+- **Frequency, audit and Fill Form** (`_DD_PERIOD_RE`): "within a group contract period" (D0140, D1206 / D1208, D4910: was "Frequency not available") and "within a contract year" (D2920 "twice per tooth": was 2X6Months, taken from the next sentence) are the benefit year, NX1Year, as "contract period" is. "Four quadrants per calendar year" (D4341) is 4X1Year on every client; only Star read it. Of 189 limitation sentences in the stored scrapes, these are the only ones read differently.
+- **Jefferson, Ortho Maximum Covered** (`carriers/delta_dental/prefill.py` `_ortho_maximum_type`): Smile's 12/08 rule. A lifetime orthodontic maximum wins over a calendar maximum that lists every treatment type (was Yearly).
 
 # Willis Dentistry (ClientID 24): yes/no rows from what the website states; unstated ortho amounts 0; DD RI family deductible 3 x individual [12/23]
 
