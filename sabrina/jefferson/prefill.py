@@ -328,10 +328,13 @@ COVERAGE_CELLS: dict[str, list[str]] = {
 # The SPECIALITIES tabs' code rows (user 12/23, appt 433150, UAT and Prod:
 # "each and every code … should be filled: coverage, frequency, percentage";
 # every patient, every carrier). The Excel lists a % only for them, so their
-# Frequency, History and Yes/No stayed blank. Endo, Perio and Oral Surgery
-# rows get all four; the ORTHODONTICS rows have no Frequency / History
-# (D8040's, Cigna fill report 12/11; D8090's row is Yes/No, %, Age) and get
-# the Yes/No beside their %. A cell a form doesn't have is skipped by the panel.
+# Frequency and History stayed blank: Endo, Perio and Oral Surgery rows get
+# them; the ORTHODONTICS rows have none (D8040's, Cigna fill report 12/11).
+# A cell a form doesn't have is skipped by the panel.
+# Not their Yes/No (BPO 12/24, appt 457849): on these rows it is a question
+# of its own ("D4266 / D4267 be done on the same day as extractions", "Are
+# Bonegraft covered on teeth 1,16,17,32 (D7953)"), not "is the code covered";
+# filled from the code's % on 12/23, it is left blank again.
 SPECIALTY_CODES: dict[str, tuple[str, ...]] = {
     "ENDODONTICS":  ("D3310", "D3320", "D3330", "D3332", "D3346", "D3347"),
     "PERIODONTICS": ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267"),
@@ -351,9 +354,6 @@ for _code in _SPECIALTY_FREQ_HIST:
         FORM_ONLY_SPEC.append({"key": f"{_row}__hist", "label": f"{_code} · History", "kind": "history",
                                "section": "Coverage by CDT Code", "portal": ("codefield", "late_date_of_service", _code),
                                "derived": True, "row_key": _row, "aspect": "hist"})
-for _code in (c for codes in SPECIALTY_CODES.values() for c in codes):
-    if _code not in COVERED_ROWS:
-        COVERAGE_CELLS.setdefault(_code, [])
 
 # Questions on the live form that no sheet row names, answered by a carrier's
 # form_only (DD MO fill report, 12/14): name → the labels to find them by.
@@ -989,6 +989,54 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
     return out_fields, out_grid, dropped
 
 
+# Always blank on Jefferson's form, every carrier, every patient, UAT and Prod
+# (user 12/24, after BPO 12/24 appt 457849: "for each and every application
+# ID / patients … should not take any yes / no values, it should remain blank
+# only"). No requirement states them. The carriers' own answers (Delta MO /
+# Toolkit / MetLife Adult Ortho Coverage, If Yes Covered as Major?) and the
+# engine's readings from the codes' % are dropped, and the panel empties a
+# value the form already holds (`clear`). The codes' %, frequency and
+# history are kept; Is Orthodontics a Covered Benefit? is not in the list.
+ALWAYS_BLANK_QUESTIONS: dict[str, str] = {
+    "IsEndodonticTreatmentaCoveredBenefit?": "Is Endodontic Treatment a Covered Benefit?",
+    "IsPeriodonticTreatmentaCoveredBenefit?": "Is Periodontic Treatment a Covered Benefit?",
+    "IfYesCoveredasMajor?": "If Yes Covered as Major?",
+    "D4266bedoneonthesamedayasextractions": "D4266 be done on the same day as extractions",
+    "IsOralSurgeryaCoveredBenefit?": "Is Oral Surgery a Covered Benefit?",
+    "AreBonegraftcoveredonteeth1,16,17,32(D7953)": "Are Bonegraft covered on teeth 1,16,17,32 (D7953)",
+    "AdultOrthoCoverage": "Adult Ortho Coverage",
+}
+# The Yes/No cell of these rows: D4266's and D7953's are the two questions
+# above on the live form; D8040 Limited ortho, Is D8080 / Is D8090 … a covered
+# benefit?
+ALWAYS_BLANK_CELLS: dict[tuple[str, str], str] = {
+    ("D4266", "covered"): "D4266 be done on the same day as extractions",
+    ("D7953", "covered"): "Are Bonegraft covered on teeth 1,16,17,32 (D7953)",
+    ("D8040", "covered"): "D8040 - Limited orthodontic treatment of the adult dentition",
+    ("D8080", "covered"): "Is D8080 Comprehensive orthodontic treatment of the adolescent dentition a covered benefit?",
+    ("D8090", "covered"): "Is D8090 Comprehensive orthodontic treatment of the adult dentition a covered benefit?",
+}
+
+
+def _always_blank(grid: list, questions: list) -> tuple[list, list, list, list]:
+    """Drop ALWAYS_BLANK_*; (grid, questions, dropped, clear items for the panel)."""
+    why = "always blank on Jefferson's form (user 12/24)"
+    dropped = [{"item": f'{g["code"]} {g["column"]}', "value": g.get("value"), "why": why}
+               for g in grid if (g["code"], g["column"]) in ALWAYS_BLANK_CELLS]
+    dropped += [{"item": q["question"], "value": q.get("value"), "why": why}
+                for q in questions if q["question"] in ALWAYS_BLANK_QUESTIONS]
+    grid = [g for g in grid if (g["code"], g["column"]) not in ALWAYS_BLANK_CELLS]
+    questions = [q for q in questions if q["question"] not in ALWAYS_BLANK_QUESTIONS]
+    clear = [{"question": name, "label": label, "source": why}
+             for name, label in ALWAYS_BLANK_QUESTIONS.items()]
+    for (code, column), label in ALWAYS_BLANK_CELLS.items():
+        item = {"code": code, "column": column, "label": label, "source": why}
+        if code in GRID_ALIASES:
+            item["aliases"] = GRID_ALIASES[code]
+        clear.append(item)
+    return grid, questions, dropped, clear
+
+
 def _metlife_jefferson_blanks(grid: list, questions: list) -> tuple[list, list, list]:
     """Leave the specifically marked Jefferson/MetLife questions and rows empty."""
     dropped = []
@@ -1188,6 +1236,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     if carrier == "metlife":
         grid, questions, blanked = _metlife_jefferson_blanks(grid, questions)
         dropped += blanked
+    grid, questions, blanked, always_clear = _always_blank(grid, questions)
+    dropped += blanked
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
@@ -1210,12 +1260,19 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             clear = [dict(c, value="", clear=True, level="plan") for c in clear_hook(values) or []]
         except Exception:          # never sink the fill
             clear = []
+    # Jefferson's always-blank questions and cells (user 12/24), every carrier.
+    have = {c.get("question") or (c.get("code"), c.get("column")) for c in clear}
+    clear += [dict(c, value="", clear=True, level="plan") for c in always_clear
+              if (c.get("question") or (c["code"], c["column"])) not in have]
     if clear:
-        cleared = {c["question"] for c in clear}
+        cleared = {c["question"] for c in clear if c.get("question")}
+        cleared_cells = {(c["code"], c["column"]) for c in clear if c.get("code")}
         questions = [q for q in questions if q["question"] not in cleared]
+        grid = [g for g in grid if (g["code"], g["column"]) not in cleared_cells]
         for c in clear:
             c.setdefault("form_labels", _form_labels(c))
-            c.setdefault("field_labels", c["form_labels"])
+            if c.get("question"):
+                c.setdefault("field_labels", c["form_labels"])
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")

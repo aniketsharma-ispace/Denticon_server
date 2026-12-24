@@ -81,7 +81,8 @@ check("no predetermination: blank", f.get("insuranceDetails.preAuthRequiredAmoun
 
 print("Ortho age rows")
 # "19": Subscriber blank, not 0, since this plan covers ortho (D8080 / D8090; BPO 12/22).
-for age, want in (("None", ("99", "99", "Yes")), ("NAL", ("99", "99", "Yes")), ("19", ("19", None, "No")),
+# The Subscriber row's Yes/No (Adult Ortho Coverage) is blank since BPO 12/24.
+for age, want in (("None", ("99", "99", None)), ("NAL", ("99", "99", None)), ("19", ("19", None, None)),
                   (None, (None, None, None))):
     f, q, g = read(payload(age=age))
     got = (g.get(("DependentAgeLimit?", "ageLimit")), g.get(("SubscriberAgeLimit?", "ageLimit")),
@@ -99,16 +100,16 @@ for name in ("DoesitshareFreqwithRoutineExams?", "Pre-MolarsCovered?", "IsAresti
     check(f"{name} blank", name in q, False)
 for cell in (("D0351", "percentage"),):
     check(f"{cell} blank", cell in g, False)
-# Filled again since 12/23 (appt 433150: the specialities from their codes).
-check("12/23: Endo / Perio / Oral Surgery covered, Adult Ortho Coverage filled",
+# Filled 12/23 (appt 433150), blank again since BPO 12/24 (appt 457849: no requirement).
+check("12/24: Endo / Perio / Oral Surgery covered, Adult Ortho Coverage blank",
       [q.get(n) for n in ("IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
-                          "IsOralSurgeryaCoveredBenefit?", "AdultOrthoCoverage")], ["Yes", "Yes", "Yes", "Yes"])
-check("12/23: D8040 / D8080 / D8090 Yes/No filled",
-      [g.get((c, "covered")) for c in ("D8040", "D8080", "D8090")], ["Yes", "Yes", "Yes"])
+                          "IsOralSurgeryaCoveredBenefit?", "AdultOrthoCoverage")], [None, None, None, None])
+check("12/24: D8040 / D8080 / D8090 Yes/No blank",
+      [g.get((c, "covered")) for c in ("D8040", "D8080", "D8090")], [None, None, None])
 check("IND DIAGNOSTIC? No (Diagnostic not under the deductible)", f.get("insuranceDetails.individualDeductibleAppliesDiag"), "No")
 check("D4910 % still filled", g.get(("D4910", "percentage")), "80%")
-# User 12/22: D4910's Yes/No is filled. Bruxism Only was Yes 12/22, blank since 12/23.
-check("D4910 covered Yes (user 12/22)", g.get(("D4910", "covered")), "Yes")
+# D4910's Yes/No: filled 12/22, blank since BPO 12/24. Bruxism Only: blank since 12/23.
+check("D4910 covered blank (BPO 12/24)", g.get(("D4910", "covered")), None)
 check("Is this for Bruxism Only? blank (user 12/23)", q.get("IsthisforBruxismOnly?"), None)
 check("Prep still answered when D2740 covered", q.get("AreMajorServicesPaidonPrep?") is not None, True)
 f, q, g = read(payload(d2740=False))

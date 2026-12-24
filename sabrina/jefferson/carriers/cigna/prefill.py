@@ -141,8 +141,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     for part, args in ((_d1510_not_covered, (raw,)),
                        (_star_bpo_1218, (raw, records, _safe(_ortho_covered, False, raw, values))),
                        (_age_limits_1218, (raw, values)),
-                       (_yearly_max_99999, (raw, values)),
-                       (_specialties_1223, (raw, values))):
+                       (_yearly_max_99999, (raw, values))):
+        # (_specialties_1223, If Yes Covered as Major? and Adult Ortho Coverage
+        # from their codes, 12/23: removed 12/24, both blank again.)
         out += _safe(part, [], *args)
     return out
 
@@ -157,59 +158,6 @@ def clear_on_form(values: dict) -> list[dict]:
     return [{"question": "IsthisforBruxismOnly?", "label": "Is this for Bruxism Only?",
              "form_labels": ["Is this for Bruxism Only?", "*Bruxism Only*"],
              "source": "Cigna: always blank (user 12/23)"}]
-
-
-# Periodontal surgery codes on the PERIODONTICS tab, for If Yes Covered as Major?
-_PERIO_SURGERY = ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267")
-_NO_ORTHO_AGE = ("none", "nal", "99", "nolimit", "nolimitations")
-
-
-def _specialties_1223(raw: dict, values: dict) -> list[dict]:
-    """
-    The two specialty questions no code row answers by itself (appt 433150,
-    UAT and Prod, 12/23: "fill each and every field in the specialities from
-    the specific codes"), read as Jefferson's Delta Toolkit reader reads them:
-
-      * If Yes Covered as Major? (PERIODONTICS): the perio surgery codes'
-        one % (D4240-D4267) against Basic (D2160) and Major (D2740): at the
-        Major % → Yes, at the Basic % → No. Basic = Major, the codes at
-        different %, or none stated → blank.
-      * Adult Ortho Coverage (ORTHODONTICS): D8090 (adult comprehensive) Not
-        Covered / 0 → No; covered, with no ortho age ceiling (or no ortho age
-        row) → Yes; covered for dependents only (an age, "19") → No. D8090
-        not looked up → blank.
-    """
-    from ...prefill import _pct_number, _pct_state
-    out = []
-
-    def pct(key):
-        n = _pct_number(values.get(key) or "")
-        return None if n is None else float(n)
-
-    surgery = {p for p in (pct(c.lower()) for c in _PERIO_SURGERY) if p is not None}
-    basic, major = pct("pct_basic"), pct("pct_major")
-    if len(surgery) == 1 and basic is not None and major is not None and basic != major:
-        p = next(iter(surgery))
-        answer = "Yes" if p == major else "No" if p == basic else None
-        if answer:
-            out.append({"question": "IfYesCoveredasMajor?", "value": answer, "level": "plan",
-                        "source": "D4240-D4267 % vs Basic (D2160) / Major (D2740) %",
-                        "label": "If Yes Covered as Major?", "form_labels": ["If Yes Covered as Major?*"],
-                        "replace": True})
-
-    adult = None
-    state = _pct_state(values.get("d8090"))
-    if state is False:
-        adult = "No"
-    elif state:
-        ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
-                          if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
-        adult = "No" if re.fullmatch(r"\d{1,3}", ortho_age) else "Yes"
-    if adult:
-        out.append({"question": "AdultOrthoCoverage", "value": adult, "level": "plan",
-                    "source": "D8090 coverage / Ortho Age Limitation", "label": "Adult Ortho Coverage",
-                    "form_labels": ["Adult Ortho Coverage*"], "replace": True})
-    return out
 
 
 def _safe(fn, default, *args):
@@ -239,12 +187,11 @@ def _yearly_max_99999(raw: dict, values: dict) -> list[dict]:
     YEARLY MAX (Jefferson Cigna BPO 12/22): no yearly maximum on the website,
     or an unlimited one ("Unlimited", "No Maximum"), is 99999, Sabrina's
     largest amount. A stated amount is read as before (9999999.99 is capped
-    to 99999 by _money). An export with no maximum data at all (the crawl
-    never read Benefit Maximums) stays blank.
+    to 99999 by _money). Since BPO 12/24 (appt 441252: "If Yearly Maximum is
+    not available or unlimited, need to update 99999") also when the export
+    has no maximum data at all (was left blank).
     """
     from ...prefill import MONEY_CAP, _money
-    if "maximum_records" not in (raw.get("financials") or {}):
-        return []
     if _money(values.get("yearly_max") or "") is not None:
         return []
     return [{"name": "insuranceDetails.yearlyMaxAmount", "value": str(MONEY_CAP), "level": "plan",
@@ -387,12 +334,14 @@ _BLANK_QUESTIONS = (
     "AreBonegraftcoveredonteeth1,16,17,32(D7953)",
     "Doesthepatienthavetohaveanimplanttreatmentplanned?(D7953)",
     "IsBonegraftcoveredonsamedayasextraction(D7953)",
-    # Filled again since 12/23 (appt 433150, UAT and Prod: "fill each and every
-    # field in the specialities ... from the specific codes"): Is Endodontic /
-    # Periodontic Treatment / Oral Surgery a Covered Benefit? (the engine's
-    # reading of their codes), If Yes Covered as Major? and Adult Ortho
-    # Coverage (`_specialties_1223`). Medical EOB stays blank: Cigna doesn't
-    # state it.
+    # Blank again since BPO 12/24 (appt 457849: "How come values are updated
+    # for these fields? Is there a requirement provided? or else leave them
+    # blank"): Is Endodontic / Periodontic Treatment / Oral Surgery a Covered
+    # Benefit?, If Yes Covered as Major? and Adult Ortho Coverage. Filled from
+    # their codes 12/23 (appt 433150); no requirement states them.
+    "IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
+    "IfYesCoveredasMajor?", "IsOralSurgeryaCoveredBenefit?", "AdultOrthoCoverage",
+    # Medical EOB: Cigna doesn't state it.
     "MedicalEOBrequired?",
     "WaitingPeriod:", "D4910_Shared_Freq_Prophy",
     # User 12/23, UAT and Prod: blank on Cigna (was always Yes since 12/22).
@@ -408,15 +357,23 @@ _PREP_SEAT = ("AreMajorServicesPaidonPrep?", "-or-Seat?")
 # IND DIAGNOSTIC? is filled (user 12/18: Diagnostic not listed under the
 # Deductible card → No), as IND PREVENTATIVE?.
 _BLANK_FIELDS: tuple = ()
-# D4910's Yes/No is filled (user 12/22: "D4910 – Perio Maintenance – must be
-# at least 90 days after SRP" was Still blank): from D4910's %, or D4341's
-# when D4910 has none (`bpo_blanks`).
-# Filled again since 12/23 (appt 433150, the specialities from their codes):
-# the D8040 / D8080 / D8090 Yes/No (from their %) and D4381's History on the
-# Arestin row of the PERIODONTICS tab.
+# Yes/No cells left blank (BPO 12/24, appt 457849, no requirement for them):
+#   * D4910 "Perio Maintenance – must be at least 90 days after SRP" (filled
+#     from D4910's / D4341's % since 12/22);
+#   * D8040 Limited ortho, Is D8080 / Is D8090 … a covered benefit? (from
+#     their % since 12/23);
+#   * Adult Ortho Coverage's Yes/No on the Subscriber Age Limit? row;
+#   * D4266 / D4267 "be done on the same day as extractions" and D7953 "Are
+#     Bonegraft covered on teeth 1,16,17,32": these rows' Yes/No (12/23).
+# D4381's History on the Arestin row (12/23) is still filled.
 _BLANK_CELLS = {
     ("DoPartialDenturessharefrequencywithDentures?", "percentage"),
+    ("D4910", "covered"), ("D8040", "covered"), ("D8080", "covered"), ("D8090", "covered"),
+    ("SubscriberAgeLimit?", "covered"),
+    ("D4266", "covered"), ("D4267", "covered"), ("D7953", "covered"),
 }
+# Age cells where Cigna's "Exclude after age N" fills N + 1 (user 12/24).
+_NEXT_AGE_CODES = ("D1206", "D1208", "D1351")
 _BLANK_ROWS = ("D0351", "D2391", "D2392", "D2393", "D2394", "BOT-CDQ-024", "WaitingPeriod:")
 _ORTHO_AGE_ROWS = ("DependentAgeLimit?", "SubscriberAgeLimit?")
 
@@ -437,8 +394,11 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
         Adult Ortho Coverage; D8080 and D8090 covered.
       * Are Major Services Paid on Prep? / Seat: blank when D2740 is Not
         Covered ("2740 NC - blank").
-      * Filled since 12/22 (user): D4910's Yes/No (from D4910's %, else
-        D4341's) and Is this for Bruxism Only? (blank since 12/23).
+      * Blank again since BPO 12/24 (appt 457849, no requirement): D4910's
+        Yes/No (filled 12/22), D8040 / D8080 / D8090 Yes/No, the D4266 /
+        D4267 / D7953 rows' Yes/No, Endo / Perio / Oral Surgery covered, If
+        Yes Covered as Major?, Adult Ortho Coverage (filled 12/23). Is this
+        for Bruxism Only?: blank since 12/23.
       * Posterior composites, from a covered D2391: "Alternate benefit may
         apply" → Covered on Posterior Teeth? No, downgraded on Bicuspids Yes,
         on Molars Yes; without it → Yes, No, No (user 12/18). D2391 Not
@@ -468,23 +428,29 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
         else:
             out_grid.append(g)
 
-    # D4910's Yes/No (user 12/22): the engine answers it from D4910's %; with
-    # no % for D4910, from D4341's (perio maintenance follows SRP).
-    if not any((g["code"], g["column"]) == ("D4910", "covered") and g.get("value") for g in out_grid):
-        from ...prefill import _pct_state
-        pct = {g["code"]: g.get("value") for g in out_grid if g["column"] == "percentage"}
-        for code in ("D4910", "D4341"):
-            state = _pct_state(pct.get(code))
-            if state is not None:
-                out_grid = [g for g in out_grid if (g["code"], g["column"]) != ("D4910", "covered")]
-                out_grid.append({"code": "D4910", "column": "covered", "value": "Yes" if state else "No",
-                                 "level": "plan", "source": f"{code.lower()} coverage (user 12/22)",
-                                 "label": "D4910 covered benefit?"})
-                break
+    # D4910's Yes/No was answered here from D4910's / D4341's % (user 12/22);
+    # blank since BPO 12/24 (_BLANK_CELLS).
+
+    # "Exclude after age N" → N + 1 (user 12/24): fluoride D1206 / D1208
+    # ("Exclude after age 18" → 19) and sealant D1351 (13 → 14), as Star's
+    # sealant. Other wordings, a plain number and the 99 default are kept.
+    for i, g in enumerate(out_grid):
+        if g["code"] in _NEXT_AGE_CODES and g["column"] == "ageLimit":
+            m = re.search(r"exclude[sd]?\s+after\s+age\s+(\d{1,3})",
+                          str(values.get(f'{g["code"].lower()}__age') or ""), re.IGNORECASE)
+            if m and str(g.get("value")) == m.group(1):
+                out_grid[i] = dict(g, value=str(int(m.group(1)) + 1),
+                                   source=f'{g.get("source")} (Exclude after age {m.group(1)} → next age)')
 
     d2740_nc = any(g["code"] == "D2740" and g["column"] == "frequency" and g.get("value") == "NC" for g in grid) \
         or any(g["code"] == "D2740" and g["column"] == "percentage" and str(g.get("value")) in ("0", "0%")
                for g in grid)
+    # BPO 12/24 (appt 441252): D2740 not looked up, but the Major class is not
+    # covered (Cigna's coinsurance table: member pays 100%, read as 0%).
+    d2740_stated = any(g["code"] == "D2740" and g["column"] in ("percentage", "frequency") and g.get("value")
+                       for g in grid)
+    if not d2740_stated and str(values.get("pct_major") or "").strip() in ("0", "0%"):
+        d2740_nc = True
     # "Yes" / "No" when D2391 is covered (with / without the phrase); "-" or
     # nothing when it's Not Covered or wasn't looked up: all three blank.
     said = str(values.get("posterior_composite_downgrade") or "").strip().lower()

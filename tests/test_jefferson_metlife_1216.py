@@ -153,18 +153,20 @@ not_combined["metlife_data"]["provisions"].append(
 check("a plan that doesn't combine them → No", answers(not_combined)["d4910"], "No")
 
 print("── Adult Ortho Coverage / Subscriber Age Limit? ──")
-check("Employee: Not Covered → No (both)",
-      (answers(export())["adult"], answers(export())["subscriber"]), ("No", "No"))
+# Adult Ortho Coverage: always blank on Jefferson's form since user 12/24 (every
+# carrier, every patient); the Subscriber row's Yes/No is still answered.
+check("Employee: Not Covered → Adult blank, Subscriber No",
+      (answers(export())["adult"], answers(export())["subscriber"]), (None, "No"))
 a = answers(export(ortho_age=NO_AGE_LIMIT))
-check("Employee: No age limit → Yes (both)", (a["adult"], a["subscriber"]), ("Yes", "Yes"))
+check("Employee: No age limit → Adult blank, Subscriber Yes", (a["adult"], a["subscriber"]), (None, "Yes"))
 a = answers(export(ortho_covered=False, ortho_age=None))
-check("orthodontics not covered → No (both)", (a["adult"], a["subscriber"]), ("No", "No"))
+check("orthodontics not covered → Adult blank, Subscriber No", (a["adult"], a["subscriber"]), (None, "No"))
 a = answers(export(ortho_age="Child: 19, End Of Treatment Student: 19, End Of Treatment "
                              "Employee: 19, End Of Treatment Spouse: 19, End Of Treatment"))
 check("an age stated for the employee → blank (neither Yes nor No)", (a["adult"], a["subscriber"]), (None, None))
 a = answers(export(ortho_age="Child: 19, End Of Month Employee: Not Covered Spouse: No age limit"))
-check("spouse covered without limit, employee not → Adult Yes, Subscriber No",
-      (a["adult"], a["subscriber"]), ("Yes", "No"))
+check("spouse covered without limit, employee not → Adult blank, Subscriber No",
+      (a["adult"], a["subscriber"]), (None, "No"))
 a = answers(export(ortho_age=None))
 check("ortho covered, no age provision → blank", (a["adult"], a["subscriber"]), (None, None))
 
@@ -314,8 +316,8 @@ check("% codes on the same plan fill as before (D0120 100%, ortho row blanked)",
 check("Basic / Major blank (were 127 / 650), Preventive from D0120",
       (f.get("insuranceDetails.basic"), f.get("insuranceDetails.major"), f.get("insuranceDetails.preventive")),
       (None, None, "100"))
-check("MetLife paying $450 for D3310 → Endodontic Treatment covered Yes",
-      q.get("IsEndodonticTreatmentaCoveredBenefit?"), "Yes")
+check("Is Endodontic Treatment a Covered Benefit? blank (user 12/24; was Yes: $450 for D3310)",
+      q.get("IsEndodonticTreatmentaCoveredBenefit?"), None)
 
 print("── A 0% code with Frequency NA is Not Covered ──")
 _f, g, _q = fill(export(extra=[proc("D6010", "NA", "0%")]))

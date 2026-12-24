@@ -1171,14 +1171,15 @@ check("Star Cigna: no frequency groups in the export → no share answers",
       [None, None])
 check("Star Cigna: Dependent Age Limit? is the ortho age (19), not the plan's 26, and only once",
       [g["value"] for g in r_st_cg["grid"] if g["code"] == "DependentAgeLimit?"], ["19"])
-check("Star Cigna: ortho age 19 → Subscriber Age Limit? blank, Is D8090 … No (BPO 12/23, was 0)",
-      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], [None, "No"])
+# Is D8090 … covered? (its Yes/No): blank since BPO 12/24 (appt 457849), was Yes / No from the ortho age.
+check("Star Cigna: ortho age 19 → Subscriber Age Limit? blank, Is D8090 … blank (BPO 12/23, 12/24)",
+      [cell(r_st_cg, "SubscriberAgeLimit?", "ageLimit"), cell(r_st_cg, "D8090", "covered")], [None, None])
 for _age in ("None", "NAL", "99"):
     _r = star_prefill(cg_total | {"age_limits": [{"network": "TOTAL", "type": "Ortho Age Limitation **",
                                                   "age": _age}]}, "")
-    check(f"Star Cigna: Ortho Age Limitation {_age!r} → Dependent 99, Subscriber 99, Is D8090 … Yes (user 12/18)",
+    check(f"Star Cigna: Ortho Age Limitation {_age!r} → Dependent 99, Subscriber 99, Is D8090 … blank (12/24)",
           [cell(_r, "DependentAgeLimit?", "ageLimit"), cell(_r, "SubscriberAgeLimit?", "ageLimit"),
-           cell(_r, "D8090", "covered")], ["99", "99", "Yes"])
+           cell(_r, "D8090", "covered")], ["99", "99", None])
 check("Star Cigna: no Ortho Age Limitation row → ortho age rows and D8090 question blank",
       [cell(star_prefill(cg_total | {"age_limits": []}, ""), *k)
        for k in (("DependentAgeLimit?", "ageLimit"), ("SubscriberAgeLimit?", "ageLimit"), ("D8090", "covered"))],

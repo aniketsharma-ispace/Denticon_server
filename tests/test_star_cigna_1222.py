@@ -164,8 +164,8 @@ check("9999999.99 → 99999",
       fill(export(annual_amount="$9,999,999.99"))[0].get("insuranceDetails.yearlyMaxAmount"), "99999")
 _nofin = export()
 del _nofin["financials"]["maximum_records"]
-check("no maximum data in the export at all → blank",
-      fill(_nofin)[0].get("insuranceDetails.yearlyMaxAmount"), None)
+check("no maximum data in the export at all → 99999 (BPO 12/24, appt 441252; was blank)",
+      fill(_nofin)[0].get("insuranceDetails.yearlyMaxAmount"), "99999")
 
 print("── 7. HISTORY WITH SEVERAL DATES ──")
 check("D1110 two dates", g.get(("D1110", "history")), "06/10/2026, 01/12/2026")
