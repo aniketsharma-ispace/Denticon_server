@@ -367,14 +367,20 @@ def _cigna_is_ortho_only(record):
     """
     classes = _cigna_class_codes(record)
     if classes:
-        return classes == {'4'}
+        # Orthodontics (class 4), alone or with other special classes such as
+        # "Class 7" (classCode "4,7", Smile BPO feedback 12/09) — but never
+        # together with the general classes 1-3. Ported 12/24 (Marquee 12/22): a "4,7" record
+        # is the plan's ortho maximum, which Park Place had missed.
+        return '4' in classes and not classes & {'1', '2', '3'}
     parts = [
         part.strip()
         for part in str(record.get('classDesc', '')).lower().split(',')
         if part.strip()
     ]
     if parts:
-        return all('ortho' in part for part in parts)
+        general = ('diagnostic', 'preventive', 'basic', 'major')
+        return (any('ortho' in part for part in parts)
+                and not any(word in part for part in parts for word in general))
     return 'ortho' in str(record.get('desc', '')).lower()
 
 

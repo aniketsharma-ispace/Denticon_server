@@ -340,7 +340,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return None     # Park Place: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -350,7 +350,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Park Place: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")

@@ -88,6 +88,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # 12/10) is D4910's own limit.
     "D4910": ("periodontal prophylaxes", "periodontal maintenance", "periodontal cleanings"),
     "D5110": ("full and partial dentures", "dentures"),
+    # "Full and partial dentures are limited to once in a five year period" and
+    # "Bridgework is limited to once in a five year period" are D5130's /
+    # D6740's too (Willis fill report 12/23: read "Frequency not available").
+    "D5130": ("full and partial dentures", "dentures"),
+    "D6740": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
@@ -101,6 +106,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # on the website, so they are "Frequency not available" (Sanath 12/03; user
     # 12/03: Smile only, this replaces 11/25's 1X5Years; Star keeps 11/25).
     "D6056": ("implants and/or the restorations", "implants and/or restorations"),
+    # Park Place (user 12/24, fill report: "once per tooth per five-year period"
+    # → 1X5Years): D6057 / D6058 read the implants line too, in place of the
+    # 12/03 Smile rule above. Park Place only; Smile and the others keep it.
+    "D6057": ("implants and/or the restorations", "implants and/or restorations"),
+    "D6058": ("implants and/or the restorations", "implants and/or restorations"),
     "D9944": ("occlusal guard",),   # matches "occlusal guard" and "occlusal guards"
 }
 

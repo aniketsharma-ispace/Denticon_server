@@ -135,4 +135,76 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
+    out += _website_questions_1223(view)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/24 — YES/NO ROWS FROM WHAT THE WEBSITE STATES
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/24 ("Both from website", as Willis 12/23): Park Place's Coverage-column rows fill
+# where the website states them. The engine reads most rows itself
+# (prefill._website_answers); this carrier's own field names / readings for
+# the rest. Items go out under the engine's WEBSITE_QUESTIONS keys.
+
+# UCCI prints a code's alternate benefit and its frequency group in fields of
+# its own.
+FORM_ONLY_SPEC = [
+    *[{"key": f"q_alt_{code.lower()}", "label": f"{code} · alternate benefit", "kind": "text",
+       "section": "Coverage by CDT Code", "portal": ("codefield", "_ucci_limitations", code)}
+      for code in ("D2391", "D2740")],
+    {"key": "q_lim_d1351", "label": "D1351 · limitation", "kind": "text", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "_ucci_limitations", "D1351")},
+]
+
+# A frequency the code's limitations state ("2X12Months"), not NOT COVERED or
+# "Frequency not available" (Riccobene's UCCI reading, 12/16).
+_Q_STATED_FREQUENCY = re.compile(r"^\d+X\d*\s*[A-Za-z]+$")
+
+
+def _q_procedures(view: dict) -> dict:
+    rows = ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+    return {str(p.get("procedure_code") or "").upper(): p for p in rows if isinstance(p, dict)}
+
+
+def _q_shares(proc: dict | None, codes: tuple[str, ...]) -> str | None:
+    """Yes when the code's frequency group (the related procedures UCCI lists
+    under its limitation) holds any of `codes`, No when it leaves them out;
+    None when the code states no frequency (Riccobene, 12/16; Pearl 12/22)."""
+    if not proc or not _Q_STATED_FREQUENCY.match(str(proc.get("frequency_limit") or "").strip()):
+        return None
+    group = {str(c).upper() for c in proc.get("_ucci_history_codes") or []}
+    return "Yes" if group & set(codes) else "No"
+
+
+def _website_questions_1223(view: dict) -> list[dict]:
+    """
+    D0120 / D0140 : Does share freq with other exams, D0210 and D0330 shares
+    Freq?, D1110 or D4346 share freq with D4910 ? ("In Addition To Routine
+    Prophylaxis" → No; "In Combination With Routine Cleanings" → Yes; else
+    D4910's group).
+    """
+    procs = _q_procedures(view)
+    out = []
+
+    def question(key, value, source):
+        if value in ("Yes", "No"):
+            out.append({"question": key, "value": value, "level": "plan", "source": source})
+
+    question("d0120_share", _q_shares(procs.get("D0120"), ("D0140", "D0150")), "D0120 related procedures")
+    question("d0140_share", _q_shares(procs.get("D0140"), ("D0120", "D0150")), "D0140 related procedures")
+    question("d0210_d0330_share",
+             _q_shares(procs.get("D0210"), ("D0330",)) or _q_shares(procs.get("D0330"), ("D0210",)),
+             "D0210 / D0330 related procedures")
+    perio = procs.get("D4910")
+    lines = " ".join(str(line) for line in (perio or {}).get("_ucci_limitations") or [])
+    prophy = ("No" if perio and re.search(r"in\s+addition\s+to\s+routine\s+prophylaxis", lines, re.I)
+              else "Yes" if perio and re.search(r"in\s+combination\s+with\s+routine\s+cleanings", lines, re.I)
+              else _q_shares(perio, ("D1110", "D1120")))
+    question("d4910_share", prophy, "D4910 related procedures")
+    # Park Place's other share rows (12/24): the code's frequency group.
+    question("d4346_share", _q_shares(procs.get("D4346"), ("D1110", "D1120", "D4910")), "D4346 related procedures")
+    question("d4355_share", _q_shares(procs.get("D4355"), ("D1110", "D1120", "D4346", "D4910")),
+             "D4355 related procedures")
+    question("d9110_share", _q_shares(procs.get("D9110"), ("D0120", "D0140", "D0150")), "D9110 related procedures")
     return out
