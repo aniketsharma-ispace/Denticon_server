@@ -456,8 +456,8 @@
         </div>
         <div class="upload-box" id="boxDenticon">
             <h3>2. Denticon JSON <span style="color:#a0aabf;font-weight:400;">or</span> Sabrina PDF</h3>
-            <p style="font-size:13px;color:#a0aabf;">(Deep Audit Export — or a Sabrina breakdown PDF)</p>
-            <input type="file" id="fileDenticon" accept=".json,.pdf">
+            <p style="font-size:13px;color:#a0aabf;">(Deep Audit Export — or a Sabrina breakdown PDF; Excel for Beacon)</p>
+            <input type="file" id="fileDenticon" accept=".json,.pdf,.xlsx">
             <div id="statusDenticon" style="font-weight:500;margin-top:10px;color:#a0aabf;">Waiting for file…</div>
         </div>
     </div>
@@ -748,9 +748,11 @@ function handleFile(event, type) {
         handlePdfUpload(file);
         return;
     }
-    /* A PDF in slot 2 means this team works in Sabrina, not Denticon →
-       run the Sabrina field audit instead of AI plan matching. */
-    if (type === 'denticon' && isPdf) {
+    /* A PDF (Beacon: an Excel worksheet) in slot 2 means this team works in
+       Sabrina, not Denticon → run the Sabrina field audit instead of AI plan
+       matching. The server refuses the kind the client doesn't use. */
+    const isXlsx = file.name.toLowerCase().trim().endsWith('.xlsx');
+    if (type === 'denticon' && (isPdf || isXlsx)) {
         handleSabrinaUpload(file);
         return;
     }
@@ -814,7 +816,7 @@ async function handlePdfUpload(file) {
 ───────────────────────────────────────── */
 async function handleSabrinaUpload(file) {
     const statusEl = document.getElementById('statusDenticon');
-    statusEl.innerText = '⏳ Reading Sabrina PDF…';
+    statusEl.innerText = '⏳ Reading Sabrina breakdown…';
     statusEl.style.color = '#ffab40';
     denticonData = null;           // Sabrina replaces the Denticon export
     sabrinaFile  = null;
@@ -827,16 +829,16 @@ async function handleSabrinaUpload(file) {
     try {
         const res = await fetch(`${API_BASE}/api/sabrina-parse`, { method:'POST', body:formData });
         if (!res.ok) {
-            let detail = 'Failed to read the Sabrina PDF.';
+            let detail = 'Failed to read the Sabrina breakdown.';
             try { detail = (await res.json()).detail || detail; } catch (_) {}
             throw new Error(detail);
         }
         const info = await res.json();
         if (!info.is_sabrina) {
             throw new Error(
-                'This PDF does not look like a Sabrina patient breakdown '
+                'This file does not look like a Sabrina patient breakdown '
                 + `(only ${info.marker_count} of the expected field labels were found).\n\n`
-                + 'Upload the breakdown PDF downloaded from Sabrina, or a Denticon JSON export.'
+                + 'Upload the breakdown downloaded from Sabrina, or a Denticon JSON export.'
             );
         }
         sabrinaFile = file;
@@ -844,14 +846,14 @@ async function handleSabrinaUpload(file) {
         const rowNote = info.benefit_rows_read
             ? `, ${info.benefit_rows_read} benefit rows`
             : '';
-        statusEl.innerHTML = `✅ Sabrina PDF loaded — <b>${escHtml(info.patient_name || 'patient')}</b> `
+        statusEl.innerHTML = `✅ Sabrina breakdown loaded — <b>${escHtml(info.patient_name || 'patient')}</b> `
                            + `(${info.fields_found}/${info.fields_total} fields${rowNote})`;
         statusEl.style.color = '#00e676';
         document.getElementById('boxDenticon').classList.add('ready');
         refreshButtons();
     } catch (err) {
         console.error(err);
-        statusEl.innerText = '❌ Not a Sabrina PDF';
+        statusEl.innerText = '❌ Not a Sabrina breakdown';
         statusEl.style.color = '#ff5252';
         document.getElementById('boxDenticon').classList.remove('ready');
         fileDenticon.value = '';

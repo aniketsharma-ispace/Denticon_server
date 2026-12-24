@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-CLIENTS = ["affinity", "chord", "dentologie", "eastern", "henritze", "jefferson", "marquee", "park_dental", "pearl_street",
+CLIENTS = ["affinity", "beacon", "chord", "dentologie", "eastern", "henritze", "jefferson", "marquee", "park_dental", "pearl_street",
            "riccobene", "smile_partners", "star_dental", "willis"]
 
 

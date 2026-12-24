@@ -57,7 +57,9 @@ def test_covered_code_without_frequency(jefferson, network):
 
 def test_stated_and_not_covered_unchanged(jefferson):
     got = _freq(jefferson, _export())
-    assert (got["D0120"], got["D0274"], got["D1206"]) == ("2X1Year", "1X1Year", "NC")
+    assert (got["D0120"], got["D0274"]) == ("2X1Year", "1X1Year")
+    # D1206 Not Covered: its whole row is blank on Aetna since 12/22 (BLANK_WHEN_NOT_COVERED_ALL).
+    assert "D1206" not in got
 
 
 def test_empty_frequency_cell(jefferson):
