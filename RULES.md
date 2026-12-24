@@ -1558,3 +1558,7 @@ Fill Form only; the audit is unchanged. Checked against the 12/23 exports: 2 fro
   - **ORTHODONTICS** D8040 D8080 D8090 D8220 D8680: % and Yes/No (their rows have no Frequency / History; D8090 Age is always blank).
   - A cell a form doesn't have is skipped by the panel without a "not on this form" line. A code whose lookup failed on the portal (appt 433150, 12/23: D7960 "Benefit lookup failed") has no frequency to fill. D7310 / D8220 / D8680 / D6190 need a scrape made after the extension reload (client_codes).
 - **Sabrina panel: "not on this form" no longer shown** (user 12/23, every client and carrier). A value the server sends for a cell the open form doesn't have is neither listed under Details nor counted in the summary line ("N not on this form"); before, only DD NJ hid them (PR #97). The log still records them. Code: `Extension/content_sabrina.js` `showDetails` and the fill summary. Needs the extension reloaded / a new version.
+
+# Sabrina Fill Form: Star Dental, BPO tracker of 12/24
+
+- **Sealant D1351: "Exclude after age N" → N + 1** (Prod appt 547573: "Topical Sealant Application — Exclude after age 13" → 14; 15 → 16). **D1351 only:** fluoride D1206 / D1208 keep the stated age ("Exclude after age 18" → 18, user 12/24), as do every other age cell. A first try applied N + 1 to every age cell and was rejected the same day. Plain numbers, ranges and "up to age N" keep their number; no stated age still gives 99 (12/23). Jefferson keeps the stated number. Code: `sabrina/star_dental/prefill.py` `_NEXT_AGE_KEYS` / `_age_limit(next_age=)`.

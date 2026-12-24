@@ -523,11 +523,25 @@ def _frequency(value, vocab=None) -> str | None:
     return text
 
 
-def _age_limit(value) -> str | None:
-    """An age-limit input: '14'. Cigna states it as 'Exclude after age 18'."""
+# Age cells where Cigna's "Exclude after age N" fills the next age, N + 1:
+# D1351 sealant only (BPO 12/24, Prod appt 547573: "Exclude after age 13",
+# update 14). Fluoride D1206 / D1208 keep the stated age (user 12/24).
+_NEXT_AGE_KEYS = {"d1351__age"}
+
+
+def _age_limit(value, next_age: bool = False) -> str | None:
+    """
+    An age-limit input: '14'. Cigna states it as 'Exclude after age 18'.
+
+    `next_age` (D1351 only, _NEXT_AGE_KEYS): "Exclude after age 13" → 14.
+    """
     text = str(value).strip()
     if re.fullmatch(r"\d+|STR|Pre-D", text):
         return text
+    if next_age:
+        m = re.search(r"exclude[sd]?\s+after\s+age\s+(\d{1,3})", text, re.IGNORECASE)
+        if m:
+            return str(int(m.group(1)) + 1)
     m = re.search(r"(?:exclude[sd]?\s+after|to|thru|through|under|up\s+to)\s+age\s+(\d{1,3})",
                   text, re.IGNORECASE)
     if m:
@@ -572,7 +586,7 @@ def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None)
     if aspect == "freq":
         return _frequency(value, vocab)
     if aspect == "age":
-        return _age_limit(value)
+        return _age_limit(value, next_age=spec_key in _NEXT_AGE_KEYS)
     if aspect == "pct":
         return _pct_option(value)
     if kind == "money":

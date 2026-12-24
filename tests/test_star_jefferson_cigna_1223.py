@@ -106,17 +106,34 @@ NOT_COVERED = [proc("D1206", False), proc("D1208", False), proc("D1351", False)]
 COVERED = [proc("D1206", True, "0%", "Once Per Calendar Year"), proc("D1208", True, "0%", "Once Per Calendar Year"),
            proc("D1351", True, "0%", "Once Per 36 Consecutive Months")]
 AGES = (("D1206", "ageLimit"), ("D1208", "ageLimit"), ("D1351", "ageLimit"))
+# Sealant D1351 "Exclude after age 13": Star fills 14, the next age (BPO
+# 12/24, Prod appt 547573); fluoride D1206 / D1208 keep 18. Jefferson keeps
+# the stated numbers.
+STATED = {"Star": ["18", "18", "14"], "Jefferson": ["18", "18", "13"]}
 for client, build in (("Star", star), ("Jefferson", jefferson)):
     for lookup, procs in (("lookup Not Covered", NOT_COVERED), ("lookup covered", COVERED)):
         g = grid(build, export(procs))
-        check(f"{client}, {lookup}: stated ages kept (18 / 18 / 13)",
-              [g.get(k) for k in AGES], ["18", "18", "13"])
+        check(f"{client}, {lookup}: 'Exclude after age 18 / 13' → {' / '.join(STATED[client])}",
+              [g.get(k) for k in AGES], STATED[client])
         g = grid(build, export(procs, fluoride_age=None))
-        check(f"{client}, {lookup}: no fluoride age → 99, sealant's 13 kept",
-              [g.get(k) for k in AGES], ["99", "99", "13"])
+        check(f"{client}, {lookup}: no fluoride age → 99, sealant's {STATED[client][2]}",
+              [g.get(k) for k in AGES], ["99", "99", STATED[client][2]])
         g = grid(build, export(procs, fluoride_age=None, sealant_age=None))
         check(f"{client}, {lookup}: no ages at all → 99",
               [g.get(k) for k in AGES], ["99", "99", "99"])
+
+from sabrina.star_dental.prefill import _age_limit as star_age   # noqa: E402
+check("Star sealant (next_age): 'Exclude after age 13' → 14, 'after age 15' → 16 (appt 547573)",
+      [star_age("Exclude after age 13", next_age=True), star_age("exclude after age 15", next_age=True)],
+      ["14", "16"])
+check("Star, any other age cell: 'Exclude after age 18' stays 18, 'after age 13' stays 13",
+      [star_age("Exclude after age 18"), star_age("Exclude after age 13")], ["18", "13"])
+check("Star sealant: plain numbers and other wordings unchanged ('up to age 19' 19, '14' 14, '0-18' 18)",
+      [star_age(v, next_age=True) for v in ("Covered up to age 19", "14", "0-18")], ["19", "14", "18"])
+_k = export([proc("D1206", True, "0%", "Once Per Calendar Year"), proc("D1208", True, "0%", "Once Per Calendar Year"),
+             proc("D1351", True, "0%", "Once Per 36 Consecutive Months")], sealant_age="Exclude after age 15")
+check("Star, fluoride 'after age 18' + sealant 'after age 15' → 18 / 18 / 16",
+      [grid(star, _k).get(k) for k in AGES], ["18", "18", "16"])
 
 print("── 3. ORTHO AGE A NUMBER, ORTHO COVERED → SUBSCRIBER BLANK, NOT 0 (appt 441252) ──")
 ORTHO = [proc("D8080", True, "50%"), proc("D8090", True, "50%")]
