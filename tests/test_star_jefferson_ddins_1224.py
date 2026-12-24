@@ -8,6 +8,8 @@ Star and Jefferson DD INS after the website change (12/23), found on 12/24:
      several codes are newest first, as the website lists a code's own.
   2. Jefferson, Ortho Maximum Covered: a lifetime orthodontic maximum wins over
      a calendar maximum listing every treatment type (Smile's 12/08 rule).
+  3. Frequency: "within a group contract period", "within a contract year" and,
+     on Jefferson, "per calendar year" (Star read it) are the benefit year.
 Synthetic exports, no customer data.
 """
 import os
@@ -198,3 +200,27 @@ def test_a_lifetime_ortho_maximum_wins_over_the_calendar_one(client):
 @CLIENTS
 def test_ortho_only_under_the_calendar_maximum_is_yearly(client):
     assert _ortho_kind(client, [_maximum(CALENDAR, ["Diagnostic", "Orthodontics"], "$1,500.00")]) == "Yearly"
+
+
+# ── 3. the benefit year's other names ───────────────────────────────────────
+
+@pytest.mark.parametrize("portal", [star_dd, jefferson_dd], ids=["star", "jefferson"])
+@pytest.mark.parametrize("limitation,frequency", [
+    ("Benefit is limited to two problem focused evaluations within a group contract period", "2X1Year"),
+    ("Benefit is limited to four of either D4910 or D4346 within a group contract period. Prophylaxis "
+     "procedures are a benefit following active periodontal therapy once a 30 day post-operative "
+     "period has completed.", "4X1Year"),
+    ("Benefit is limited to twice per tooth within a contract year. Recementation of crowns is included in "
+     "the fee for the crown when performed by the same dentist within six months of the initial "
+     "placement.", "2X1Year"),
+    ("Benefit is limited to four quadrants per calendar year. Requires radiographs and periodontal "
+     "charting.", "4X1Year"),
+    # As before.
+    ("Benefit is limited to two within a contract period", "2X1Year"),
+    ("Benefit is limited to once per tooth within a 3 contract period for teeth without caries", "1X3Years"),
+    ("Benefit is limited to once per quadrant per lifetime", "1XLifetime"),
+    ("Benefit is limited to twice per date of service", "2X1Day"),
+    ("Benefit is limited to once per tooth within a 6 month period", "1X6Months"),
+])
+def test_frequency(portal, limitation, frequency):
+    assert portal._dd_frequency(limitation) == frequency
