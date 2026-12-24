@@ -90,17 +90,32 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D5110": ("full and partial dentures", "dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
+    # Dentologie 12/24 (Toolkit fill report): the Partials row is D5120, "Full
+    # and partial dentures are limited to once in a five year period" (read
+    # "Frequency not available"; Dentures D5110 already took it).
+    "D5120": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
     # eight-year period" is the bridges' limit too (12/15, appt 376168:
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
     "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    # Dentologie 12/23 (Toolkit fill report): the Bridges row is D6240, "Bridgework
+    # is limited to once in a ten year period" (read "Frequency not available").
+    "D6240": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    # Dentologie 12/24 (Toolkit fill report): its Bridges row is D6250.
+    "D6250": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own
     # on the website, so they are "Frequency not available" (Sanath 12/03; user
     # 12/03: Smile only, this replaces 11/25's 1X5Years; Star keeps 11/25).
     "D6056": ("implants and/or the restorations", "implants and/or restorations"),
+    # Dentologie only (user 12/24, Toolkit fill report): D6057 / D6058 read the
+    # website's "Implants and/or the restorations are payable once per tooth
+    # per five-year period" (1X5Years), not Smile's 12/03 "Frequency not
+    # available"; Smile and the other clients keep theirs.
+    "D6057": ("implants and/or the restorations", "implants and/or restorations"),
+    "D6058": ("implants and/or the restorations", "implants and/or restorations"),
     "D9944": ("occlusal guard",),   # matches "occlusal guard" and "occlusal guards"
 }
 

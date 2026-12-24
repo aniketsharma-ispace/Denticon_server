@@ -182,3 +182,60 @@ def form_only(view: dict, values: dict) -> list[dict]:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
     return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/23 FILL REPORT — WHAT THE WEBSITE STATES (Dentologie)
+# ══════════════════════════════════════════════════════════════════════════════
+# User 12/23: yes/no rows and fields fill from what the website states, as
+# Pearl Street since 12/22; the engine reads most of them
+# (prefill._website_answers), this carrier's own readings are here. Questions
+# go out under the engine's WEBSITE_QUESTIONS keys. A reader error is caught
+# here so it never drops the carrier's other extras.
+
+def _fill_report_1223(view: dict, values: dict) -> list[dict]:
+    """
+    Member details: INS PLAN NAME (plan_name as printed, Marquee's / Jefferson's
+    reading); ORTHO-IS WORK IN PROGRESS COVERED? Yes from "Ongoing orthodontic
+    treatment considered …"; Waiting Period: (ortho) No from waiting_period
+    "No"; Full Time Student / Dependent Age Limit (full_time_student_covered,
+    dependent_age_cutoff); Subscriber Age Limit? from ortho_age ("No age
+    limit." → NAL) where ortho is covered.
+    """
+    from ...prefill import ORTHO_WIP_FIELD, plan_age_cells, subscriber_age_cell
+    raw = values.get("_raw") or {}
+    member = raw.get("member_details") or {}
+    out = []
+
+    def field(name, value, source, label, level="plan"):
+        if value:
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    field("insuranceDetails.planName", str(member.get("plan_name") or "").strip(),
+          "member_details.plan_name", "INS Plan Name")
+    covered = re.search(r"[1-9]", str(values.get("ortho_coverage") or "")) and \
+        not re.search(r"not\s*covered", str(values.get("ortho_coverage") or ""), re.IGNORECASE)
+    rule = str(member.get("ortho_treatment_rule") or "")
+    if covered and re.search(r"ongoing\s+orthodontic\s+treatment\s+(?:is\s+)?considered", rule, re.IGNORECASE):
+        field(ORTHO_WIP_FIELD, "Yes", "member_details.ortho_treatment_rule",
+              "Ortho - Is Work In Progress Covered?", "appointment")
+    if covered and str(member.get("waiting_period") or "").strip().lower() == "no":
+        out.append({"question": "ortho_waiting", "value": "No", "level": "plan",
+                    "source": "member_details.waiting_period"})
+    out += plan_age_cells(member.get("full_time_student_covered"), member.get("dependent_age_cutoff"),
+                          "member_details (full_time_student_covered / dependent_age_cutoff)")
+    if covered and str(member.get("ortho_age") or "").strip():
+        out += subscriber_age_cell(member.get("ortho_age"), "member_details.ortho_age")
+    return out
+
+
+_form_only_1216 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1216(view, values) or [])
+    try:
+        out += _fill_report_1223(view, values)
+    except Exception:          # a 12/23 reading must never sink the others
+        pass
+    return out
