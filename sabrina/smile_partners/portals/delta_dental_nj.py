@@ -84,6 +84,7 @@ _NJ_NETWORK_CLASS_BY_CODE = {
     'D3310': 'Endodontics',
     'D4260': 'Surgical Perio',
     'D4341': 'Root Plane/Scale',
+    'D4910': 'Perio Maintenance',
     'D5110': 'Dentures and Partials',
     'D5212': 'Dentures and Partials',
     'D6010': 'Implants',
@@ -242,6 +243,19 @@ def _nj_deductible_values(value):
     }
 
 
+def _nj_plan_has_no_deductible(eligible_rows):
+    """True only when every covered benefit row explicitly waives the deductible."""
+    answers = []
+    for row in eligible_rows:
+        if not _nj_pct(row.get('plan_pays')):
+            continue
+        answer = _nj_deductible_applies(row.get('deductible'))
+        if not answer:
+            return False
+        answers.append(answer)
+    return bool(answers) and all(answer == 'No' for answer in answers)
+
+
 def _nj_annual_max_values(value):
     """Read the annual maximum, used amount, and remaining amount."""
     text = str(value or '')
@@ -270,6 +284,19 @@ def _nj_annual_max_values(value):
             remaining = f'${remaining_amount:,.2f}'
             used = f'${total_amount - remaining_amount:,.2f}'
     return {'total': total, 'used': used, 'remaining': remaining, 'description': ''}
+
+
+def _nj_labeled_plan_max_values(value):
+    """Read the explicit Plan Maximum embedded beside the orthodontic maximum."""
+    text = str(value or '')
+    match = re.search(
+        r'\bPlan\s+Maximum\b(.*?)(?=\bUnique\s+Maximum\b|$)',
+        text,
+        re.IGNORECASE,
+    )
+    return _nj_annual_max_values(match.group(1)) if match else {
+        'total': '', 'used': '', 'remaining': '', 'description': '',
+    }
 
 
 def _nj_missing_tooth_clause(*notes):
@@ -488,6 +515,8 @@ def _nj_ortho_age(text):
     if not raw or raw.upper() == 'N/A':
         return ''
     if re.search(r'no\s+age\s+limit|\bnone\b', raw, re.IGNORECASE):
+        return '99'
+    if re.search(r'\bage\s+\d{1,3}\s+and\s+(?:over|older)\b', raw, re.IGNORECASE):
         return '99'
     m = re.search(r'(\d{1,3})', raw)
     return m.group(1) if m else ''
@@ -718,10 +747,16 @@ def _normalize_dd_nj_portal(raw):
     # ── maximum and deductible ─────────────────────────────────────────────
     annual = _nj_annual_max_values(info.get('individual_annual_maximum'))
     ortho_maximum = _nj_annual_max_values(info.get('orthodontic_maximum'))
-    # Only a deductible the portal states counts; a header that prints no
-    # deductible leaves it unstated rather than $0.
+    if not annual['total']:
+        annual = _nj_labeled_plan_max_values(info.get('orthodontic_maximum'))
+    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     deductible_ind = _nj_deductible_values(info.get('individual_deductible'))
     deductible_fam = _nj_deductible_values(info.get('family_deductible'))
+    if (not str(info.get('individual_deductible') or '').strip()
+            and not str(info.get('family_deductible') or '').strip()
+            and _nj_plan_has_no_deductible(eligible_rows)):
+        deductible_ind = _nj_deductible_values('No Deductible')
+        deductible_fam = _nj_deductible_values('No Deductible')
     ded_total = deductible_ind['total']
 
     period_start, period_calendar = _nj_benefit_period(
@@ -729,7 +764,6 @@ def _normalize_dd_nj_portal(raw):
 
     # ── per-code benefits ──────────────────────────────────────────────────
     lookup = [r for r in (raw.get('procedure_lookup') or []) if isinstance(r, dict) and r.get('code')]
-    eligible_rows = _nj_eligible_benefit_rows(raw.get('eligible_benefits'))
     selected_network_levels = _nj_selected_network_levels(raw)
     selected_network = str(raw.get('selected_network') or '').strip().lower().replace(' ', '_')
 
@@ -1111,6 +1145,10 @@ def _apply_dd_nj_output_rules(data, normalized):
         # Nothing stated: left unstated rather than invented.
         data['family_ded'] = '\u2014'
         data['family_ded_paid'] = '0.00' if meta.get('deductible_zero') else '\u2014'
+
+    if meta.get('deductible_zero'):
+        data['indiv_ded_paid'] = '0.00'
+        data['family_ded_paid'] = '0.00'
 
     # Waiting periods come from the Eligible Benefits tab, one row per class.
     waits = meta.get('waiting_rows') or []

@@ -278,6 +278,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
     out += _fill_report_1214(raw, values)
+    # DD INS tracker observation: these rows keep their other benefit fields,
+    # but their Frequency cells are left blank. D1516 uses Jefferson's D1526
+    # bilateral-space-maintainer row (and D1516 is also accepted for safety).
+    for code in ("D1351", "D1510", "D1516", "D1526", "D1206", "D1208"):
+        out.append({"code": code, "column": "frequency", "value": None, "replace": True,
+                    "level": "plan", "source": "DD INS tracker observation",
+                    "label": f"{code} Frequency"})
     from ...prefill import tracker_1217
     out += tracker_1217(values)
     return out

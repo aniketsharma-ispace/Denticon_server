@@ -631,7 +631,7 @@ def _dd_maximum(maximums, *, lifetime, network=''):
         ortho = [r for r in candidates
                  if any('orthodont' in str(t).lower() for t in (r.get('treatment_types') or []))]
         if not ortho:
-            return candidates[0]
+            return {}
         # An orthodontic maximum listed for other networks only is not this
         # network's (12/15, appt 376906: "Lifetime Individual Maximum $2,000,
         # Orthodontics" for Delta Dental PPO Dentist only; an out-of-network

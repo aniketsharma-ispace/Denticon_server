@@ -174,6 +174,7 @@ print("── Jefferson / MetLife fields marked to remain blank ──")
 metlife_blanks = export(extra=[
     proc("D8080", "No Limitations", "50%"),
     proc("D8090", "No Limitations", "50%"),
+    proc("D8040", "No Limitations", "50%"),
     proc("D4921", "1 TIME IN 60 MONTHS", "80%"),
     proc("D9932", "1 TIME IN 60 MONTHS", "50%"),
     proc("D9933", "1 TIME IN 60 MONTHS", "50%"),
@@ -190,18 +191,22 @@ metlife_question_names = {GRID_QUESTIONS[key] for key in {
 }}
 check("listed Yes/No clause questions are omitted",
       sorted(metlife_question_names.intersection(metlife_questions)), [])
-check("listed full rows are omitted",
-      sorted(code for code, _column in metlife_grid if code in {"D4910", "D8080", "D8090"}),
-      [])
+check("D4910 remains omitted while ortho percentages and covered cells fill",
+      (sorted(code for code, _column in metlife_grid if code in {"D4910"}),
+       [(code, metlife_grid.get((code, "percentage")), metlife_grid.get((code, "covered")))
+        for code in ("D8080", "D8090", "D8040")]),
+      ([], [("D8080", "50%", "Yes"), ("D8090", "50%", "Yes"), ("D8040", "50%", "Yes")]))
 check("D4921 Gingival Irrigation Covered cell stays blank while its percentage remains",
       (("D4921", "covered") in metlife_grid, ("D4921", "percentage") in metlife_grid),
       (False, True))
 diagnostic_test_grid, _, _ = J._metlife_jefferson_blanks([
     {"code": "Diagnostic", "column": "percentage", "value": "100"},
+    {"code": "D0220", "column": "percentage", "value": "80"},
+    {"code": "PAs-D0220andD0230%?", "column": "percentage", "value": "80"},
     {"code": "D4921", "column": "covered", "value": "No"},
     {"code": "D4921", "column": "percentage", "value": "80"},
 ], [])
-check("Diagnostic percentage stays blank; unrelated D4921 percentage remains",
+check("Diagnostic/D0220 cells stay blank; unrelated D4921 percentage remains",
       [(item["code"], item["column"]) for item in diagnostic_test_grid],
       [("D4921", "percentage")])
 check("D9932-D9935 logical Yes/No cells stay blank while other cells fill",
@@ -265,14 +270,20 @@ check("not-covered codes retain explicit 0% / NC values",
       ["0", "NC"] * 4)
 
 print("── Jefferson / MetLife Relation to Insured ──")
-for relationship, expected in (("Self", "Self"), ("Spouse", "Spouse"), ("Subscriber", None),
+for relationship, expected in (("Self", None), ("Spouse", None), ("Subscriber", None),
                                ("Dependent", None), ("Child", None), ("Domestic Partner", None)):
     result = build_prefill(export(relationship=relationship), "In")
     relation = next((field["value"] for field in result["fields"]
                      if field["name"] == "demographic.relationToInsured"), None)
     check(f"{relationship} → {expected!r}", relation, expected)
     check(f"{relationship}: panel keeps blank only when no relationship is filled",
-          result["keep_blank"], [] if expected else ["demographic.relationToInsured"])
+          result["keep_blank"],
+          ["demographic.relationToInsured", "insuranceDetails.planType"])
+
+check("Jefferson / MetLife Plan Type and Relation to Insured stay blank",
+      [field["name"] for field in build_prefill(export(), "In")["fields"]
+       if field["name"] in ("insuranceDetails.planType", "demographic.relationToInsured")],
+      [])
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  THE REST OF THE 12/16 ACCURACY CHECK
@@ -311,8 +322,8 @@ f, g, q = fill(copay)
 check("$ codes: % blank (was '650%'), frequency still filled",
       (g.get(("D2740", "percentage")), g.get(("D1110", "percentage")), g.get(("D1110", "frequency"))),
       (None, None, "2X1Year"))
-check("% codes on the same plan fill as before (D0120 100%, ortho row blanked)",
-      (g.get(("D0120", "percentage")), g.get(("D8080", "percentage"))), ("100%", None))
+check("% codes on the same plan fill (D0120 100%, D8080 50%)",
+      (g.get(("D0120", "percentage")), g.get(("D8080", "percentage"))), ("100%", "50%"))
 check("Basic / Major blank (were 127 / 650), Preventive from D0120",
       (f.get("insuranceDetails.basic"), f.get("insuranceDetails.major"), f.get("insuranceDetails.preventive")),
       (None, None, "100"))
@@ -348,8 +359,8 @@ check("do not share: D0140 keeps NH", g.get(("D0140", "history")), "NH")
 
 print("── Ortho not covered, no ortho rows returned (Smile's reading) ──")
 _f, g, _q = fill(export(ortho_covered=False, ortho_age=None, ortho_rows=False))
-check("D8080 / D8090 rows stay blank",
-      (g.get(("D8080", "percentage")), g.get(("D8090", "percentage"))), (None, None))
+check("D8080 / D8090 not-covered percentages read as 0",
+      (g.get(("D8080", "percentage")), g.get(("D8090", "percentage"))), ("0", "0"))
 
 print("── No deductible card: $0, whatever Covered Services says (Smile's reading) ──")
 f, _g, _q = fill(export(deductible=False, covered_services=[

@@ -79,7 +79,7 @@ def test_star_dd_ins_tracker_fields_and_rows_left_blank():
         _proc("D8090", "50%", NO_LIMIT),
     ]), "In")
     assert [g["value"] for g in p["grid"]
-            if g["code"] == "D0230" and g["column"] == "frequency"] == ["Frequency not available"]
+            if g["code"] == "D0230" and g["column"] == "frequency"] == ["1X1Day"]
     assert [g["value"] for g in p["grid"]
             if g["code"] == "D0430" and g["column"] == "frequency"] == []
     d2391 = {(g["code"], g["column"]): g for g in p["grid"] if g["code"] == "D2391"}
@@ -112,7 +112,10 @@ def test_waiting_period_rows(mod):
         "treatments_and_procedures": [{"treatment_type": "Restorative D2140, D2160, D2161", "procedure_codes": ""}]}]}
     p = mod.build_prefill(raw, "In")
     assert [(w["applies_to"], w["period"], w["unit"]) for w in p["waiting_periods"]] == [("Basic", "6", "Months")]
-    assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
+    if mod is star:
+        assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == []
+    else:
+        assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
 
 
 # Star: "Is D8090 … a covered benefit?" followed D8090's % (12/02); left blank

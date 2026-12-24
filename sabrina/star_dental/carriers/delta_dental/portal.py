@@ -349,11 +349,11 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
-    # No orthodontic maximum for the network searched, whose ortho codes are
-    # Not Covered: 0, as Smile's and Jefferson's fills (12/15, appt 376906).
-    if _blank(value) and _ortho_codes_not_covered(bd):
+    # DD INS Star: only an orthodontic website value may fill this. No stated
+    # orthodontic maximum is 0, never another lifetime maximum or fallback.
+    if _blank(value):
         return "0.00"
-    return None if _blank(value) else str(value)
+    return str(value)
 
 
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -363,7 +363,7 @@ def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     value = bd.get("ortho_max_paid")
     if _blank(value) and _blank(bd.get("ortho_max")) and _ortho_codes_not_covered(bd):
         return "0.00"
-    return None if _blank(value) else str(value)
+    return "0.00" if _blank(value) else str(value)
 
 
 def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:

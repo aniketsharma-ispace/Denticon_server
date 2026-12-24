@@ -956,7 +956,7 @@ _METLIFE_BLANK_QUESTION_KEYS = {
 _METLIFE_BLANK_QUESTIONS = {
     GRID_QUESTIONS[key] for key in _METLIFE_BLANK_QUESTION_KEYS
 }
-_METLIFE_BLANK_ROWS = {"D4910", "D8080", "D8090"}
+_METLIFE_BLANK_ROWS = {"D4910", "D0220"}
 _METLIFE_BLANK_CELLS = {("DIAGNOSTIC", "percentage"), ("D4921", "covered")}
 _METLIFE_LOGICAL_QUESTION_ROWS = {"D9932", "D9933", "D9934", "D9935"}
 
@@ -965,12 +965,16 @@ def _bpo_blanks(fields: list, grid: list, carrier: str) -> tuple[list, list, lis
     """Drop what the BPO leaves blank on Jefferson's form (12/17); (fields, grid, dropped)."""
     dropped = []
     out_fields = []
+    metlife_blank_fields = {
+        "insuranceDetails.planType",
+        "demographic.relationToInsured",
+    }
     for f in fields:
-        if f["name"] in KEEP_BLANK_FIELDS:
-            if carrier == "metlife" and f.get("value") in ("Self", "Spouse"):
-                out_fields.append(f)
-            else:
-                dropped.append({"item": f["name"], "value": f.get("value"), "why": "left blank (BPO 12/17)"})
+        if carrier == "metlife" and f["name"] in metlife_blank_fields:
+            dropped.append({"item": f["name"], "value": f.get("value"),
+                            "why": "left blank (Jefferson / MetLife instruction)"})
+        elif f["name"] in KEEP_BLANK_FIELDS:
+            dropped.append({"item": f["name"], "value": f.get("value"), "why": "left blank (BPO 12/17)"})
         else:
             out_fields.append(f)
     out_grid = []
@@ -1018,18 +1022,22 @@ ALWAYS_BLANK_CELLS: dict[tuple[str, str], str] = {
 }
 
 
-def _always_blank(grid: list, questions: list) -> tuple[list, list, list, list]:
+def _always_blank(grid: list, questions: list, carrier: str | None = None) -> tuple[list, list, list, list]:
     """Drop ALWAYS_BLANK_*; (grid, questions, dropped, clear items for the panel)."""
     why = "always blank on Jefferson's form (user 12/24)"
+    blank_cells = dict(ALWAYS_BLANK_CELLS)
+    if carrier == "metlife":
+        for code in ("D8040", "D8080", "D8090"):
+            blank_cells.pop((code, "covered"), None)
     dropped = [{"item": f'{g["code"]} {g["column"]}', "value": g.get("value"), "why": why}
-               for g in grid if (g["code"], g["column"]) in ALWAYS_BLANK_CELLS]
+               for g in grid if (g["code"], g["column"]) in blank_cells]
     dropped += [{"item": q["question"], "value": q.get("value"), "why": why}
                 for q in questions if q["question"] in ALWAYS_BLANK_QUESTIONS]
-    grid = [g for g in grid if (g["code"], g["column"]) not in ALWAYS_BLANK_CELLS]
+    grid = [g for g in grid if (g["code"], g["column"]) not in blank_cells]
     questions = [q for q in questions if q["question"] not in ALWAYS_BLANK_QUESTIONS]
     clear = [{"question": name, "label": label, "source": why}
              for name, label in ALWAYS_BLANK_QUESTIONS.items()]
-    for (code, column), label in ALWAYS_BLANK_CELLS.items():
+    for (code, column), label in blank_cells.items():
         item = {"code": code, "column": column, "label": label, "source": why}
         if code in GRID_ALIASES:
             item["aliases"] = GRID_ALIASES[code]
@@ -1043,7 +1051,7 @@ def _metlife_jefferson_blanks(grid: list, questions: list) -> tuple[list, list, 
     out_grid = []
     for cell in grid:
         code = str(cell.get("code") or "").upper()
-        if code in _METLIFE_BLANK_ROWS:
+        if code in _METLIFE_BLANK_ROWS or code == str(PAS_ROW).upper():
             dropped.append({"item": f'{code} {cell.get("column")}', "value": cell.get("value"),
                             "why": "left blank (Jefferson / MetLife instruction)"})
         elif (code, cell.get("column")) in _METLIFE_BLANK_CELLS:
@@ -1236,7 +1244,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     if carrier == "metlife":
         grid, questions, blanked = _metlife_jefferson_blanks(grid, questions)
         dropped += blanked
-    grid, questions, blanked, always_clear = _always_blank(grid, questions)
+    grid, questions, blanked, always_clear = _always_blank(grid, questions, carrier)
     dropped += blanked
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
@@ -1312,8 +1320,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         # What a carrier read that Jefferson's form has no row for (not sent).
         "not_on_jefferson_form": dropped,
         # Fields the panel must not fill on its own either (BPO 12/17).
-        "keep_blank": [name for name in KEEP_BLANK_FIELDS
-                       if name != "demographic.relationToInsured" or not relation_filled],
+        "keep_blank": list(dict.fromkeys([
+            *[name for name in KEEP_BLANK_FIELDS
+              if name != "demographic.relationToInsured" or not relation_filled],
+            *(["insuranceDetails.planType"] if carrier == "metlife" else []),
+            *(["demographic.relationToInsured"] if carrier == "metlife" else []),
+        ])),
         "left_for_user": [
             *([] if relation_filled else ["Relation to Insured"]),
             *([] if scraped else ["IN OR OON"]), "INS Fee Schedule",

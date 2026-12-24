@@ -70,10 +70,10 @@ def test_star_no_maximum_and_ortho_not_covered_is_zero():
     assert star_portal._portal_ortho_used(bd, {}) == "0.00"
 
 
-def test_star_no_maximum_but_ortho_covered_stays_unstated():
+def test_star_no_maximum_but_ortho_covered_is_zero():
     bd = {"ortho_max": "—", "ortho_max_paid": "—",
           "procs": {"D8080": {"benefit_level": "50%"}, "D8090": _NC}}
-    assert star_portal._portal_ortho_max(bd, {}) is None
+    assert star_portal._portal_ortho_max(bd, {}) == "0.00"
 
 
 def test_star_stated_maximum_is_kept():

@@ -277,7 +277,7 @@ def _no_annual_maximum(financials: dict) -> bool:
 
 def form_only(view: dict, values: dict) -> list[dict]:
     """
-    Relation to Insured, Plan Type, Calendar/Fiscal Year, Yearly Max 99999 when
+    Relation to Insured, Plan Type (left blank for Jefferson), Calendar/Fiscal Year, Yearly Max 99999 when
     the plan has none, Ortho Maximum Covered, Ortho Payment Timing, and the
     four questions below (_jefferson_questions, 12/16).
     """
@@ -297,12 +297,6 @@ def form_only(view: dict, values: dict) -> list[dict]:
     relation = _first(_RELATION, str((ml.get("patient") or {}).get("relationship") or ""))
     add("demographic.relationToInsured", relation, "appointment",
         "patient.relationship", "Relation to Insured")
-
-    # Plan Type — MetLife's PDP network (Preferred Dentist Program, "PDP PLUS")
-    # is its PPO. Any other network is left to the user.
-    network = str((ml.get("plan_details") or {}).get("network") or "")
-    if re.search(r"\bPDP\b|\bPPO\b", network, re.IGNORECASE):
-        add("insuranceDetails.planType", "PPO", "plan", "plan_details.network", "Plan Type")
 
     provisions = {str(p.get("rule") or "").strip().lower(): str(p.get("value") or "")
                   for p in (ml.get("provisions") or []) if isinstance(p, dict)}

@@ -54,6 +54,46 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(fields["benefitsInfo.individualMetAmount"], "0")
         self.assertEqual(fields["benefitsInfo.familyMetAmount"], "0")
 
+    def test_all_covered_benefits_without_deductible_fill_zero(self):
+        portal = _export()
+        portal["eligible_benefits"] = [{
+            "rows": [
+                {"benefit_class": "Amalgam", "plan_pays": "80%", "deductible": "No"},
+                {"benefit_class": "Dental Crowns", "plan_pays": "50%", "deductible": "No"},
+                {"benefit_class": "Fluoride", "plan_pays": "N/A", "deductible": "N/A"},
+            ],
+        }]
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["indiv_ded"], "0.00")
+        self.assertEqual(values["family_ded"], "0.00")
+        self.assertEqual(values["indiv_ded_paid"], "0.00")
+        self.assertEqual(values["family_ded_paid"], "0.00")
+
+        fields = {field["name"]: field["value"] for field in build_prefill(portal, "In")["fields"]}
+        self.assertEqual(fields["benefitsInfo.individualMetAmount"], "0")
+        self.assertEqual(fields["benefitsInfo.familyMetAmount"], "0")
+
+    def test_d2980_scraped_percentage_and_frequency_reach_fill_form(self):
+        portal = _export()
+        portal["procedure_lookup"] = [{
+            "code": "D2980",
+            "plan_pays": "60%",
+            "frequency": "1x per 7 years",
+        }]
+        portal["eligible_benefits_all_networks"] = [
+            {"benefit_class": "Dental Crowns", "networks": {"ppo": "60%"}},
+        ]
+
+        grid = {
+            (field["code"], field["column"]): field["value"]
+            for field in build_prefill(portal, "In")["grid"]
+        }
+
+        self.assertEqual(grid[("D2980", "percentage")], "60%")
+        self.assertEqual(grid[("D2980", "frequency")], "1X7Year")
+
     def test_zero_individual_deductible_fills_family_used_as_zero_when_unlisted(self):
         portal = _export()
         portal["patient_info"]["individual_deductible"] = "$0.00 per year"
@@ -108,6 +148,26 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(fields["benefitsInfo.yearlyMaxUsed"], "125")
         self.assertEqual(fields["benefitsInfo.orthoMaximumAmount"], "1500")
         self.assertEqual(fields["benefitsInfo.orthoUsedAmount"], "100")
+
+    def test_yearly_max_uses_labeled_plan_max_when_dedicated_field_is_blank(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "individual_annual_maximum": "- Delta Dental PPO:",
+            "orthodontic_maximum": (
+                "$0.00 used - $3,000.00 max 0% used - 100% max "
+                "Plan Maximum - Delta Dental PPO: $0.00 used - $2,000.00 max "
+                "0% used - 100% max Unique Maximum (Call Customer Service): "
+                "$110.00 used - Unlimited max"
+            ),
+        })
+
+        values = portal_values(portal, "In")[1]
+        fields = {field["name"]: field["value"] for field in build_prefill(portal, "In")["fields"]}
+
+        self.assertEqual(values["yearly_max"], "2,000.00")
+        self.assertEqual(values["yearly_max_paid"], "0.00")
+        self.assertEqual(fields["insuranceDetails.yearlyMaxAmount"], "2000")
+        self.assertEqual(fields["benefitsInfo.yearlyMaxUsed"], "0")
 
     def test_major_paid_question_is_blank_when_d2740_is_not_covered(self):
         portal = _export()
@@ -174,20 +234,74 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(values["posterior_composite_downgrade"], "Yes")
         self.assertEqual(values["porcelain_posterior_downgrade"], "Yes")
 
-    def test_d9310_whenever_necessary_variation_maps_to_no_frequency(self):
+    def test_d9310_whenever_necessary_maps_to_no_frequency_on_form(self):
         portal = _export()
         portal["procedure_lookup"].append({
             "code": "D9310",
             "plan_pays": "80%",
+            "frequency": "Whenever Necessary",
             "variations": ["Whenever Necessary"],
         })
 
         procedures = _normalize_dd_nj_portal(portal)["benefit_coverage"]["procedures"]
         d9310 = next(row for row in procedures if row["procedure_code"] == "D9310")
         values = portal_values(portal, "In")[1]
+        grid = {
+            (field["code"], field["column"]): field["value"]
+            for field in build_prefill(portal, "In")["grid"]
+        }
 
         self.assertEqual(d9310["frequency_limit"], "No Frequency")
         self.assertEqual(values["d9310__freq"], "No Frequency")
+        self.assertEqual(grid[("D9310", "frequency")], "No Frequency")
+
+    def test_d4910_uses_selected_premier_percentage(self):
+        portal = _export()
+        portal["selected_network"] = "premier"
+        portal["procedure_lookup"] = [{
+            "code": "D4910",
+            "plan_pays": "90%",
+            "frequency": "4x Per Calendar Year",
+        }]
+        portal["eligible_benefits_all_networks"] = [{
+            "benefit_class": "Perio Maintenance",
+            "networks": {"ppo": "90%", "premier": "70%"},
+        }]
+
+        grid = {
+            (field["code"], field["column"]): field["value"]
+            for field in build_prefill(portal, "In")["grid"]
+        }
+
+        self.assertEqual(grid[("D4910", "percentage")], "70%")
+
+    def test_ortho_age_two_and_over_maps_to_no_upper_age_limit(self):
+        portal = _export()
+        portal["eligible_benefits"] = [{
+            "rows": [{
+                "benefit_class": "Orthodontics",
+                "plan_pays": "50%",
+                "services_and_usage": "Age limit: Age 2 and Over",
+            }],
+        }]
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["ortho_coverage__age"], "99")
+
+    def test_dependent_only_not_covered_codes_are_left_blank(self):
+        portal = _export()
+        portal["procedure_lookup"] = [
+            {"code": code, "status": "Not covered under plan"}
+            for code in ("D1206", "D1208", "D1351")
+        ]
+
+        grid = build_prefill(portal, "In")["grid"]
+
+        self.assertFalse(any(
+            row["code"] in {"D1206", "D1208", "D1351"}
+            for row in grid
+        ))
 
     def test_nj_export_uses_nj_carrier_and_network_class_mappings(self):
         portal = _export()

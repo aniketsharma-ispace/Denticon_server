@@ -76,11 +76,13 @@ def _covered(value) -> bool:
     return bool(m) and float(m.group(1)) > 0
 
 
-def _frequency_not_available(values: dict) -> list[dict]:
+def _frequency_not_available(values: dict, entries: dict | None = None) -> list[dict]:
     from importlib import import_module
     spec = list(import_module(f"{__package__}.spec")._SPEC) + list(globals().get("FORM_ONLY_SPEC") or [])
     by_key = {f["key"]: f for f in spec}
     out = []
+    entries = entries or {}
+    same_date = "benefit is limited by other services performed on same date"
     for field in spec:
         key = field["key"]
         if field.get("aspect") != "freq" and not key.endswith("__freq"):
@@ -94,7 +96,11 @@ def _frequency_not_available(values: dict) -> list[dict]:
         if not _covered(values.get(parent["key"])):
             continue
         code = str(src[1]).upper()
-        out.append({"code": code, "column": "frequency", "value": "Frequency not available",
+        limitations = " ".join(
+            str(row.get("limitation") or "") for row in (entries.get(code) or {}).get("rows") or []
+            if isinstance(row, dict))
+        value = "1X1Day" if same_date in limitations.lower() else "Frequency not available"
+        out.append({"code": code, "column": "frequency", "value": value,
                     "level": "plan", "source": key, "label": f"{code} Frequency"})
     return out
 
@@ -260,7 +266,7 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
                         if isinstance(r, dict)).strip()
 
     out = tracker_1217(values)
-    missing = _frequency_not_available(values)
+    missing = _frequency_not_available(values, entries)
     pa_codes = {"D0430"}
     out += [item for item in missing if item["code"] not in pa_codes]
     for code in pa_codes:
@@ -269,6 +275,13 @@ def _tracker_rows(raw: dict, values: dict) -> list[dict]:
     out.append({"code": "D0150freqperprovider?", "column": "frequency", "value": "1XProvider",
                 "replace": True, "level": "plan", "source": "user observation 12/22/2026",
                 "label": "D0150 freq per provider?"})
+    # DD INS tracker observation: these rows keep every other benefit field,
+    # but their Frequency cells are left blank.
+    for code in ("D1351", "D1510", "D1516", "D1206", "D1208"):
+        out.append({"code": "D1516" if code == "D1510" else code,
+                    "column": "frequency", "value": None, "replace": True,
+                    "level": "plan", "source": "DD INS tracker observation",
+                    "label": f"{code} Frequency"})
     for code in ("D2391", "D2392", "D2393", "D2394"):
         for column in ("history", "ageLimit", "covered"):
             out.append({"code": code, "column": column, "value": None, "replace": True,

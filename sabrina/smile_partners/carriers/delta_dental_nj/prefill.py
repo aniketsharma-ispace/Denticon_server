@@ -87,6 +87,7 @@ def form_frequency(value) -> str | None:
       "1x Per 60 Months"           → 1X60Months  (the sheet's wording; the shared
                                                   reading made it 1X5Year)
       "3x Per Day - 3 out of 3 …"  → 3X1Day      (the shared reading made it 3X1Month)
+      "No Frequency"               → No Frequency
       "Frequency not available"    → the form's own "Frequency not available"
                                      option (a covered code the portal gives no
                                      frequency for), not "No Frequency"
@@ -94,6 +95,8 @@ def form_frequency(value) -> str | None:
     Years, benefit periods, lifetime and NC go to the shared reading (None).
     """
     text = str(value or "").strip()
+    if text.lower() == "no frequency":
+        return "No Frequency"
     if text.lower() == "frequency not available":
         return "Frequency not available"
     m = _FREQ_SPAN_RE.match(text)
@@ -103,6 +106,25 @@ def form_frequency(value) -> str | None:
     if unit.startswith("month"):
         return f"{count}X{span}Months"
     return f"{count}X{span}Day"
+
+
+def adjust_grid(grid: list[dict]) -> list[dict]:
+    """Leave dependent-only services blank when this subscriber's lookup says NC."""
+    codes = {"D1206", "D1208", "D1351"}
+    not_covered = {
+        row["code"]
+        for row in grid
+        if row.get("code") in codes
+        and row.get("column") == "percentage"
+        and row.get("value") == "0"
+        and any(
+            candidate.get("code") == row["code"]
+            and candidate.get("column") == "frequency"
+            and candidate.get("value") == "NC"
+            for candidate in grid
+        )
+    }
+    return [row for row in grid if row.get("code") not in not_covered]
 
 
 # ══════════════════════════════════════════════════════════════════════════════
