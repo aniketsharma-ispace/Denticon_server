@@ -1483,3 +1483,60 @@ def _website_answers(values: dict, fields: list, grid: list, questions: list) ->
         grid.append({"code": "OrthoCoverage", "column": "percentage", "value": pct["D8080"], "level": "plan",
                      "source": "D8080 %", "label": "Ortho Coverage"})
     return fields, grid, questions
+
+# ── 12/24: DD RI code lookups that all failed (user 12/24, every client) ─────
+# Some DD RI scrapes come back with every code lookup NOT COVERED or LOOKUP
+# UNAVAILABLE while the same export's benefit table pays (100% / 60% / 50%):
+# the lookups failed for that member (6 stored scrapes on 12/23-24, Dentologie's
+# Kensington Hatcher report). Filled as they are, every code went 0% / NC /
+# age 0 and the "... a Covered Benefit?" answers No. On such an export the fill
+# reads it without its code lookups: the code rows and the answers built from
+# them stay blank, the plan's own fields and benefit-table readings still
+# fill, and the panel lists a "Left for you" line asking for a new scrape.
+# Fill Form only: the audits read the export as it is.
+_DDRI_PAYING = re.compile(r"\b[1-9]\d*(?:\.\d+)?\s*%")
+DDRI_LOOKUPS_FAILED = ("DD RI code rows: the website's code lookups failed for this member "
+                       "(every code Not Covered, but the plan's benefit table pays). "
+                       "Scrape DD RI again, then Fill.")
+
+
+def _ddri_failed_holder(portal_raw):
+    """The DD RI export (top level or inside portal_data) whose code lookups all failed, else None."""
+    if not isinstance(portal_raw, dict):
+        return None
+    holders = [portal_raw]
+    if isinstance(portal_raw.get("portal_data"), dict):
+        holders.append(portal_raw["portal_data"])
+    for holder in holders:
+        if holder.get("ddri_data") is not True:
+            continue
+        coverage = holder.get("benefit_coverage")
+        procedures = coverage.get("procedures") if isinstance(coverage, dict) else None
+        if not isinstance(procedures, list) or not procedures:
+            return None
+        if any(isinstance(p, dict) and str(p.get("coverage_status") or "").strip().upper() == "COVERED"
+               for p in procedures):
+            return None
+        paying = any(isinstance(s, dict) and _DDRI_PAYING.search(str(s.get("covered_at") or ""))
+                     for c in holder.get("benefit_categories") or [] if isinstance(c, dict)
+                     for s in c.get("services") or [])
+        return holder if paying else None
+    return None
+
+
+def _without_ddri_lookups(portal_raw, holder):
+    inner = dict(holder, benefit_coverage=dict(holder["benefit_coverage"], procedures=[]))
+    return inner if holder is portal_raw else dict(portal_raw, portal_data=inner)
+
+
+_build_prefill_before_ddri_guard = build_prefill
+
+
+def build_prefill(portal_raw: dict, network: str) -> dict:
+    holder = _ddri_failed_holder(portal_raw)
+    if holder is None:
+        return _build_prefill_before_ddri_guard(portal_raw, network)
+    out = _build_prefill_before_ddri_guard(_without_ddri_lookups(portal_raw, holder), network)
+    out["left_for_user"] = [DDRI_LOOKUPS_FAILED, *(out.get("left_for_user") or [])]
+    out["ddri_lookups_failed"] = True
+    return out
