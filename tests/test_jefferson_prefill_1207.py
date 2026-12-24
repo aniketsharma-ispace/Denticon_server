@@ -290,8 +290,8 @@ check("ortho covered (Coverage 50%), endo not (all 0 / NC), oral surgery covered
        answers.get("IsOralSurgeryaCoveredBenefit?"), "IsPeriodonticTreatmentaCoveredBenefit?" in answers),
       ("Yes", "No", "Yes", False))
 covered = {x["code"]: x["value"] for x in g if x["column"] == "covered"}
-check("D8080 / D8090 covered column from their own %; since 12/23 the speciality rows too (endo 0 / NC → No, D7140 Yes)",
-      covered, {"D8080": "Yes", "D8090": "No", "D3310": "No", "D3330": "No", "D7140": "Yes"})
+check("D8080 / D8090 covered column from their own % (the speciality rows' Yes/No stay blank, BPO 12/24)",
+      covered, {"D8080": "Yes", "D8090": "No"})
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── AUDIT: the new schema against an Aetna export ──")

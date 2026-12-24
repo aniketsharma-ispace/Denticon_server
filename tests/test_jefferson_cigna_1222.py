@@ -257,13 +257,15 @@ check("Bruxism Only blank with D9944 covered", fill(_d9944_c)[2].get("IsthisforB
 check("no D4910 or D4341 looked up: D4910 Yes/No blank (nothing to read)", g.get(("D4910", "covered")), None)
 _p = export()
 _p["procedures"]["results"].append(proc("D4910", True, "20%", "Four Per Calendar Year"))
-check("D4910 covered 80% → Yes", fill(_p)[1].get(("D4910", "covered")), "Yes")
+# D4910's Yes/No: filled from D4910's / D4341's % 12/22, blank since BPO 12/24
+# (appt 457849: "Leave the Covered field of D4910 – Perio Maintenance blank").
+check("D4910 covered 80% → Yes/No blank (12/24)", fill(_p)[1].get(("D4910", "covered")), None)
 _p = export()
 _p["procedures"]["results"].append(proc("D4910", False))
-check("D4910 Not Covered → No", fill(_p)[1].get(("D4910", "covered")), "No")
+check("D4910 Not Covered → Yes/No blank (12/24)", fill(_p)[1].get(("D4910", "covered")), None)
 _p = export()
 _p["procedures"]["results"].append(proc("D4341", True, "20%", "Once Per 24 Consecutive Months"))
-check("D4910 not looked up, D4341 covered → Yes", fill(_p)[1].get(("D4910", "covered")), "Yes")
+check("D4910 not looked up, D4341 covered → Yes/No blank (12/24)", fill(_p)[1].get(("D4910", "covered")), None)
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

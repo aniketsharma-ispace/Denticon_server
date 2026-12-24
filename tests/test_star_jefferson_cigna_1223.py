@@ -146,10 +146,10 @@ for client, build in (("Star", star), ("Jefferson", jefferson)):
     check(f"{client}: ortho age 19 → Dependent 19, Subscriber blank", [g.get(k) for k in ROWS], ["19", None])
     g = grid(build, export(ORTHO))
     check(f"{client}: ortho age None → Dependent 99, Subscriber 99 (never NAL)", [g.get(k) for k in ROWS], ["99", "99"])
-check("Star: ortho age 19 → Is D8090 … covered? No (unchanged)",
-      grid(star, dict(export(ORTHO), age_limits=[{"network": "TOTAL", "network_id": "P0010",
-                                                   "type": "Ortho Age Limitation **", "age": "19"}]))
-      .get(("D8090", "covered")), "No")
+check("Star: Is D8090 … covered? blank, ortho age 19 or None (BPO 12/24, appt 457849)",
+      [grid(star, dict(export(ORTHO), age_limits=[{"network": "TOTAL", "network_id": "P0010",
+                                                    "type": "Ortho Age Limitation **", "age": a}]))
+       .get(("D8090", "covered")) for a in ("19", "None")], [None, None])
 
 print("── 4. JEFFERSON SPECIALITIES FROM THEIR CODES (appt 433150, UAT and Prod) ──")
 
@@ -164,26 +164,22 @@ BASE = [proc("D2160", True, "20%"), proc("D2740", True, "50%"),
         proc("D8090", True, "50%")]
 SPECIALTY_QS = ("IsEndodonticTreatmentaCoveredBenefit?", "IsPeriodonticTreatmentaCoveredBenefit?",
                 "IsOralSurgeryaCoveredBenefit?", "IfYesCoveredasMajor?", "AdultOrthoCoverage")
+# BPO 12/24 (appt 457849: "How come values are updated for these fields? Is
+# there a requirement provided? or else leave them blank"): these questions
+# and Yes/No cells, filled from their codes 12/23, are blank again.
 q4 = questions(jefferson, export(BASE))
-check("covered endo / perio / oral surgery → Yes; perio at the Basic % → If Yes Covered as Major? No; "
-      "D8090 covered, no ortho age → Adult Ortho Yes",
-      [q4.get(n) for n in SPECIALTY_QS], ["Yes", "Yes", "Yes", "No", "Yes"])
+check("12/24: Endo / Perio / Oral Surgery covered, If Yes Covered as Major?, Adult Ortho → blank",
+      [q4.get(n) for n in SPECIALTY_QS], [None] * 5)
 g4 = grid(jefferson, export(BASE))
-check("D8040 / D8080 / D8090 Yes/No from their %", [g4.get((c, "covered")) for c in ("D8040", "D8080", "D8090")],
-      ["Yes", "Yes", "Yes"])
+check("12/24: D8040 / D8080 / D8090 / D4910 Yes/No and the Subscriber row's Yes/No blank",
+      [g4.get((c, "covered")) for c in ("D8040", "D8080", "D8090", "D4910", "SubscriberAgeLimit?")], [None] * 5)
 check("D4381's History on the Arestin row: NH", g4.get(("IsArestinCoveredSameDayasSRPs?", "history")), "NH")
-_major = [p for p in BASE if p["procedure_code"] != "D4260"] + [proc("D4260", True, "50%")]
-check("perio surgery at the Major % → If Yes Covered as Major? Yes",
-      questions(jefferson, export(_major)).get("IfYesCoveredasMajor?"), "Yes")
-_same = [p for p in BASE if p["procedure_code"] != "D2740"] + [proc("D2740", True, "20%")]
-check("Basic = Major → If Yes Covered as Major? blank", questions(jefferson, export(_same)).get("IfYesCoveredasMajor?"), None)
 _nc = [p for p in BASE if p["procedure_code"] not in ("D3310", "D8090")] + [proc("D3310", False), proc("D8090", False)]
 q_nc = questions(jefferson, export(_nc))
-check("endo Not Covered → No; D8090 Not Covered → Adult Ortho No",
-      [q_nc.get("IsEndodonticTreatmentaCoveredBenefit?"), q_nc.get("AdultOrthoCoverage")], ["No", "No"])
-_dep = export(BASE)
-_dep["age_limits"][0]["age"] = "19"
-check("ortho for dependents only (age 19) → Adult Ortho No", questions(jefferson, _dep).get("AdultOrthoCoverage"), "No")
+check("endo / D8090 Not Covered → still blank, not No",
+      [q_nc.get("IsEndodonticTreatmentaCoveredBenefit?"), q_nc.get("AdultOrthoCoverage")], [None, None])
+check("Is Orthodontics a Covered Benefit? still answered (not in the 12/24 list)",
+      q4.get("IsOrthodonticsaCoveredBenefit?"), "Yes")
 check("Medical EOB required? still blank (Cigna doesn't state it)", q4.get("MedicalEOBrequired?"), None)
 
 import json as _json
@@ -222,12 +218,12 @@ for age in ("None", "19"):
               ["ageLimit" in _d, len(_c), _c[0]["value"] if _c else None, _c[0].get("clear") if _c else None],
               [False, 1, "", True])
 _j = always_blank.apply(jefferson(export(BASE), "In"))
-check("Jefferson: D8090's % and Yes/No still sent (50%, Yes)",
+check("Jefferson: D8090's % still sent (50%), its Yes/No blank (12/24)",
       [next((g["value"] for g in _j["grid"] if (g["code"], g["column"]) == ("D8090", c)), None)
-       for c in ("percentage", "covered")], ["50%", "Yes"])
+       for c in ("percentage", "covered")], ["50%", None])
 check("Jefferson: Bruxism Only still in `clear` beside D8090 Age",
       sorted(c.get("question") or c["code"] for c in _j["clear"]), ["D8090", "IsthisforBruxismOnly?"])
-print("── 7. JEFFERSON SPECIALITY ROWS: %, FREQUENCY, HISTORY, YES/NO FOR EVERY CODE (appt 433150) ──")
+print("── 7. JEFFERSON SPECIALITY ROWS: %, FREQUENCY, HISTORY FOR EVERY CODE; YES/NO BLANK (433150, 457849) ──")
 from sabrina.jefferson.prefill import SPECIALTY_CODES   # noqa: E402
 _spec_procs = [proc("D2160", True, "20%"), proc("D2740", True, "50%")]
 for _tab, _codes in SPECIALTY_CODES.items():
@@ -236,20 +232,20 @@ for _tab, _codes in SPECIALTY_CODES.items():
 _g7 = grid(jefferson, export(_spec_procs))
 for _tab in ("ENDODONTICS", "PERIODONTICS", "ORAL SURGERY"):
     _codes = [c for c in SPECIALTY_CODES[_tab] if c != "D3320"]
-    check(f"{_tab}: every covered code → 80%, No Frequency, NH, Yes",
+    check(f"{_tab}: every covered code → 80%, No Frequency, NH; Yes/No blank (12/24)",
           {c: [_g7.get((c, k)) for k in ("percentage", "frequency", "history", "covered")] for c in _codes},
-          {c: ["80%", "No Frequency", "NH", "Yes"] for c in _codes})
-check("D3320 Not Covered → 0, NC, NH, No", [_g7.get(("D3320", k)) for k in ("percentage", "frequency", "history", "covered")],
-      ["0", "NC", "NH", "No"])
+          {c: ["80%", "No Frequency", "NH", None] for c in _codes})
+check("D3320 Not Covered → 0, NC, NH; Yes/No blank", [_g7.get(("D3320", k)) for k in ("percentage", "frequency", "history", "covered")],
+      ["0", "NC", "NH", None])
 _once = [p for p in _spec_procs if p["procedure_code"] != "D7140"] + [proc("D7140", True, "20%", "Once Per 60 Consecutive Months")]
 _once[-1]["history_date"] = "03/04/2026"
 _once[-1]["api_details"]["history_dates"] = ["03/04/2026"]
 _g7b = grid(jefferson, export(_once))
 check("D7140 with a frequency and a service date → 1X60Months, its date",
       [_g7b.get(("D7140", "frequency")), _g7b.get(("D7140", "history")) not in (None, "NH")], ["1X60Months", True])
-check("ORTHODONTICS: Yes/No and % on every code (D8040, D8080, D8090, D8220, D8680)",
+check("ORTHODONTICS: % on every code (D8040, D8080, D8090, D8220, D8680), Yes/No blank (12/24)",
       {c: [_g7.get((c, "percentage")), _g7.get((c, "covered"))] for c in SPECIALTY_CODES["ORTHODONTICS"]},
-      {c: ["50%", "Yes"] for c in SPECIALTY_CODES["ORTHODONTICS"]})
+      {c: ["50%", None] for c in SPECIALTY_CODES["ORTHODONTICS"]})
 check("ORTHODONTICS: no Frequency / History sent (the rows have none), D8090 Age blank",
       [k for k in _g7 if k[0] in SPECIALTY_CODES["ORTHODONTICS"] and k[1] in ("frequency", "history")]
       + [k for k in always_blank.apply({"grid": [{"code": c, "column": col, "value": v} for (c, col), v in _g7.items()]})["grid"]

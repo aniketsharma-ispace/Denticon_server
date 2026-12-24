@@ -328,10 +328,13 @@ COVERAGE_CELLS: dict[str, list[str]] = {
 # The SPECIALITIES tabs' code rows (user 12/23, appt 433150, UAT and Prod:
 # "each and every code … should be filled: coverage, frequency, percentage";
 # every patient, every carrier). The Excel lists a % only for them, so their
-# Frequency, History and Yes/No stayed blank. Endo, Perio and Oral Surgery
-# rows get all four; the ORTHODONTICS rows have no Frequency / History
-# (D8040's, Cigna fill report 12/11; D8090's row is Yes/No, %, Age) and get
-# the Yes/No beside their %. A cell a form doesn't have is skipped by the panel.
+# Frequency and History stayed blank: Endo, Perio and Oral Surgery rows get
+# them; the ORTHODONTICS rows have none (D8040's, Cigna fill report 12/11).
+# A cell a form doesn't have is skipped by the panel.
+# Not their Yes/No (BPO 12/24, appt 457849): on these rows it is a question
+# of its own ("D4266 / D4267 be done on the same day as extractions", "Are
+# Bonegraft covered on teeth 1,16,17,32 (D7953)"), not "is the code covered";
+# filled from the code's % on 12/23, it is left blank again.
 SPECIALTY_CODES: dict[str, tuple[str, ...]] = {
     "ENDODONTICS":  ("D3310", "D3320", "D3330", "D3332", "D3346", "D3347"),
     "PERIODONTICS": ("D4240", "D4249", "D4260", "D4261", "D4263", "D4264", "D4266", "D4267"),
@@ -351,9 +354,6 @@ for _code in _SPECIALTY_FREQ_HIST:
         FORM_ONLY_SPEC.append({"key": f"{_row}__hist", "label": f"{_code} · History", "kind": "history",
                                "section": "Coverage by CDT Code", "portal": ("codefield", "late_date_of_service", _code),
                                "derived": True, "row_key": _row, "aspect": "hist"})
-for _code in (c for codes in SPECIALTY_CODES.values() for c in codes):
-    if _code not in COVERED_ROWS:
-        COVERAGE_CELLS.setdefault(_code, [])
 
 # Questions on the live form that no sheet row names, answered by a carrier's
 # form_only (DD MO fill report, 12/14): name → the labels to find them by.

@@ -184,8 +184,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Ortho age rows (BPO 12/18, Prod 567542; user 12/18), from Cigna's
     # "Ortho Age Limitation":
-    #   None / NAL / 99 / No limit -> Dependent 99, Subscriber 99, Is D8090 … Yes
-    #   a number (19)              -> Dependent 19, Subscriber blank, Is D8090 … No
+    #   None / NAL / 99 / No limit -> Dependent 99, Subscriber 99
+    #   a number (19)              -> Dependent 19, Subscriber blank
+    # (Is D8090 … covered? was Yes / No from it until 12/24: now blank.)
     # No ortho age row: all three left blank. Subscriber was 0 for a number
     # until BPO 12/23 (appt 441252: "Do not update Subscriber age limit 0 when
     # Ortho is covered. Either update the dependent age or leave it completely
@@ -194,18 +195,23 @@ def form_only(view: dict, values: dict) -> list[dict]:
                       if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), "")
     no_limit = re.sub(r"[^a-z0-9]", "", ortho_age.lower()) in ("none", "nal", "99", "nolimit", "nolimitations")
     if no_limit:
-        dep, sub, adult = "99", "99", "Yes"
+        dep, sub = "99", "99"
     elif re.fullmatch(r"\d{1,3}", ortho_age):
-        dep, sub, adult = ortho_age, None, "No"
+        dep, sub = ortho_age, None
     else:
-        dep = sub = adult = None
+        dep = sub = None
     source = "age_limits[Ortho Age Limitation]"
     for row, value, label in (("DependentAgeLimit?", dep, "Dependent Age Limit"),
                               ("SubscriberAgeLimit?", sub, "Subscriber Age Limit")):
         out.append({"code": row, "column": "ageLimit", "value": value, "level": "plan",
                     "source": source, "label": label, "replace": True})
-    out.append({"code": "D8090", "column": "covered", "value": adult, "level": "plan",
-                "source": source, "label": "Is D8090 a covered benefit?", "replace": True})
+    # Is D8090 … a covered benefit? (its Yes/No): left blank since BPO 12/24
+    # (appt 457849: "How come values are updated for these fields? Is there a
+    # requirement provided? or else leave them blank"). Was Yes / No from the
+    # ortho age (12/18).
+    out.append({"code": "D8090", "column": "covered", "value": None, "level": "plan",
+                "source": source + " (BPO 12/24: blank)", "label": "Is D8090 a covered benefit?",
+                "replace": True})
 
     # D9944 Bruxism only? / Is this for Bruxism Only? (user 12/22): always Yes
     # on Cigna. Replaces the 12/18 reading (Yes / No from D9944's lookup,
