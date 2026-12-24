@@ -34,6 +34,19 @@ _WORD_COUNTS = {
     "ten": 10,
 }
 
+# Longer periods spelled out: "once every twelve consecutive months" (App
+# 376445, 12/16: D0274 was "Frequency not available"). Spans only, never a
+# count, so an age in words is not read as one.
+_WORD_SPANS = {
+    **_WORD_COUNTS,
+    "twelve": 12,
+    "eighteen": 18,
+    "twenty-four": 24,
+    "thirty-six": 36,
+    "forty-eight": 48,
+    "sixty": 60,
+}
+
 
 # Only these code/phrase pairs may turn a source sentence into a frequency.
 # This deliberately avoids category inheritance.  A sentence is usable only
@@ -77,8 +90,11 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D5110": ("full and partial dentures", "dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
-    "D6750": ("bridgework",),
-    "D6245": ("bridgework",),
+    # "Fixed and removable prosthetic procedures are benefits once per
+    # eight-year period" is the bridges' limit too (12/15, appt 376168:
+    # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
+    "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own
@@ -375,6 +391,31 @@ def _age_phrase_applies(code: str, sentence: str) -> bool:
     return any(phrase in text for phrase in _AGE_PHRASES.get(code, ()))
 
 
+_REPLACED_WITHIN_RE = re.compile(
+    r"\breplaced\s+within\s+(?:a\s+|an\s+|any\s+)?(?:period\s+of\s+)?"
+    r"(\d{1,3}|[a-z]+(?:[-\s](?:four|six|eight))?)[-\s]+(?:consecutive\s+)?(?:calendar\s+)?(month|year)s?\b",
+    re.IGNORECASE)
+
+
+def _replacement_frequency(text: str) -> str | None:
+    """
+    "Cast restorations (including crowns and onlays) and associated procedures
+    (such as cores and substructures) replaced within 60 months are subject to
+    review" states no count; one per that span is the limit, 1X60Months
+    (App 379416, 12/17: D2740 / D2950 read "Frequency not available"). Tried
+    only for a code none of whose limitations states a frequency.
+    """
+    m = _REPLACED_WITHIN_RE.search(text)
+    if not m:
+        return None
+    raw = re.sub(r"\s", "-", m.group(1).lower())
+    span = int(raw) if raw.isdigit() else _WORD_SPANS.get(raw)
+    if not span:
+        return None
+    unit = "Months" if m.group(2).lower() == "month" else ("Year" if span == 1 else "Years")
+    return f"1X{span}{unit}"
+
+
 def _frequency_from_text(text: str) -> str | None:
     """Convert explicit Toolkit prose into the canonical frequency string."""
     text = _text(text)
@@ -433,7 +474,8 @@ def _frequency_from_text(text: str) -> str | None:
         return None
 
     tail = low[count_match.end():]
-    number = r"(one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+    number = (r"(one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|"
+              r"twenty[-\s]four|thirty[-\s]six|forty[-\s]eight|sixty|\d+)")
 
     # "in any five consecutive calendar years" (Timothy Zorn) is the same span
     # as "in any five consecutive years". "Once every 36 months" / "once every
@@ -451,7 +493,7 @@ def _frequency_from_text(text: str) -> str | None:
         )
     if month:
         span_raw = month.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Months"
 
@@ -468,7 +510,7 @@ def _frequency_from_text(text: str) -> str | None:
         )
     if year:
         span_raw = year.group(1).lower()
-        span = int(span_raw) if span_raw.isdigit() else _WORD_COUNTS.get(span_raw)
+        span = int(span_raw) if span_raw.isdigit() else _WORD_SPANS.get(re.sub(r"\s", "-", span_raw))
         if span:
             return f"{count}X{span}Year" if span == 1 else f"{count}X{span}Years"
 
@@ -627,6 +669,10 @@ def _derive_frequency(
         frequency = _frequency_from_text(_age_clause(sentence, age))
         if frequency:
             return frequency, sentence, _frequency_scope(sentence)
+    for limitation in limitations:
+        for sentence in _split_sentences(limitation):
+            if _phrase_applies(code, sentence) and (frequency := _replacement_frequency(sentence)):
+                return frequency, sentence, _frequency_scope(sentence)
     return "Frequency not available", None, None
 
 
@@ -821,6 +867,12 @@ def _toolkit_pdf_frequency(code: str, section: str, limitations: list[str], cove
             # Reuse the deterministic Toolkit prose converter, which is based
             # on the sentence itself rather than a neighboring CDT code.
             frequency = _frequency_from_text(sentence)
+            if frequency:
+                return frequency, sentence
+
+    for sentence in limitations:
+        if any(phrase in sentence.lower() for phrase in phrases):
+            frequency = _replacement_frequency(sentence)
             if frequency:
                 return frequency, sentence
 
@@ -1778,7 +1830,9 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
     # Family deductible $0 under an individual deductible (user 12/10, App
     # 360590: individual $30, family $0): the family deductible is three times
     # the individual one, as Star's Toolkit reads it. It replaces 12/09's blank.
-    # The family amount used is kept as exported. A missing family amount is
+    # What is met toward the individual deductible is met toward the family one
+    # too (12/24, App 397792: $25 met, family filled 0), as on DD INS and DD RI;
+    # a family amount used that the export states is kept. A missing family amount is
     # not made up, and a plan with no deductible keeps $0.
     family_deductible_derived = False
     if _is_zero(ded_family.get("amount")):
@@ -1788,11 +1842,13 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
             individual_amount = None
         if individual_amount and individual_amount > 0:
             family_total = round(individual_amount * 3, 2)
+            ded_family = dict(ded_family)
+            if _is_zero(ded_family.get("used")) and ded_individual.get("used") is not None:
+                ded_family["used"] = ded_individual["used"]
             try:
                 used_amount = float(ded_family.get("used")) if ded_family.get("used") is not None else None
             except (TypeError, ValueError):
                 used_amount = None
-            ded_family = dict(ded_family)
             ded_family["amount"] = family_total
             ded_family["remaining"] = (max(round(family_total - used_amount, 2), 0.0)
                                        if used_amount is not None else family_total)

@@ -8,6 +8,8 @@ and Smile Partners has its own copy of this folder.
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -128,6 +130,23 @@ def _ortho_used_cap(values: dict) -> list[dict]:
     return []
 
 
+def _calendar_from_dates(rows: list) -> str | None:
+    """Calendar / Fiscal from the general maximum's from / to dates, else None."""
+    general = next((r for r in rows if isinstance(r, dict)
+                    and str(r.get("type") or "").lower() == "maximum"
+                    and str(r.get("category") or "").strip().lower() == "general"), None)
+    if not general:
+        return None
+    start = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("from") or ""))
+    end = re.match(r"\s*(\d{1,2})/(\d{1,2})/\d{2,4}", str(general.get("to") or ""))
+    if not start:
+        return None
+    if (int(start.group(1)), int(start.group(2))) == (1, 1) and (
+            not end or (int(end.group(1)), int(end.group(2))) == (12, 31)):
+        return "Calendar"
+    return "Fiscal"
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Star's Fill Form cells the Toolkit export states but Star's sheet doesn't
@@ -165,7 +184,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # "Calendar Year" is Calendar; any other year (Contract, Benefit, Plan) is Fiscal.
     md = raw.get("maximums_and_deductibles") or {}
     period = str(md.get("accumulationPeriodType") or "").lower()
+    # A period named without a year ("Benefit Period") is read off the general
+    # maximum's dates: 01/01 – 12/31 is Calendar, any other start is Fiscal
+    # (App 366225, 12/10: 04/01/2026 – 03/31/2027 was left blank).
     cal = "Calendar" if "calendar" in period else ("Fiscal" if "year" in period else None)
+    if cal is None:
+        cal = _calendar_from_dates((raw.get("maximums_and_deductibles") or {}).get("rows") or [])
     add("insuranceDetails.calendarorfiscal", cal, "plan",
         "maximums_and_deductibles.accumulationPeriodType", "Calendar/Fiscal Year")
 
@@ -216,17 +240,69 @@ def form_only(view: dict, values: dict) -> list[dict]:
             answer = {"yes": "Yes", "no": "No"}.get(answer)
             add(f"insuranceDetails.{name}", answer, "plan", key, label)
 
-    # "Is D8090 Comprehensive orthodontic treatment of the adult dentition a
-    # covered benefit?" — its Percentage is filled from D8090's %; the Yes/No
-    # beside it follows that % (12/01, as Star's DD MO): above 0% Yes,
-    # 0% / Not Covered No.
-    pct = str(values.get("d8090") or "").strip()
-    if re.search(r"not\s*covered", pct, re.I):
-        covered = "No"
-    else:
-        m = re.search(r"(\d+(?:\.\d+)?)", pct)
-        covered = None if not m else ("Yes" if float(m.group(1)) > 0 else "No")
-    if covered:
-        out.append({"code": "D8090", "column": "covered", "value": covered, "level": "plan",
-                    "source": "d8090", "label": "Is D8090 a covered benefit?"})
+    # "Is D8090 … a covered benefit?": only its Percentage is filled. The
+    # Yes/No is left blank (tracker 12/17, user: "Keep it blank").
+    out += _tracker_rows(raw, values)
+    # D1351 Age Limit 99 for "no age, frequency, or time limitations" too (user
+    # 12/23, every client); the reader already gives 99 for "no age limitation".
+    out += _no_age_stated(raw, values, {"D1351": ("D1351",)})
+    return out
+
+
+# What replaces a missing tooth: complete and partial dentures, implants, pontics.
+_TOOTH_REPLACEMENT = ("d5110", "d5120", "d5130", "d5140", "d5211", "d5212", "d5213", "d5214",
+                      "d5225", "d5226", "d5282", "d5283", "d6010", "d6240", "d6245")
+
+
+def _pays_nothing(value) -> bool:
+    return bool(re.fullmatch(r"not\s*covered|nc|0+(?:\.0+)?\s*%?", str(value or "").strip(), re.I))
+
+
+def _tracker_rows(raw: dict, values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17 (App 529010), besides the engine's defaults:
+
+      * D0220 / D0230 / D0240 with no frequency on the website: "No Frequency"
+        ("as per team"), and D2140 / D2331 / D2391 too (user 12/22); every
+        other code keeps "Frequency not available".
+      * D0150 freq per provider? with none stated: "Frequency not available".
+      * Does Missing Tooth Clause Apply?: No where the plan covers no tooth
+        replacement. The website prints the sentence that answers it only for a
+        plan that does, so its absence read Yes (Smile's 12/04 finding).
+      * D2610 the website calls "Optional": Frequency and Percentage are always
+        Pre-D (user 12/23), whatever % it inherits or frequency it states.
+      * SRP Quads per day?: always left blank (user 12/23), also where the
+        website states a same-day count.
+      * Crown Downgrade based on material?: left blank.
+    """
+    from ...prefill import GRID_QUESTIONS, tracker_1217
+    out = tracker_1217(values)
+
+    def unstated(key):
+        return str(values.get(key) or "").strip().lower() == "frequency not available"
+
+    def cell(code, value, source, label):
+        out.append({"code": code, "column": "frequency", "value": value, "replace": True,
+                    "level": "plan", "source": source, "label": label})
+
+    for code in ("D0220", "D0230", "D0240", "D2140", "D2331", "D2391"):
+        if unstated(f"{code.lower()}__freq"):
+            cell(code, "No Frequency", f"{code.lower()}__freq", f"{code} Frequency")
+    if unstated("d0150_fee_per_provider"):
+        cell("D0150freqperprovider?", "Frequency not available", "d0150_fee_per_provider", "D0150 freq per provider?")
+
+    results = ((raw.get("coverages") or {}).get("procedure_code_search") or {}).get("results") or []
+    inlay = next((r for r in results if isinstance(r, dict) and r.get("procedureCode") == "D2610"), {})
+    if str(inlay.get("percentCovered") or "").strip().lower() == "optional":
+        cell("D2610", "Pre-D", "D2610 Optional", "D2610 Frequency")
+        out.append({"code": "D2610", "column": "percentage", "value": "Pre-D", "replace": True,
+                    "level": "plan", "source": "D2610 Optional", "label": "D2610 Percentage"})
+
+    replacement = [values[c] for c in _TOOTH_REPLACEMENT if c in values]
+    if replacement and all(_pays_nothing(v) for v in replacement) and (
+            str(values.get("missing_tooth") or "").strip().lower() == "yes"):
+        out.append({"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "replace": True, "level": "plan",
+                    "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"})
+    out.append({"question": GRID_QUESTIONS["porcelain_posterior_downgrade"], "value": None, "replace": True})
+    out.append({"question": GRID_QUESTIONS["srp_quads_per_day"], "value": None, "replace": True})
     return out

@@ -109,9 +109,10 @@ def test_plan_provisions_not_read_leaves_cob_blank():
     assert "insuranceDetails.coordinationOfBenefits" not in _fill(_export(provisions=()))
 
 
-def test_star_cob_unchanged():
+def test_star_cob_is_standard_too():
+    # Smile only on 12/11; every client since 12/16 (user).
     norm = star_normalize(_export(provisions=(DUAL,)))
-    assert star_portal._portal_cob({}, norm) is None
+    assert star_portal._portal_cob({}, norm) == "Standard"
 
 
 # ── Ortho Payment Timing ─────────────────────────────────────────────────────

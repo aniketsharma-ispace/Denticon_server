@@ -22,6 +22,24 @@ _DD_SHEET_HISTORY_FROM = {
 }
 
 
+# Since 12/23 the website's Treatment History table has no "Limitation may also
+# apply to" column. The codes are in a row of their own under each code's dates,
+# "Limitations apply to:D0210, D0330", which the extension exports as one more
+# row with that text in every cell.
+_DD_APPLIES_TO_ROW = re.compile(r'^\s*limitations?\s+(?:may\s+also\s+)?appl(?:y|ies)\s+to\s*:',
+                                re.IGNORECASE)
+
+
+def _dd_limitations_apply_to(rows) -> set:
+    """The codes named in one Treatment History code's "Limitations apply to:" row."""
+    codes = set()
+    for row in rows or []:
+        text = str(row.get('description') or '') if isinstance(row, dict) else ''
+        if _DD_APPLIES_TO_ROW.match(text):
+            codes.update(re.findall(r'\bD\d{4}\b', text.upper()))
+    return codes
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  DELTA DENTAL — provider portal export
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -86,11 +104,17 @@ _DD_COUNT_RE = re.compile(
 # other service, not this code's limit.
 #
 # The article varies by programme: "within a contract period" and "within the
-# contract period" (Deion Reid) are the same benefit year.
+# contract period" (Deion Reid) are the same benefit year. So are
+# "within a group contract period" and "within a contract year" (12/24).
+#
+# Some limits say "per" rather than "within": D4341's "limited to four
+# quadrants per calendar year" is 4X1Year. Only a period may
+# follow it — "per tooth", "per quadrant" and "per lifetime" are not periods.
 _DD_PERIOD_RE = re.compile(
-    r'within\s+(?:a\s+|an\s+|the\s+)?'
+    r'(?:within|per)\s+(?:a\s+|an\s+|the\s+)?'
     r'(?:(one|two|three|four|five|six|seven|eight|nine|ten|\d+)[\s-]+)?'
-    r'(?:calendar\s+|consecutive\s+)?(year|month|day(?=s?\s+period)|contract\s+period)s?',
+    r'(?:calendar\s+|consecutive\s+)?'
+    r'(year|month|day(?=s?\s+period)|(?:group\s+)?contract\s+(?:period|year))s?',
     re.IGNORECASE)
 
 
@@ -586,6 +610,13 @@ def _dd_maximum(maximums, *, lifetime, network=''):
                  if any('orthodont' in str(t).lower() for t in (r.get('treatment_types') or []))]
         if not ortho:
             return candidates[0]
+        # An orthodontic maximum listed for other networks only is not this
+        # network's (12/15, appt 376906: "Lifetime Individual Maximum $2,000,
+        # Orthodontics" for Delta Dental PPO Dentist only; an out-of-network
+        # export filled Ortho Maximum 2000).
+        if (_dd_network_kind(network) and any(r.get('networks') for r in ortho)
+                and not _dd_names_network(ortho, network)):
+            return {}
         return max(_dd_for_network(ortho, network), key=lambda r: _dd_amount(r.get('amount')))
     return max(_dd_for_network(candidates, network),
                key=lambda r: len(r.get('treatment_types') or []))
@@ -678,13 +709,15 @@ def _normalize_dd_portal(raw):
     # Included in Yearly Max?" the same way MetLife's Annual card does.
     annual_types = ', '.join(str(t) for t in (annual.get('treatment_types') or []))
 
-    # A procedure-code card may foot out an exception to that list — "Amount
-    # does not apply to maximum" against D0120 — which overrides the category
-    # line for preventive services. Absent that footnote the category line
-    # stands, which is the portal's own statement either way.
+    # D1110's card answers it outright (BPO guideline 12/12): marker 2,
+    # "Amount does not apply to maximum", is No, and no marker is Yes. An
+    # export without a D1110 card falls back to D0120's. Where a card says No,
+    # Preventive is also taken off the category line.
     _search = tabs.get('benefits_search') or []
     _by_code = {str(e.get('code') or '').upper(): e for e in _search if isinstance(e, dict)}
-    if _dd_footnote(_by_code.get('D0120'), 'maximum') == 'No':
+    prev_in_max_marker = (_dd_footnote(_by_code.get('D1110'), 'maximum')
+                          or _dd_footnote(_by_code.get('D0120'), 'maximum'))
+    if prev_in_max_marker == 'No':
         annual_types = ', '.join(
             t for t in (str(x) for x in (annual.get('treatment_types') or []))
             if 'preventive' not in t.lower() and 'preventative' not in t.lower())
@@ -843,6 +876,7 @@ def _normalize_dd_portal(raw):
         if not isinstance(entry, dict) or not entry.get('code'):
             continue
         owner = str(entry['code']).upper().strip()
+        listed = _dd_limitations_apply_to(entry.get('rows'))
         for row in entry.get('rows') or []:
             if not isinstance(row, dict):
                 continue
@@ -850,7 +884,7 @@ def _normalize_dd_portal(raw):
                                            str(row.get('service_date') or ''))]
             if not dates:
                 continue
-            shared = {owner}
+            shared = {owner} | listed
             also = str(row.get('limitation_may_also_apply_to') or '')
             shared.update(re.findall(r'\bD\d{4}\b', also.upper()))
             for code in shared:
@@ -1017,8 +1051,13 @@ def _normalize_dd_portal(raw):
             'annual_treatment_types': annual.get('treatment_types') or [],
             'lifetime_treatment_types': lifetime.get('treatment_types') or [],
             'deductible_applicability': overview.get('deductible_applicability') or {},
-            'ded_applies_preventative': _dd_deductible_applies(_by_code.get('D0120')),
-            'ded_applies_diagnostic': _dd_deductible_applies(_by_code.get('D0220')),
+            # Marker 1, "Amount does not apply to deductible": D1110's card
+            # for preventive, D0120's for diagnostic (BPO guideline 12/12).
+            # An export without a D1110 card falls back to D0120's.
+            'ded_applies_preventative': _dd_deductible_applies(
+                _by_code.get('D1110') or _by_code.get('D0120')),
+            'ded_applies_diagnostic': _dd_deductible_applies(_by_code.get('D0120')),
+            'prev_in_max_marker': prev_in_max_marker,
             'ortho_deductible': _ortho_deductible(),
             # The scraper found the Deductibles table (it may still be empty).
             'deductible_table_read': isinstance(overview.get('deductibles'), list),
@@ -1103,7 +1142,7 @@ def _apply_dd_output_rules(data, normalized):
         data['porcelain_posterior_downgrade'] = 'No'
 
     # Whether the deductible is taken out of preventive and diagnostic work is
-    # footed out under the D0120 and D0220 cards.
+    # footed out under the D1110 and D0120 cards.
     meta = normalized.get('_dd_meta') or {}
     for key, source in (('ded_prev', 'ded_applies_preventative'),
                         ('ded_diag', 'ded_applies_diagnostic')):

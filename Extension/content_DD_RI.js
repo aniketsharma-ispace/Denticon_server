@@ -1318,10 +1318,16 @@ function collectBenefitCategories() {
 function collectPlanLevelBenefitAnswers(benefitCategories) {
   const deductibleAnswer = (categoryHint) => {
     const services = (benefitCategories || [])
-      .filter((category) =>
-        normalizeText(category.category).includes(categoryHint),
-      )
-      .flatMap((category) => category.services || []);
+      .flatMap((category) => {
+        const categoryMatches =
+          normalizeText(category.category).includes(categoryHint);
+        return (category.services || []).filter(
+          (service) =>
+            categoryMatches ||
+            (categoryHint === "preventive" &&
+              /space maintainer/i.test(String(service.procedure || ""))),
+        );
+      });
     if (!services.length) return "N/A";
     const answers = new Set(
       services.map((service) => service.deductible_applies || "N/A"),

@@ -167,7 +167,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Insured, Plan Type, Calendar/Fiscal Year and Ortho Maximum
     Covered, and the Prep or Seat question, which the audit reads under NJ's
-    own spec keys the shared form map doesn't know.
+    own spec keys the shared form map doesn't know. The D2740 posterior-crown
+    downgrade question is explicitly left blank on the Fill Form.
     """
     out = []
 
@@ -213,4 +214,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
         out.append({"question": "AreMajorServicesPaidonPreporSeatdate?", "value": seat,
                     "level": "plan", "source": "major_paid_prep_or_seat",
                     "label": "Are Major Services Paid on Prep or Seat date?"})
+    out.append({"question": "ArePosteriorCrownsDowngraded?", "value": None, "replace": True,
+                "level": "plan", "source": "user observation 12/22/2026: blank",
+                "label": "Are Posterior Crowns Downgraded?"})
     return out

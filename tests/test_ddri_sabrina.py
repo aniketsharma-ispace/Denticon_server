@@ -196,6 +196,30 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
 
         self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
 
+    def test_space_maintainer_deductible_counts_as_preventive(self):
+        portal = _portal()
+        portal["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Space maintainers",
+                "deductible_applies": "Yes",
+            }],
+        })
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
+
+    def test_other_service_deductible_does_not_count_as_preventive(self):
+        portal = _portal()
+        portal["benefit_categories"].append({
+            "category": "OTHER SERVICES",
+            "services": [{
+                "procedure": "Consultation",
+                "deductible_applies": "Yes",
+            }],
+        })
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "No")
+
     def test_ddri_frequency_and_age_phrasing_normalizes_without_hiding_differences(self):
         equivalent_frequency_pairs = [
             ("1X36Months", "Replacement limited to once every 36 months"),

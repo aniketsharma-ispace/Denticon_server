@@ -208,14 +208,16 @@ def _network_pays(value) -> bool:
 def _portal_yearly_max_paid(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Amount applied to the yearly max. Portals report the REMAINING balance, so
-    paid-to-date = total − remaining.
+    paid-to-date = total − remaining. The Toolkit writes "no annual maximum" as
+    99,999,999.99 and still states what was used and what remains, so that reads
+    the same way (review 12/23: 145 used was left blank).
     """
     total = _num_money(bd.get("yearly_max"))
     remaining = _num_money(bd.get("yearly_rem"))
     if total is None or remaining is None:
         return None
-    if total >= _UNLIMITED_MAX:      # unlimited max → "used" is not derivable
-        return None
+    if total >= _UNLIMITED_MAX and remaining < _UNLIMITED_MAX:
+        return None                  # not on one scale: "used" is not derivable
     return f"{max(total - remaining, 0.0):.2f}"
 
 

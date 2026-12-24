@@ -7,6 +7,8 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -218,7 +220,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
     # Family deductible $0 under an individual deductible: three times the
     # individual one, read in the portal reading (user 12/10, App 360590; it
-    # replaces 12/09's blank), so the audit and the Fill Form agree.
+    # replaces 12/09's blank), so the audit and the Fill Form agree. Its met
+    # amount is the individual one's (12/24, App 397792).
 
     # Ortho Used Amount above the ortho maximum (12/09, user: used 2000 under a
     # 1500 maximum, remaining 0): the maximum. Sabrina refuses a used amount
@@ -247,7 +250,34 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
+    out += _missing_tooth_no_replacement(values)
     return out
+
+
+# What replaces a missing tooth: complete and partial dentures, implants, pontics.
+_TOOTH_REPLACEMENT = ("d5110", "d5120", "d5130", "d5140", "d5211", "d5212", "d5213", "d5214",
+                      "d5225", "d5226", "d5282", "d5283", "d6010", "d6240", "d6245")
+
+
+def _missing_tooth_no_replacement(values: dict) -> list[dict]:
+    """
+    Does Missing Tooth Clause Apply? → No where the plan covers no tooth
+    replacement (tracker 12/17, App 384256: left blank). The website prints its
+    "replace a tooth that has been missing" sentence only for a plan that does,
+    so the reading leaves the clause not stated (12/04); the Fill Form answers
+    No, as Star's Toolkit (12/17). The audit is unchanged.
+    """
+    if str(values.get("missing_tooth") or "").strip():
+        return []
+    replacement = [values[c] for c in _TOOTH_REPLACEMENT if c in values]
+    if not replacement or not all(
+            re.fullmatch(r"not\s*covered|nc|0+(?:\.0+)?\s*%?", str(v or "").strip(), re.I)
+            for v in replacement):
+        return []
+    from ...prefill import GRID_QUESTIONS
+    return [{"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "level": "plan",
+             "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"}]
 
 
 # A covered D1206 / D1208 whose Toolkit rules state no age limit fills Age
@@ -255,6 +285,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 # 350005 / 350035: left blank). A stated age, and a code at 0% / Not Covered
 # (the shared engine gives it 0), are left alone.
 _NO_AGE_LIMIT_CODES = ("D1206", "D1208")
+# The sealant and space maintainer age cells this form has: 99 where the website
+# says "no age limitation" (user 12/23, every client; sabrina/toolkit_no_age.py).
+_NO_AGE_STATED_ROWS = {"D1351": ("D1351",), "D1510": ("D1510",)}
 
 
 def _fluoride_no_age_limit(values: dict) -> list[dict]:

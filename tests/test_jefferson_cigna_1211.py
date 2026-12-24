@@ -86,16 +86,18 @@ print("── INSURANCE DETAILS: what the live form has ──")
 check("Plan Type sent, with the form's label",
       (f["insuranceDetails.planType"]["value"], f["insuranceDetails.planType"].get("field_labels")),
       ("PPO", ["PLAN TYPE"]))
-check("Family Preventative / Diagnostic? No when the family deductible's classes leave out class 1",
+check("Family Preventative / Diagnostic? 0 when the family deductible's classes leave out class 1",
       (f["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
-       f["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("No", "No"))
+       f["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("0", "0"))
 _f1 = fields(build_prefill(payload(family_classes="1,2,3"), ""))
-check("… Yes when class 1 (Diagnostic and Preventive) is under it",
+# User 12/22: always 0 on Cigna (No at first) (was Yes with class 1, blank with no family deductible).
+check("… still 0 when class 1 (Diagnostic and Preventive) is under it (user 12/22)",
       (_f1["insuranceDetails.familyDeductibleAppliesPrev"]["value"],
-       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("Yes", "Yes"))
+       _f1["insuranceDetails.familyDeductibleAppliesDiag"]["value"]), ("0", "0"))
 _f0 = fields(build_prefill(payload(), ""))
-check("… not stated without a family deductible",
-      [n for n in _f0 if n.startswith("insuranceDetails.familyDeductibleApplies")], [])
+check("… 0 without a family deductible (user 12/22)",
+      [_f0[n]["value"] for n in sorted(_f0) if n.startswith("insuranceDetails.familyDeductibleApplies")],
+      ["0", "0"])
 check("Family Preventative / Diagnostic? carry the form's labels",
       (f["insuranceDetails.familyDeductibleAppliesPrev"].get("field_labels"),
        f["insuranceDetails.familyDeductibleAppliesDiag"].get("field_labels")),
@@ -118,7 +120,8 @@ check("PAs - D0220 and D0230: Percentage, Frequency, History",
       ("100%", "No Frequency", "NH"))
 check("D4921 Not Covered: Frequency NC and its Yes/No cell No",
       (c.get(("D4921", "frequency")), c.get(("D4921", "covered"))), ("NC", "No"))
-check("Scaling Root Planing: the quad count in Quads (Cigna's standard 4)", c.get(("D4341", "quads")), "4")
+# BPO 12/17: Cigna's standard 4 is not the portal's; Quads left blank.
+check("Scaling Root Planing: Quads blank (Cigna's standard 4 not sent, BPO 12/17)", c.get(("D4341", "quads")), None)
 check("… and no Yes/No cell on either SRP row",
       [k for k in c if k in (("D4341", "covered"), ("D4342", "covered"))], [])
 check("D1354 / D2991 Coverage: Yes when the code pays",
@@ -136,19 +139,14 @@ check("… and listed instead",
 check("every cell sent is a Jefferson cell",
       sorted(k for k in c if k not in JP._JEFFERSON_CELLS), [])
 
-print("── QUESTIONS: covered rows read off coverage ──")
-check("Composite Fillings Covered on Posterior Teeth? Yes (D2391 pays 80%)",
-      q["AreCompositeFillingsCoveredonPosteriorTeeth?"]["value"], "Yes")
-check("Ceramic / Porcelain Crowns Covered? Yes (D2740 pays 50%)",
-      q["Ceramic/PorcelainCrownsCovered?"]["value"], "Yes")
+print("── QUESTIONS: covered rows blank (Jefferson Cigna BPO 12/18, was read off coverage) ──")
 _q0 = qs(build_prefill(payload(proc("D2391", False, "", "No benefits for this service"),
                                proc("D2740", False, "", "No benefits for this service")), ""))
-check("… No when the code is Not Covered",
-      (_q0["AreCompositeFillingsCoveredonPosteriorTeeth?"]["value"], _q0["Ceramic/PorcelainCrownsCovered?"]["value"]),
-      ("No", "No"))
-_qn = qs(build_prefill(payload(), ""))
-check("… not stated when the portal gave no such code",
-      [n for n in ("AreCompositeFillingsCoveredonPosteriorTeeth?", "Ceramic/PorcelainCrownsCovered?") if n in _qn], [])
+check("Composite Fillings Covered on Posterior Teeth? Yes (D2391 covered, no alternate benefit)",
+      q["AreCompositeFillingsCoveredonPosteriorTeeth?"]["value"], "Yes")
+check("… blank when D2391 is Not Covered", "AreCompositeFillingsCoveredonPosteriorTeeth?" in _q0, False)
+check("Ceramic / Porcelain Crowns Covered? left blank",
+      [n for n in ("Ceramic/PorcelainCrownsCovered?",) if n in q or n in _q0], [])
 
 print("── D1510 NOT COVERED: 0 / NC / NH on the Fill Form ──")
 check("the base payload's D1510 is Not a covered service: 0, NC, NH",

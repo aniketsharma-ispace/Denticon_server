@@ -193,22 +193,37 @@ def _nj_amount(value):
 
 def _nj_deductible_values(value):
     """Return the deductible total, paid-to-date, and remaining amounts."""
-    total = _nj_money(value)
+    text = str(value or '')
+    explicitly_none = (
+        text.strip().lower() in {'no', 'none'}
+        or re.search(
+            r'\bno\s+(?:(?:individual|family)\s+)?deductibles?\b'
+            r'|\bdeductibles?\s*[:=-]?\s*no\b',
+            text,
+            re.IGNORECASE,
+        )
+    )
+    if explicitly_none:
+        return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
+
+    total = _nj_money(text)
     if not total:
         return {'total': '', 'used': '', 'remaining': ''}
 
     amount = r'\$?\s*(\d[\d,]*(?:\.\d{1,2})?)'
     remaining_match = re.search(
         amount + r'\s*(?:remains?|remaining)(?:\s+to\s+be\s+paid)?',
-        str(value or ''),
+        text,
         re.IGNORECASE,
     )
     paid_match = re.search(
         amount + r'\s*(?:paid\s+to\s+date|applied\s+to\s+date)',
-        str(value or ''),
+        text,
         re.IGNORECASE,
     )
     total_amount = _nj_amount(total)
+    if total_amount == 0 and not remaining_match and not paid_match:
+        return {'total': total, 'used': '$0.00', 'remaining': '$0.00'}
     if remaining_match:
         remaining_amount = float(remaining_match.group(1).replace(',', ''))
         used_amount = total_amount - remaining_amount
@@ -819,6 +834,16 @@ def _normalize_dd_nj_portal(raw):
 
         variations = [str(v) for v in (row.get('variations') or []) if _nj_text(v)]
         frequency_text = _nj_text(row.get('frequency'))
+        frequency_limit = _nj_frequency(frequency_text)
+        if not frequency_limit:
+            for variation in variations:
+                if re.search(
+                    r'\bwhenever\s+necessary\b|\bas\s+often\s+as\s+necessary\b',
+                    variation,
+                    re.IGNORECASE,
+                ):
+                    frequency_limit = 'No Frequency'
+                    break
         if selected_network in {'ppo', 'premier', 'out_of_network'} and code in _NJ_NETWORK_CLASS_BY_CODE:
             # Never silently compare another network's procedure lookup value
             # when the selected network's All Networks value was not captured.
@@ -840,7 +865,7 @@ def _normalize_dd_nj_portal(raw):
             'procedure_code': code,
             'description': _nj_text(row.get('description')),
             'benefit_level': 'Not Covered' if not_covered else level,
-            'frequency_limit': 'NC' if not_covered else _nj_frequency(frequency_text),
+            'frequency_limit': 'NC' if not_covered else frequency_limit,
             'age_limit': ('' if not_covered else
                           ortho_age if (code in _NJ_ORTHO_CODES and ortho_age) else
                           _nj_age_limit(*variations)),
@@ -1044,33 +1069,13 @@ def _apply_dd_nj_output_rules(data, normalized):
         if level:
             data[key] = '0%' if level == 'Not Covered' else level
 
-    def _covered(code):
-        """Three-valued: covered, not covered, or never stated."""
-        record = procedures.get(code)
-        if record is None or not str(record.get('benefit_level') or '').strip():
-            return None
-        m = re.search(r'(\d+(?:\.\d+)?)\s*%', str(record['benefit_level']))
-        return bool(m) and float(m.group(1)) > 0
-
-    def _paid_as_itself(code):
-        if (procedures.get(code) or {}).get('alternate_benefit'):
-            return False
-        return _covered(code)
-
-    # The portal has no Alternate Benefits provision; the downgrade questions
-    # are answered through the codes. A posterior composite is downgraded when
-    # the plan pays for the amalgam but not the composite (or says so outright).
-    amalgam, composite = _paid_as_itself('D2160'), _paid_as_itself('D2391')
-    if amalgam is not None and composite is not None:
-        data['posterior_composite_downgrade'] = 'No' if (amalgam and composite) else 'Yes'
-    elif (procedures.get('D2391') or {}).get('alternate_benefit'):
+    # Coverage by itself does not answer whether a service is downgraded.
+    # Fill Yes only when the portal explicitly identifies an alternate benefit.
+    if (procedures.get('D2391') or {}).get('alternate_benefit'):
         data['posterior_composite_downgrade'] = 'Yes'
 
-    # A posterior crown is not downgraded where major services are paid for and
-    # the portal states no alternate benefit against it; where it does, it is.
-    if _covered('D2740') is True:
-        data['porcelain_posterior_downgrade'] = (
-            'Yes' if (procedures.get('D2740') or {}).get('alternate_benefit') else 'No')
+    if (procedures.get('D2740') or {}).get('alternate_benefit'):
+        data['porcelain_posterior_downgrade'] = 'Yes'
 
     meta = normalized.get('_nj_meta') or {}
 
@@ -1090,15 +1095,22 @@ def _apply_dd_nj_output_rules(data, normalized):
     # deductible is three times the individual, and whatever has been used
     # against the individual counts for the family too.
     financials = ((normalized.get('metlife_data') or {}).get('financials') or {})
-    individual = str((financials.get('deductible_ind') or {}).get('total') or '').strip()
-    family = str((financials.get('deductible_fam') or {}).get('total') or '').strip()
+    individual_data = financials.get('deductible_ind') or {}
+    family_data = financials.get('deductible_fam') or {}
+    individual = str(individual_data.get('total') or '').strip()
+    family = str(family_data.get('total') or '').strip()
+    if not str(individual_data.get('used') or '').strip():
+        data['indiv_ded_paid'] = '\u2014'
+    if not str(family_data.get('used') or '').strip():
+        data['family_ded_paid'] = '\u2014'
+
     if individual and _nj_amount(individual) > 0 and not family:
         data['family_ded'] = f'{_nj_amount(individual) * 3:,.2f}'
-        data['family_ded_paid'] = data.get('indiv_ded_paid') or '0.00'
-    elif not individual:
+        data['family_ded_paid'] = data.get('indiv_ded_paid') or '\u2014'
+    elif not family:
         # Nothing stated: left unstated rather than invented.
         data['family_ded'] = '\u2014'
-        data['family_ded_paid'] = '\u2014'
+        data['family_ded_paid'] = '0.00' if meta.get('deductible_zero') else '\u2014'
 
     # Waiting periods come from the Eligible Benefits tab, one row per class.
     waits = meta.get('waiting_rows') or []

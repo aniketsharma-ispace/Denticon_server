@@ -1,0 +1,260 @@
+Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Park Place Dental Group 309 
+Shiloh- Bldg 2
+Provider Name 
+Provider Sample
+Provider Speciality 
+Appointment Date 
+12/08/2026 08:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jane Sample
+Date of Birth 
+02/03/1980
+Member ID# 
+000111222001
+Relation to Subscriber 
+Spouse
+Subscriber Name 
+John Sample
+Date of Birth 
+04/05/1979
+SSN# 
+000000000
+Patient ID 
+100001
+Insurance Information
+Insurance Name 
+United Concordia (ELITE IN 
+NETWORK)
+Insurance Plan Name 
+United Concordia Elite - 
+$99999/ 100/80/50
+Group Name 
+FEDVIP HIGH OPTION
+Group Number 
+777777011
+Fee Schedule 
+United Concordia Elite
+Insurance Address 
+PO Box 69416, Harrisburg, P
+A - 17106
+Insurance Phone 
+8773948224
+Payor ID 
+89070
+In Network 
+In
+Does Plan has OON Benefits? 
+No
+Patient Eff Date 
+Eligibility Term Date 
+Starting Month of Plan Year 
+January
+Eligibility Notes 
+Coverage
+Yearly Max($) 
+99999
+Paid to Date($) 
+0
+Individual Deductible($) 
+0
+Paid to Date($) 
+0
+Family Deductible($) 
+0
+Paid to Date($) 
+0
+Deductible Applies to Preventative 
+Yes
+Deductible Applies to Diagnostic 
+Yes
+Is there a Waiting Period 
+No
+Applies To 
+Coordination Of Benefits 
+Standard
+D0120 Preventative 
+100%
+D2160 Basic 
+80%
+D2740 Major 
+50%
+Ortho Maximum$ 
+0
+Orthodontics Used Amount $ 
+0
+Orthodontics Deductible Amount$ 
+0
+Orthodontics Deductible Met Amount $ 
+0
+Ortho Maximum Covered 
+0
+
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+Does Missing Tooth Clause Apply?
+No
+Preventative Included in Yearly Max?
+No
+Crowns Pay On
+Seat
+D0120 Periodic Exam
+2X1Year
+100%
+D0140 Limited Exam
+1X12Months
+100%
+D0150 Comprehensive Exam
+2X1Year
+100%
+D0220 PAs
+No Frequency
+100%
+D0210 Full-Mouth Xray
+No Frequency
+100%
+D0330 Panoramic Xray
+No Frequency
+100%
+D0274 Xray_Bitewings
+No Frequency
+100%
+D0364 Cone beam
+NC
+0
+D1110 Prophy
+3X1Year
+100%
+D1208 Fluoride
+2X1Year
+100%
+99
+D1351 Sealants
+1X3Years
+0
+18
+D1510 Space Maintainer 
+1X3Years
+0
+D2331 Resin Composite Two Surfaces Anterior
+1X24Months
+80%
+D2391 Composite Fillings
+1X24Months
+80%
+D2391 Composite Fillings downgraded to Amalgam
+No
+D2740 Crowns
+1X5Years
+50%
+D5110 Dentures
+1X5Years
+50%
+D2950 Core Build Up
+1X5Years
+50%
+D3310
+50%
+D3330 Endo Molar
+50%
+D4260 Perio
+50%
+D4266 Guided tissue regeneration
+0
+D4341 Scaling Root Planing
+1X24Months
+80%
+4
+D4346 Gingival Therapy
+1X24Months
+80%
+D4346 Gingival Therapy - Share Freq?
+Yes
+D4355 Debridement
+1XLifetime
+50%
+D4355 Debridement Share Freq
+No
+D4381 Arestin
+No Frequency
+50%
+D4910 Perio Maintenance
+4X1Year
+80%
+D4910 Shares frequency with Prophy?
+Yes
+D5510 Prosthodontics Repair/Reline
+NC
+0
+D5911 Maxillofacial Prosthetics
+0
+D6010 Implants
+1X5Years
+50%
+D6058 Abutment-supported porcelain/ceramic crown
+1X5Years
+50%
+D6190 Surgical Implants
+0
+D7140_Ora_Surgery
+80%
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+D7220
+80%
+D7230
+80%
+D7240
+80%
+D7280
+80%
+D7283
+0
+D7310
+80%
+D7950
+0
+D7952
+0
+D7953
+0
+D7961_D7962
+0
+D7971
+80%
+D9110 Adjunct Palliative Exam
+No Frequency
+100%
+D9110 share freq with / other exams?
+No
+D9222 Deep sedation/General Anesthesia
+No Frequency
+80%
+D9944 Occlusal Guard
+1X12Months
+80%
+Ortho Coverage
+50%
+Ortho - Age limit
+22
+Ortho Payment Timing
+Quarterly
+© 2026 iSpace, Inc. All Rights Reserved.
+ 
+ 
+Verification Date: 12/03/2026 12:50:44
+

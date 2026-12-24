@@ -444,18 +444,19 @@ def _normalize_aetna_portal(raw):
         if not isinstance(item, dict):
             continue
         raw_type = clean(item.get('type')).lower()
-        category = next(
-            (mapped for hint, mapped in category_map.items() if hint in raw_type),
-            clean(item.get('type')),
-        )
+        # One row can name several classes ("Basic,Major"): it counts for each.
+        categories = list(dict.fromkeys(
+            mapped for hint, mapped in category_map.items() if hint in raw_type
+        )) or [clean(item.get('type'))]
         paid = _aetna_plan_pct(item.get('percentage'))
-        if category and paid:
-            covered_services.append({
-                'category': category,
-                'services': '',
-                'in_network': paid,
-                'out_of_network': '',
-            })
+        for category in categories:
+            if category and paid:
+                covered_services.append({
+                    'category': category,
+                    'services': '',
+                    'in_network': paid,
+                    'out_of_network': '',
+                })
 
     normalized = {
         '_skip_llm': True,
@@ -563,9 +564,11 @@ def _apply_aetna_output_rules(data, normalized):
             if meta.get('family_deductible_present')
             else _triple_individual_deductible(individual_ded)
         )
+        # No family deductible on the site: Family Met Amount takes the
+        # individual deductible's used amount (BPO 12/17, Star Aetna).
         family_paid = (
             data.get('family_ded_paid')
-            if meta.get('family_deductible_present') else '-'
+            if meta.get('family_deductible_present') else individual_paid
         )
         ded_prev = ded_diag = '-'
     else:

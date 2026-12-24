@@ -140,10 +140,12 @@ def test_mo_other_codes_keep_their_own_dates(mo, a, b):
     assert h(a) == ["01/01/2026"] and h(b) == ["02/02/2026"]
 
 
-def test_mo_star_fluoride_codes_keep_their_own_dates():
-    # Smile shares D1206 <-> D1208 from 12/04 (tests/test_ddmo_1204_review.py).
-    h = _mo_history(star_mo, [("D1206", "01/01/2026"), ("D1208", "02/02/2026")])
-    assert h("D1206") == ["01/01/2026"] and h("D1208") == ["02/02/2026"]
+@MO
+def test_mo_fluoride_codes_share_their_dates(mo):
+    # Smile from 12/04, Star from 12/16 (user).
+    h = _mo_history(mo, [("D1206", "01/01/2026"), ("D1208", "02/02/2026")])
+    assert h("D1206") == h("D1208")
+    assert set(h("D1206")) == {"01/01/2026", "02/02/2026"}
 
 
 @MO

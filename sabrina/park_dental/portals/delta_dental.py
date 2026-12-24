@@ -5,10 +5,45 @@ Recognizes the provider-portal export, translates it into the shared contract,
 and applies the corrections that only make sense for this carrier.
 """
 
+import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .common import _blank_present_end_date, _dollar
+
+
+# Sharing Histories sheet, DD INS (12/02): history a code takes from other codes
+# whatever the website's "Limitation may also apply to" column says.
+_DD_SHEET_HISTORY_FROM = {
+    'D0274': ('D0270', 'D0272'),
+    'D1110': ('D1120',),
+    'D1206': ('D1208',),
+    'D1208': ('D1206',),
+}
+
+
+# Since 12/23 the website's Treatment History table has no "Limitation may also
+# apply to" column. The codes are in a row of their own under each code's dates,
+# "Limitations apply to:D0210, D0330", which the extension exports as one more
+# row with that text in every cell.
+_DD_APPLIES_TO_ROW = re.compile(r'^\s*limitations?\s+(?:may\s+also\s+)?appl(?:y|ies)\s+to\s*:',
+                                re.IGNORECASE)
+
+
+def _dd_date_key(text) -> tuple:
+    """'08/24/2026' → (2026, 8, 24)."""
+    month, day, year = (int(x) for x in text.split('/'))
+    return (year + 2000 if year < 100 else year, month, day)
+
+
+def _dd_limitations_apply_to(rows) -> set:
+    """The codes named in one Treatment History code's "Limitations apply to:" row."""
+    codes = set()
+    for row in rows or []:
+        text = str(row.get('description') or '') if isinstance(row, dict) else ''
+        if _DD_APPLIES_TO_ROW.match(text):
+            codes.update(re.findall(r'\bD\d{4}\b', text.upper()))
+    return codes
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -75,15 +110,17 @@ _DD_COUNT_RE = re.compile(
 # other service, not this code's limit.
 #
 # The article varies by programme: "within a contract period" and "within the
-# contract period" (Deion Reid) are the same benefit year.
+# contract period" (Deion Reid) are the same benefit year. So are
+# "within a group contract period" and "within a contract year" (12/24).
 #
 # Some limits say "per" rather than "within": D4341's "limited to four
-# quadrants per calendar year" is 4X1Year. Only a period may follow it — "per
-# tooth", "per quadrant" and "per lifetime" are not periods.
+# quadrants per calendar year" is 4X1Year. Only a period may
+# follow it — "per tooth", "per quadrant" and "per lifetime" are not periods.
 _DD_PERIOD_RE = re.compile(
     r'(?:within|per)\s+(?:a\s+|an\s+|the\s+)?'
     r'(?:(one|two|three|four|five|six|seven|eight|nine|ten|\d+)[\s-]+)?'
-    r'(?:calendar\s+|consecutive\s+)?(year|month|day(?=s?\s+period)|contract\s+period)s?',
+    r'(?:calendar\s+|consecutive\s+)?'
+    r'(year|month|day(?=s?\s+period)|(?:group\s+)?contract\s+(?:period|year))s?',
     re.IGNORECASE)
 
 
@@ -246,6 +283,22 @@ def _dd_not_covered(entry, row):
         return False
     text = f"{(row or {}).get('limitation') or ''} {(row or {}).get('description') or ''}"
     return bool(_DD_NOT_COVERED_RE.search(text) or _DD_BY_REPORT_RE.search(text))
+
+
+def _dd_pays_nothing(entry, row) -> bool:
+    """
+    Whether the plan pays nothing for a code: Not Covered as above, 0%, or an
+    "N/A" that states no limit ("not separately payable", D9932). A code paid at
+    another code's benefit (a posterior composite at the amalgam's) is paid.
+    """
+    if (_dd_alternate_benefit(row)
+            or str(entry.get('code') or '').upper().strip() in _DD_ALTERNATE_FOR):
+        return False
+    level = str(entry.get('benefit_level') or '').strip().upper()
+    if re.fullmatch(r'0+(?:\.0+)?\s*%?', level) or _dd_not_covered(entry, row):
+        return True
+    return level in ('N/A', 'NA') and not re.search(
+        r'\blimited\s+to\b', str((row or {}).get('limitation') or ''), re.IGNORECASE)
 
 
 # Delta's wording for a code it prices only once a narrative is sent.
@@ -513,6 +566,28 @@ def _dd_names_network(records, network):
         _dd_network_kind(n) == kind for r in records for n in (r.get('networks') or []))
 
 
+def _dd_plan_year_start(start, end):
+    """
+    The plan year's first day, from an accumulation period printed on the
+    Overview. A period longer than a year is a carryover deductible's
+    (10/1/2025 - 12/31/2026: the last quarter of 2025 counts toward 2026):
+    it ends with the plan year, which began a year before the day after its
+    end (1/1/2026). Any other period starts the plan year.
+    """
+    def _parse(text):
+        for fmt in ('%m/%d/%Y', '%m/%d/%y'):
+            try:
+                return datetime.strptime(text, fmt)
+            except ValueError:
+                pass
+        return None
+    s, e = _parse(start), _parse(end)
+    if not s or not e or (e - s).days <= 366:
+        return start
+    first = e + timedelta(days=1)
+    return f'{first.month}/{first.day}/{first.year - 1}'
+
+
 def _dd_amount(value):
     """A printed dollar amount as a number, for choosing between records."""
     m = re.search(r'\d[\d,]*(?:\.\d+)?', str(value or ''))
@@ -557,6 +632,13 @@ def _dd_maximum(maximums, *, lifetime, network=''):
                  if any('orthodont' in str(t).lower() for t in (r.get('treatment_types') or []))]
         if not ortho:
             return candidates[0]
+        # An orthodontic maximum listed for other networks only is not this
+        # network's (12/15, appt 376906: "Lifetime Individual Maximum $2,000,
+        # Orthodontics" for Delta Dental PPO Dentist only; an out-of-network
+        # export filled Ortho Maximum 2000).
+        if (_dd_network_kind(network) and any(r.get('networks') for r in ortho)
+                and not _dd_names_network(ortho, network)):
+            return {}
         return max(_dd_for_network(ortho, network), key=lambda r: _dd_amount(r.get('amount')))
     return max(_dd_for_network(candidates, network),
                key=lambda r: len(r.get('treatment_types') or []))
@@ -690,12 +772,22 @@ def _normalize_dd_portal(raw):
                     and not _dd_names_network(matching, network)):
                 return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
             return _as_amounts(_dd_for_network(matching, network)[0])
-        # An empty deductible table is the portal stating there is none.
-        if not deductibles:
+        # An empty deductible table is the portal stating there is none. An
+        # export whose Overview tab never loaded — no maximums, deductibles or
+        # benefits overview at all (Andrew Barrs) — says nothing, and is not $0.
+        overview_read = any(isinstance(overview.get(k), list)
+                            for k in ('maximums', 'deductibles', 'benefits_overview'))
+        if not deductibles and overview_read:
             return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
         return {'total': '', 'used': '', 'remaining': ''}
 
     def _ortho_deductible():
+        # The sheet's "Orthodontics Deductible" is any deductible standing for
+        # orthodontics, calendar or lifetime (agreed with the team, 2026-11-04,
+        # replacing the lifetime-only rule of 2026-10-23): Madeline Kite's
+        # "Calendar Individual Deductible: Orthodontics, Oral & Maxillofacial
+        # Surgery, $50" is recorded as 50. It is kept out of the general
+        # deductible above either way.
         ortho = [r for r in deductibles
                  if isinstance(r, dict) and _dd_ortho_deductible_record(r)]
         individual = [r for r in ortho if 'individual' in str(r.get('type', '')).lower()]
@@ -752,14 +844,46 @@ def _normalize_dd_portal(raw):
     # year turns over. Published as a Benefit Period provision so the shared
     # reader prefers it over the member's effective date, which is merely when
     # this member joined.
-    period = re.search(r'\((\d{1,2}/\d{1,2}/\d{2,4})\s*-\s*(\d{1,2}/\d{1,2}/\d{2,4})\)',
-                       str(annual.get('type') or ''))
+    #
+    # A plan with no annual maximum (user 12/11, appt 369082: September, the
+    # member's effective month, for a January plan) still prints the period on
+    # its deductible, or on another maximum: that one is read instead. With no
+    # period anywhere, benefit limitations that count only "within a calendar
+    # year" make it a calendar-year plan, as the Fill Form's Calendar/Fiscal
+    # Year already reads them.
+    period_re = r'\((\d{1,2}/\d{1,2}/\d{2,4})\s*-\s*(\d{1,2}/\d{1,2}/\d{2,4})\)'
+    period_record = annual
+    period = re.search(period_re, str(annual.get('type') or ''))
+    if not period:
+        # A carryover deductible's period begins in the carryover quarter, so
+        # a plan-year record ("Calendar …", "Contract …") is preferred.
+        dated = [r for r in list(maximums) + list(deductibles)
+                 if isinstance(r, dict) and re.search(period_re, str(r.get('type') or ''))]
+        dated.sort(key=lambda r: 'carryover' in str(r.get('type') or '').lower())
+        if dated:
+            period_record = dated[0]
+            period = re.search(period_re, str(period_record.get('type') or ''))
+    period_start = _dd_plan_year_start(period.group(1), period.group(2)) if period else ''
+    # Calendar or not: the annual maximum's name, as before; with no annual
+    # maximum, the name of the record the period came from, or a period
+    # running January to December (a carryover deductible's).
+    period_calendar = 'calendar' in str((annual or period_record).get('type') or '').lower()
+    if period and not annual and re.match(r'0?1/0?1/', period_start) \
+            and re.match(r'12/31/', period.group(2)):
+        period_calendar = True
     if period:
-        kind = 'CALENDAR YEAR' if 'calendar' in str(annual.get('type') or '').lower() else 'PLAN YEAR'
+        kind = 'CALENDAR YEAR' if period_calendar else 'PLAN YEAR'
         provisions.append({
             'rule': 'Benefit Period',
-            'value': f'{kind} Start Date: {period.group(1)} End Date: {period.group(2)}',
+            'value': f'{kind} Start Date: {period_start} End Date: {period.group(2)}',
         })
+    else:
+        limits = json.dumps(tabs.get('benefits_search') or [])
+        calendar = bool(re.search(r'\bcalendar\s+year\b', limits, re.IGNORECASE))
+        fiscal = bool(re.search(r'\b(?:contract|benefit|plan|policy|fiscal)\s+year\b', limits, re.IGNORECASE))
+        if calendar and not fiscal:
+            period_calendar = True
+            provisions.append({'rule': 'Benefit Period', 'value': 'CALENDAR YEAR'})
 
     # ── service history, shared across codes ───────────────────────────────
     # A Delta limitation covers a set of codes and names them: "Limitation may
@@ -767,11 +891,20 @@ def _normalize_dd_portal(raw):
     # against the whole set, which is why the sheet shows the panoramic date on
     # the FMX row and the fluoride dates on both fluoride codes. The dates are
     # therefore pooled per code before being published.
+    # The website's new row also names codes the plan does not cover (D9932 with
+    # the cleanings): no limitation of theirs is used up, so they take nothing
+    # from it and keep only their own dates.
+    not_covered_codes = {
+        str(entry['code']).upper().strip() for entry in tabs.get('benefits_search') or []
+        if isinstance(entry, dict) and entry.get('code')
+        for row in [_dd_best_row(entry.get('rows')) or {}]
+        if _dd_pays_nothing(entry, row)}
     history_by_code = {}
     for entry in (tabs.get('treatment_history') or {}).get('procedures') or []:
         if not isinstance(entry, dict) or not entry.get('code'):
             continue
         owner = str(entry['code']).upper().strip()
+        listed = _dd_limitations_apply_to(entry.get('rows')) - not_covered_codes
         for row in entry.get('rows') or []:
             if not isinstance(row, dict):
                 continue
@@ -779,7 +912,7 @@ def _normalize_dd_portal(raw):
                                            str(row.get('service_date') or ''))]
             if not dates:
                 continue
-            shared = {owner}
+            shared = {owner} | listed
             also = str(row.get('limitation_may_also_apply_to') or '')
             shared.update(re.findall(r'\bD\d{4}\b', also.upper()))
             for code in shared:
@@ -787,6 +920,28 @@ def _normalize_dd_portal(raw):
                 for date in dates:
                     if date not in history_by_code[code]:
                         history_by_code[code].append(date)
+
+    # Sharing Histories sheet, DD INS (12/02): beyond the codes the website
+    # lists, D0270 and D0272 dates are D0274's, D1120 dates are D1110's, and
+    # D1206 and D1208 share both ways. A code's own Benefits Search dates count
+    # as its history here too, so they reach the other code.
+    for entry in tabs.get('benefits_search') or []:
+        if not isinstance(entry, dict) or not entry.get('code'):
+            continue
+        owner = str(entry['code']).upper().strip()
+        for r in entry.get('rows') or []:
+            if not isinstance(r, dict):
+                continue
+            for date in re.findall(r'\d{1,2}/\d{1,2}/\d{2,4}', str(r.get('service_date') or '')):
+                history_by_code.setdefault(owner, [])
+                if date not in history_by_code[owner]:
+                    history_by_code[owner].append(date)
+    for target, sources in _DD_SHEET_HISTORY_FROM.items():
+        for source in sources:
+            for date in list(history_by_code.get(source, [])):
+                history_by_code.setdefault(target, [])
+                if date not in history_by_code[target]:
+                    history_by_code[target].append(date)
 
     # ── per-code benefits ──────────────────────────────────────────────────
     procedures = []
@@ -812,6 +967,9 @@ def _normalize_dd_portal(raw):
         for date in history_by_code.get(code, []):
             if date not in pooled:
                 pooled.append(date)
+        # Newest first, as the website lists a code's own dates: dates shared by
+        # several codes arrive one code after the other.
+        pooled.sort(key=_dd_date_key, reverse=True)
         service_date = ', '.join(pooled)
         # A code the plan does not pay for is stated as such rather than left
         # blank: the sheet records those as 0% and "NC", and a blank would read
@@ -914,10 +1072,12 @@ def _normalize_dd_portal(raw):
             # When the benefit year began ("(1/1/2026 - 12/31/2026)" on the
             # annual maximum) and when the portal was read — the window a
             # service date has to fall in to count against a frequency.
-            'benefit_period_start': period.group(1) if period else '',
+            'benefit_period_start': period_start,
             # "Calendar Individual Maximum …" — a calendar-year plan. Anything
             # else (plan, fiscal or contract year) is not.
-            'benefit_period_calendar': 'calendar' in str(annual.get('type') or '').lower(),
+            # (Read off the deductible's period when the plan has no annual
+            # maximum: Smile's 12/11 rule, here since 12/16.)
+            'benefit_period_calendar': period_calendar,
             'scraped_on': str(raw.get('timestamp') or ''),
             'annual_treatment_types': annual.get('treatment_types') or [],
             'lifetime_treatment_types': lifetime.get('treatment_types') or [],
@@ -927,6 +1087,14 @@ def _normalize_dd_portal(raw):
             'ortho_deductible': _ortho_deductible(),
             # The scraper found the Deductibles table (it may still be empty).
             'deductible_table_read': isinstance(overview.get('deductibles'), list),
+            # Plan Provisions was read (it has rows): a plan with no COB row
+            # there is Standard (user 12/11).
+            'plan_provisions_read': any(isinstance(r, dict) and r.get('provision_name')
+                                        for r in tabs.get('plan_provisions') or []),
+            # The Overview tab's tables were read at all. An export where they
+            # never loaded carries none of maximums / deductibles / overview.
+            'overview_read': any(isinstance(overview.get(k), list)
+                                 for k in ('maximums', 'deductibles', 'benefits_overview')),
             'waiting_period_rows': _dd_waiting_rows(tabs.get('waiting_periods')),
             'claims_address_lines': address_lines,
             'procedure_count': len(procedures),
@@ -1023,12 +1191,32 @@ def _apply_dd_output_rules(data, normalized):
         data['ded_prev'] = 'No'
         data['ded_diag'] = 'No'
 
+    # A plan listing an individual deductible but no family one: the sheet's
+    # Family Deductible is three times the individual (the shared reader
+    # already derives it), and whatever has been used against the individual
+    # is used against the family too (agreed with the team, 2026-11-05) —
+    # Regina Norrish's $40 individual, all used, is $120 family with $40 paid.
+    individual = str((financials.get('deductible_ind') or {}).get('total') or '').strip()
+    family = str((financials.get('deductible_fam') or {}).get('total') or '').strip()
+    # (Off until 12/16 for Park Place: the user asked for Smile's rule.)
+    if (individual and individual.upper() not in ('N/A', 'NA') and _dd_amount(individual) > 0
+            and (not family or family.upper() in ('N/A', 'NA'))):
+        data['family_ded'] = f"{_dd_amount(individual) * 3:,.2f}"
+        data['family_ded_paid'] = data.get('indiv_ded_paid') or '0.00'
+
     # A plan may hold a deductible for orthodontics alone, separate from the
     # one the general work draws on. Where there is none the shared default of
     # zero already says so.
+    # The plan year is read from the annual maximum's accumulation period. With
+    # the Overview tab missing, the shared reader falls back to the member's
+    # effective date — Andrew Barrs's March for a January plan — so the month
+    # is left unstated instead.
+    if not meta.get('overview_read') and not meta.get('benefit_period_start'):
+        data['plan_year_start'] = ''
+
     ortho_ded = meta.get('ortho_deductible') or {}
     if ortho_ded.get('total'):
-        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')
+        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')   # as Smile's (user 12/24, as Willis 12/23)
         data['ortho_ded_paid'] = _dollar(ortho_ded.get('used'), default='0.00')
 
     # Delta gives waiting periods a tab of their own, one row per group of

@@ -135,4 +135,105 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "procedures.D8080.policy_details", "label": "Ortho Payment Timing"})
+    out += _fill_report_1215(view, values)
+    return out
+
+
+# A frequency the code's limitations state ("2X12Months", "1X60Months"), not
+# NOT COVERED or "Frequency not available": only then does the code's
+# Related Procedures group say which codes share it.
+_STATED_FREQUENCY = re.compile(r"^\d+X\d*\s*[A-Za-z]+$")
+
+
+def _procedures(view: dict) -> dict:
+    """The translation's procedure records by code (portals/ucci.py)."""
+    rows = ((view or {}).get("benefit_coverage") or {}).get("procedures") or []
+    return {str(p.get("procedure_code") or "").upper(): p for p in rows if isinstance(p, dict)}
+
+
+def _shares(proc: dict | None, codes: tuple[str, ...]) -> str | None:
+    """
+    Yes when the code's own frequency group (the Related Procedures listed
+    under the limitation its frequency came from) holds any of `codes`, No
+    when the group leaves them out. None when the code states no frequency.
+    """
+    if not proc or not _STATED_FREQUENCY.match(str(proc.get("frequency_limit") or "").strip()):
+        return None
+    group = {str(c).upper() for c in proc.get("_ucci_history_codes") or []}
+    return "Yes" if group & set(codes) else "No"
+
+
+def _fill_report_1215(view: dict, values: dict) -> list[dict]:
+    """
+    Questions the 12/15 fill report (Jefferson, member 02233118) found blank
+    although the lookups answer them. UCCI lists, under each limitation, the
+    related procedures that limit applies to; the group of the limitation a
+    code's frequency comes from is the codes that share that frequency (the
+    same group decides the code's History, team rule 11/05).
+
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the individual answers
+        (D1110's / D0120's "Applies to Deductible"), where a family
+        deductible is listed: one deductible, two limits.
+      * Pre-Molars Covered?: D1351's tooth clause. "Permanent Molars" → No;
+        premolars or bicuspids named → Yes. Read for a patient past the
+        sealant age too: the clause is the plan's.
+      * Does it share Freq with Routine Exams?: Yes when D0140's group holds
+        D0120, No when it doesn't ("D0140, D0160").
+      * D4910_Shared_Freq_Prophy: No for "In Addition To Routine
+        Prophylaxis"; otherwise Yes when D4910's group holds D1110 / D1120.
+      * Do Partial Dentures share frequency with Dentures?: Yes when the
+        partials' group (D5211–D5214) holds D5110 / D5120.
+
+    Not answered: the crown downgrade rows. UCCI prints "Alternate Benefit
+    Provision ~ Will Apply" on the base metal crown D2791 too, so on D2740 it
+    does not say the porcelain crown is downgraded (left blank for UCCI since
+    11/05).
+    """
+    from sabrina.jefferson.prefill import GRID_QUESTIONS
+
+    out = []
+    export, _meta = _export_and_meta(values.get("_raw"), view)
+    # The export's own Family Deductible row ("$150 Per Calendar Year").
+    family_listed = any(
+        isinstance(row, dict) and "family" in str(row.get("benefit") or "").lower()
+        and "deductible" in str(row.get("benefit") or "").lower()
+        and re.search(r"\$\s*[1-9][\d,]*", str(row.get("coverage") or ""))
+        for row in export.get("deductibles_and_maximums") or [])
+    if family_listed:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            answer = {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower())
+            if answer:
+                out.append({"name": f"insuranceDetails.{name}", "value": answer, "level": "plan",
+                            "source": key, "label": label})
+
+    procs = _procedures(view)
+
+    def question(key, value, source, label):
+        if value:
+            out.append({"question": GRID_QUESTIONS[key], "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    sealant = procs.get("D1351")
+    if sealant and (sealant.get("_ucci_age_excluded")
+                    or _STATED_FREQUENCY.match(str(sealant.get("frequency_limit") or "").strip())):
+        clause = " ".join(str(line) for line in sealant.get("_ucci_limitations") or [])
+        if re.search(r"pre-?\s*molars?|bicuspids?", clause, re.I):
+            question("premolar_sealants", "Yes", "D1351 limitations", "Pre-Molars Covered?")
+        elif re.search(r"\bmolars?\b", clause, re.I):
+            question("premolar_sealants", "No", "D1351 limitations", "Pre-Molars Covered?")
+
+    question("d0120_d0140_share_freq", _shares(procs.get("D0140"), ("D0120",)),
+             "D0140 related procedures", "Does it share Freq with Routine Exams?")
+
+    perio = procs.get("D4910")
+    lines = " ".join(str(line) for line in (perio or {}).get("_ucci_limitations") or [])
+    prophy = ("No" if perio and re.search(r"in\s+addition\s+to\s+routine\s+prophylaxis", lines, re.I)
+              else _shares(perio, ("D1110", "D1120")))
+    question("prophy_perio_share_freq", prophy, "D4910 related procedures", "D4910_Shared_Freq_Prophy")
+
+    partial = next((procs[c] for c in ("D5211", "D5212", "D5213", "D5214")
+                    if _shares(procs.get(c), ("D5110",)) is not None), None)
+    question("partials_share_freq", _shares(partial, ("D5110", "D5120")),
+             "D5211-D5214 related procedures", "Do Partial Dentures share frequency with Dentures?")
     return out

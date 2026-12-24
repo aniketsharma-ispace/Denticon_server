@@ -58,7 +58,8 @@ def form_frequency(value) -> str | None:
 _RELATION = (
     (r"self|subscriber|member|employee", "Self"),
     (r"spouse|domestic\s+partner|husband|wife", "Spouse"),
-    (r"child|son|daughter|dependent|student|handicap", "Dependent"),
+    (r"child|son|daughter", "Child"),
+    (r"dependent|student|handicap", "Dependent"),
 )
 
 

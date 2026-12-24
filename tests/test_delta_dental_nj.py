@@ -33,6 +33,82 @@ def _export():
 
 
 class DeltaDentalNjTests(unittest.TestCase):
+    def test_missing_deductible_used_amounts_are_not_defaulted_to_zero(self):
+        values = portal_values(_export(), "In")[1]
+
+        self.assertNotIn("indiv_ded_paid", values)
+        self.assertNotIn("family_ded_paid", values)
+
+    def test_explicit_no_deductible_fills_used_amounts_as_zero(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "individual_deductible": "No Deductible",
+            "family_deductible": "No Deductible",
+        })
+
+        values = portal_values(portal, "In")[1]
+        self.assertEqual(values["indiv_ded_paid"], "0.00")
+        self.assertEqual(values["family_ded_paid"], "0.00")
+
+        fields = {field["name"]: field["value"] for field in build_prefill(portal, "In")["fields"]}
+        self.assertEqual(fields["benefitsInfo.individualMetAmount"], "0")
+        self.assertEqual(fields["benefitsInfo.familyMetAmount"], "0")
+
+    def test_zero_individual_deductible_fills_family_used_as_zero_when_unlisted(self):
+        portal = _export()
+        portal["patient_info"]["individual_deductible"] = "$0.00 per year"
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["indiv_ded_paid"], "0.00")
+        self.assertEqual(values["family_ded_paid"], "0.00")
+
+    def test_deductible_used_amounts_are_derived_from_plan_totals_and_remaining(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "individual_deductible": "$100.00 per year, $50.00 remains to be paid",
+            "family_deductible": "$300.00 per year, $250.00 remains to be paid",
+        })
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["indiv_ded_paid"], "50.00")
+        self.assertEqual(values["family_ded_paid"], "50.00")
+
+    def test_plan_and_financial_details_reach_the_fill_form(self):
+        portal = _export()
+        portal["patient_info"].update({
+            "effective_date": "Jan 1, 2026",
+            "plan_type": "PPO Plus Premier",
+            "group_number": "GP-42",
+            "group_name": "Smile Partners",
+            "cob_coverage_type": "Standard",
+            "service_year": "Jan 1, 2026 through Dec 31, 2026",
+            "individual_annual_maximum": "$125.00 used - $2,000.00 max",
+            "orthodontic_maximum": "$100.00 used - $1,500.00 max",
+            "individual_deductible": "$100.00 per year, $50.00 remains to be paid",
+            "family_deductible": "$300.00 per year, $250.00 remains to be paid",
+        })
+
+        result = build_prefill(portal, "In")
+        fields = {field["name"]: field["value"] for field in result["fields"]}
+
+        self.assertEqual(fields["benefitsInfo.effectiveDate"], "01/01/2026")
+        self.assertEqual(fields["insuranceDetails.planType"], "PPO")
+        self.assertEqual(fields["insuranceDetails.planMonth"], "January")
+        self.assertEqual(fields["insuranceDetails.calendarorfiscal"], "Calendar")
+        self.assertEqual(fields["insuranceDetails.groupNumber"], "GP-42")
+        self.assertEqual(fields["insuranceDetails.groupName"], "Smile Partners")
+        self.assertEqual(fields["insuranceDetails.coordinationOfBenefits"], "Standard")
+        self.assertEqual(fields["insuranceDetails.individualDeductible"], "100")
+        self.assertEqual(fields["insuranceDetails.familyDeductible"], "300")
+        self.assertEqual(fields["insuranceDetails.yearlyMaxAmount"], "2000")
+        self.assertEqual(fields["benefitsInfo.individualMetAmount"], "50")
+        self.assertEqual(fields["benefitsInfo.familyMetAmount"], "50")
+        self.assertEqual(fields["benefitsInfo.yearlyMaxUsed"], "125")
+        self.assertEqual(fields["benefitsInfo.orthoMaximumAmount"], "1500")
+        self.assertEqual(fields["benefitsInfo.orthoUsedAmount"], "100")
+
     def test_major_paid_question_is_blank_when_d2740_is_not_covered(self):
         portal = _export()
         portal["procedure_lookup"].append({
@@ -64,6 +140,54 @@ class DeltaDentalNjTests(unittest.TestCase):
         values = portal_values(portal, "In")[1]
 
         self.assertEqual(values["major_paid_prep_or_seat"], "Seat Date")
+
+    def test_downgrade_questions_stay_blank_without_explicit_alternate_benefit(self):
+        portal = _export()
+        portal["procedure_lookup"].extend([
+            {"code": "D2160", "plan_pays": "80%"},
+            {"code": "D2391", "plan_pays": "80%"},
+            {"code": "D2740", "plan_pays": "50%"},
+        ])
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertIsNone(values.get("posterior_composite_downgrade"))
+        self.assertIsNone(values.get("porcelain_posterior_downgrade"))
+
+    def test_explicit_alternate_benefit_answers_downgrade_questions_yes(self):
+        portal = _export()
+        portal["procedure_lookup"].extend([
+            {
+                "code": "D2391",
+                "plan_pays": "80%",
+                "frequency": "Alternate benefit applies",
+            },
+            {
+                "code": "D2740",
+                "plan_pays": "50%",
+                "frequency": "Alternate benefit applies",
+            },
+        ])
+
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(values["posterior_composite_downgrade"], "Yes")
+        self.assertEqual(values["porcelain_posterior_downgrade"], "Yes")
+
+    def test_d9310_whenever_necessary_variation_maps_to_no_frequency(self):
+        portal = _export()
+        portal["procedure_lookup"].append({
+            "code": "D9310",
+            "plan_pays": "80%",
+            "variations": ["Whenever Necessary"],
+        })
+
+        procedures = _normalize_dd_nj_portal(portal)["benefit_coverage"]["procedures"]
+        d9310 = next(row for row in procedures if row["procedure_code"] == "D9310")
+        values = portal_values(portal, "In")[1]
+
+        self.assertEqual(d9310["frequency_limit"], "No Frequency")
+        self.assertEqual(values["d9310__freq"], "No Frequency")
 
     def test_nj_export_uses_nj_carrier_and_network_class_mappings(self):
         portal = _export()

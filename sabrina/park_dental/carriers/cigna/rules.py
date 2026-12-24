@@ -97,8 +97,7 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
     if primary in _CIGNA_BLANK_WHEN_NOT_COVERED:
         if _cigna_procedure_not_covered(bd, codes):
             return True, None             # nothing to compare
-        if what == "age_limit" and _blank(value):
-            return True, "99"             # covered, but no age stated
+        # Park Place: covered with no age stated → blank (Smile wrote 99).
         return False, value
 
     if primary not in _CIGNA_FL_CODES:
@@ -123,10 +122,9 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
 # Cigna standard values — answers that are the same on every Cigna plan and
 # that the portal does not state per patient. Agreed with the business team;
 # the sheet is audited against these rather than left as "not on portal".
-_CIGNA_STANDARD_ANSWERS = {
-    "major_paid_on": "Seat Date",            # Are Major Services Paid on Prep or Seat date?
-    "perio_maint_after_srp": "Next Day",     # When Is First Perio Maintenance Allowed After SRP?
-    "d4341_quads": "4",                      # D4341 Scaling Root Planing — number of quads
+_CIGNA_STANDARD_ANSWERS: dict = {
+    # Park Place: none. These were Smile's team answers, not stated by the portal;
+    # Park Place fills only what the portal export says (Mad, 12/14).
 }
 
 
@@ -289,4 +287,4 @@ def _cigna_ortho_deductible(portal_raw: dict) -> str | None:
     network = (raw.get("plan_details") or {}).get("network") or {}
     if _cigna_ortho_deductible_record(records, network):
         return None                 # a real ortho deductible exists; bd has it
-    return "0.00"
+    return "0.00"                   # none listed → 0.00 as Smile's (user 12/24, as Willis 12/23)

@@ -1,0 +1,344 @@
+Denticon Insurance Plan Breakdown - Patient Eligible - Primary
+Demographics
+Office Information
+Office Name 
+Test Office
+Dentist 
+Test Dentist
+Provider Speciality 
+Appointment Date 
+12/08/2026 09:00 AM
+Patient/Subscriber Information
+Patient Name 
+Jamie Testpatient
+Date of Birth 
+01/01/1980
+Member ID# 
+000111222
+Relation to Subscriber 
+Self
+Subscriber Name 
+Jamie Testpatient
+Date of Birth 
+01/01/1980
+SSN 
+Insurance Information
+Insurance Name 
+HEALTHPLEX INC / UHC
+Group Name 
+UNITED WELFARE FUND
+Group Number 
+1786486
+Affinity Group Name 
+26 HEALTHPLEX/UHC-100-100-100-MX2000-
+DED50
+Fee Schedule 
+UHC PPO
+Insurance Address 
+PO BOX 30567, SALT LAKE 
+CITY, UT - 84130-0567
+Insurance 
+Phone 
+8779050659
+EClaim Payor ID 
+52133
+Does Plan has OON Benefits? 
+Yes
+Will There Be Assignment Of 
+Benefits For Out Of Network 
+Benefits? 
+Yes
+Patient Eligible 
+YES
+IN OR OON 
+In
+Patient Eff Date 
+Eligibility Term Date 
+RollOver Max 
+0
+Preventative Excluded from Max 
+No
+Plan Type 
+0
+Eligibility Notes 
+Coverage
+Yearly Maximum 
+2000
+Paid to Date 
+Individual Deductible 
+50
+Paid to Date 
+Family Deductible 
+150
+Paid to Date 
+Deductible Applies to Preventative 
+No
+Deductible Applies to Diagnostic 
+No
+Family Deductible Applies to Preventative 
+No
+Family Deductible Applies to Diagnostic 
+No
+Is there a Waiting Period 
+No
+Applies To 
+
+DOES MISSING TOOTH CLAUSE APPLY? 
+No
+Prior Approval Good For 
+Month(s)-0
+Coordination of Benefits 
+Standard
+Pre-Authorize over 
+Suggested-$500
+Calendar/Fiscal Year 
+January
+D0120 Preventative 
+100%
+D2160 Basic 
+100%
+D2740 Major 
+100%
+Ortho Payment Timing 
+Monthly
+Ortho Maximum 
+Orthodontics Used Amount $ 
+Orthodontics Deductible Amount 
+Orthodontics Deductible Met Amount $ 
+Is Orthodontics A Covered Benefit? 
+Amount or Percent Paid on Initial Install 
+25
+Benefit Details
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+General Breakdown
+Full Time Student Required (If yes, specify Age Up to).
+26
+Dependent Age Limit
+26
+Are Major Services Paid on Prep?
+Yes
+-or- Seat?
+No
+Arestin D4381
+Pre-D
+100%
+Analgesia/Nitrous D9230
+100%
+Full Mouth Debridement D4355 %
+1X36Months
+100%
+Limited Exam D0140
+2X12Months
+100%
+SHARED WITH D0120 OR D0150?
+No
+Core Buildup (D2950) %
+100%
+Full Mouth Scaling After Oral Eval D4346
+100%
+Occlusal Guard D9944
+1X36Months
+100%
+Exam D0120
+2X12Months
+100%
+Prophy
+2X12Months
+Comp Exam D0150
+2X12Months
+100%
+Full-Mouth Xray D0210/D0330 (%):
+1X36Months
+Xray_Bitewings
+1X1Year
+Sealants D1351
+1X36Months
+16
+Sealants Pre Molar Only
+No
+Sealants Exclude Wisdom
+Yes
+Fluoride D1208
+2X12Months
+16
+Scaling Root Planing
+1X24Months
+2
+D4910_Shared_Freq_Prophy
+2X12Months
+100%
+No
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+Which service will be covered first (D4910 / D1110) after 
+SRP (D4341 / D4342)?
+When is the First Cleaning (D4910 / D1110) allowed after 
+SRP (D4341 / D4342)?
+76 DAYS
+Consultation D9310
+4X12Months
+100%
+Replacement Frequency:Crown
+1X60Months
+Bridges
+1X60Months
+Dentures/Partial Dentures
+1X60Months
+Fillings
+No 
+Frequency
+PreFab Post Core (D2954) %
+100%
+Is D2752/D2740 is downgraded for posterior teeth?
+Yes
+Is D6752/6740 and D6242/D6245 is downgraded to 
+posterior teeth?
+Yes
+Composite(resin)Fillings_posteriorTeeth?
+No
+Alternate benefit for composites on Posterior teeth (Pre-
+Molars, Molars)
+Yes
+How long after D4260 is D4910 covered?
+D6010 Surgical placement of implant body %
+50%
+SEPARATE Max
+0
+D6059%
+50%
+D6013 (MINI implants) %
+50%
+D6057 (custom abutment) %
+50%
+D6065 (implant support PORC-CER) %
+50%
+Endodontics
+Is Endodontic Treatment a Covered Benefit?
+Yes
+D3310 Endodontic therapy, anterior tooth %
+100%
+D3330 Endodontic therapy, molar %
+100%
+D3331 Treatment of root canal obstruction; non-surgical 
+access %
+100%
+D3346 Retreatment of previous root canal therapy - 
+anterior %
+100%
+D3347 Retreatment of previous root canal therapy - 
+bicuspid %
+100%
+D3348 Retreatment of previous root canal therapy - molar 
+%
+100%
+Pulpal Therapy Anterior Primary (D3220) %
+100%
+D0460
+100%
+Periodontics
+Is Periodontic Treatment a Covered Benefit?
+Yes
+D4240 Gingival flap procedure, including root planing - 
+four or more contiguous teeth per quadrant %
+100%
+STR
+D4249 Clinical crown lengthening - hard tissue %
+100%
+D4260 Osseous surgery, four or more contiguous teeth or 
+100%
+
+Benefit Name
+Frequency
+Percentage
+Coverage
+Age Limit
+History
+tooth bounded spaces per quadrant %
+D4260 HOW OFTEN CAN BE DONE?
+1X36MONTHS
+D4263 OSSEOUS GRAFT FIRST SITE %
+100%
+D4264 OSSEOUS GRAFT ADDITIONAL SITE %
+100%
+D4264 HOW MANY SITES PER QUAD?
+STR
+Guided Tissue Regeneration (D4266)%
+100%
+D4921 GINGIVAL IRRIGATION %
+0
+OralSurgery
+Is Oral Surgery a Covered Benefit?
+Yes
+Oral Surgery Under Medical First?
+No
+Oral Surgery Under Medical First Codes excluded?
+Yes
+D7210 Extraction, erupted tooth requiring removal of 
+bone and/or sectioning of tooth %
+100%
+D7220 Removal of impacted tooth - soft tissue %
+100%
+D7230 Removal of impacted tooth - partially bony %
+100%
+D7240 Removal of impacted tooth - completely bony %
+100%
+D7953 Bone replacement graft for ridge preservation - 
+per site %
+100%
+D7241 Removal of impacted tooth - completely bony, with 
+unusual surgical complications %
+100%
+D7951 Sinus augmentation with bone or bone substitutes 
+via a lateral open approach %
+0
+D9223 Deep sedation/general anesthesia - each 15 
+minute increment % Quantity allowed per visit? 
+__________
+100%
+D9243 Intravenous moderate sedation/analgesia - each 
+15 minute increment % Quantity allowed per visit? 
+__________
+100%
+D7140 Extraction, erupted tooth or exposed root %
+100%
+Orthodontics
+Is work in progress covered?
+Yes
+Coverage
+50%
+Waiting Period:
+No
+Waiting Period:Months
+Subscriber Age Limit?
+NC
+Dependent Age Limit?
+18
+Full Time Student Required (If yes, specify Age Up to)
+18
+Is D8060 Interceptive orthodontic treatment of the 
+transitional dentition a covered benefit?
+No
+Is D8080 Comprehensive orthodontic treatment of the 
+adolescent dentition a covered benefit?
+Yes
+Is D8090 Comprehensive orthodontic treatment of the 
+adult dentition a covered benefit?
+Yes
+© 2026 iSpace, Inc. All Rights Reserved.
+
+ 
+ 
+Staff :
+Test_Staff
+Verification Date: 12/07/2026 12:36 AM
+

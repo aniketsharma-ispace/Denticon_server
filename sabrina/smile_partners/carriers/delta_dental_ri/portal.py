@@ -395,10 +395,20 @@ def _deductible_applies(raw: dict, category_term: str) -> str | None:
     categories = ddri_export(raw).get("benefit_categories") or []
     answers = set()
     for category in categories:
-        if not isinstance(category, dict) or category_term not in str(category.get("category") or "").lower():
+        if not isinstance(category, dict):
             continue
         for service in category.get("services") or []:
-            if isinstance(service, dict) and not _blank(service.get("deductible_applies")):
+            if not isinstance(service, dict):
+                continue
+            category_matches = category_term in str(category.get("category") or "").lower()
+            is_preventive_space_maintainer = (
+                category_term == "preventive"
+                and "space maintainer" in str(service.get("procedure") or "").lower()
+            )
+            if (
+                (category_matches or is_preventive_space_maintainer)
+                and not _blank(service.get("deductible_applies"))
+            ):
                 answers.add(str(service["deductible_applies"]))
     if len(answers) == 1:
         return answers.pop()

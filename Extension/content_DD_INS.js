@@ -24,6 +24,8 @@
     //
     //   benefits/benefits-package  every procedure of the plan, all three networks
     //   benefits/other-procedures  codes the plan does not pay for, with the reason
+    //   benefits/benefits-usage    what the patient has used, and the codes the
+    //                              patient cannot use, with the reason
     //   treatment-history          the patient's claims, approved and denied
     //
     // This hook keeps the last copy of each response as the page receives it, so
@@ -33,7 +35,7 @@
         if (window.__DD_INS_HOOK__) return;
         window.__DD_INS_HOOK__ = true;
 
-        const WATCHED = /\/provider-tools\/v2\/api\/(?:benefits\/(benefits-package|other-procedures)|(treatment-history))(?:[?#]|$)/;
+        const WATCHED = /\/provider-tools\/v2\/api\/(?:benefits\/(benefits-package|benefits-usage|other-procedures)|(treatment-history))(?:[?#]|$)/;
 
         const captured = {};
 
@@ -848,6 +850,9 @@
     //   treatment-history  claims per code; the card's service dates are the
     //                      approved ones (a denied claim is not shown). A patient
     //                      with no claims gets 204 No Content: no service dates
+    //   benefits-usage     since 12/23, notApplicableReason: "This procedure is
+    //                      covered only for: ages under 16.", which the card shows
+    //                      in place of the limitation
     //
     // A code in neither list is one the search answers with "This procedure code
     // could not be recognized."
@@ -940,16 +945,31 @@
 
             const history = historyFrom(captured["treatment-history"], enrollee);
             const otherReady = Array.isArray(other?.treatment);
-            if ((history.usable && otherReady) || timeUp) {
+            const usage = usageFrom(captured["benefits-usage"], enrollee);
+            if ((history.usable && otherReady && usage.settled) || timeUp) {
                 return {
                     pkg,
                     history: history.usable ? history.body : { procedures: [] },
                     historyNote: history.usable ? "" : history.note,
                     other: otherReady ? other : null,
+                    usage: usage.body,
                 };
             }
             await sleep(500);
         }
+    }
+
+    // <ddins-benefits>
+    const DENIED_CLAIM = /\bden(?:y|ied|ial)\b/i;
+
+    // The benefits-usage answer, once it is this patient's. A refusal or an empty
+    // answer settles it too: the codes are exported without what it says.
+    function usageFrom(answer, enrollee) {
+        if (!answer) return { settled: false, body: null };
+        const body = answer.failed ? null : answer.body;
+        if (!Array.isArray(body?.benefitsUsage)) return { settled: true, body: null };
+        if (enrollee && body.enrolleeId && enrollee !== body.enrolleeId) return { settled: false, body: null };
+        return { settled: true, body };
     }
 
     function formatCoverage(detail) {
@@ -989,13 +1009,30 @@
                 if (code && !notPaid.has(code)) notPaid.set(code, procedure);
             }
         }
+        // Codes the patient cannot use: the sentence the card shows in place of the
+        // limitation (12/24, appts 404754 / 401553 / 405125).
+        const hiddenReason = new Map();
+        for (const usagePackage of captured.usage?.benefitsUsage || []) {
+            for (const treatment of usagePackage.treatments || []) {
+                for (const procedureClass of treatment.procedureClass || []) {
+                    for (const procedure of procedureClass.procedure || []) {
+                        const code = String(procedure?.code || "").toUpperCase();
+                        const reason = clean(procedure?.notApplicableReason);
+                        if (code && reason && !hiddenReason.has(code)) hiddenReason.set(code, reason);
+                    }
+                }
+            }
+        }
         const approvedDates = new Map();
         for (const procedure of captured.history.procedures || []) {
             const code = String(procedure?.code || "").toUpperCase();
             if (!code) continue;
             const dates = approvedDates.get(code) || [];
             for (const service of procedure.services || []) {
-                if (/denied/i.test(service?.statusCodeDescription || "")) continue;
+                // Denied claims are not service dates: "System denied" and also
+                // "Manual deny" (12/15, appt 372993: a manually denied 07/15/2024
+                // visit filled D0210 / D1206 history; the card says None).
+                if (DENIED_CLAIM.test(service?.statusCodeDescription || "")) continue;
                 const date = clean(service?.serviceDate);
                 if (date && !dates.includes(date)) dates.push(date);
             }
@@ -1007,9 +1044,14 @@
         const unrecognized = [];
         const unanswered = [];
         for (const code of codes) {
-            const procedure = packaged.get(code);
+            // A plan procedure with no entry for the picked network is one the
+            // search answers "could not be recognized" under that network (12/15,
+            // appt 376906: ortho is PPO only; under Non-Delta Dental Dentist the
+            // card for D8080 / D8090 says so). It is answered as the page does.
+            const packagedProcedure = packaged.get(code);
+            const network = (packagedProcedure?.network || []).find(n => n.code === networkCode);
+            const procedure = network ? packagedProcedure : null;
             if (procedure) {
-                const network = (procedure.network || []).find(n => n.code === networkCode);
                 const detail = network?.coverageDetail?.[0];
                 // "##NP,##PMR,##PPO": the networks a limitation binds; blank binds all.
                 const appliesHere = (applicable) => {
@@ -1023,8 +1065,8 @@
                 // One card row per age band, its limitation sentences joined, as
                 // the search prints them (D0274: one row for 18+, one for children).
                 const bands = new Map();
-                for (const limitation of procedure.limitation || []) {
-                    if (!appliesHere(limitation?.networksApplicable)) continue;
+                const limitations = (procedure.limitation || []).filter(l => appliesHere(l?.networksApplicable));
+                for (const limitation of limitations) {
                     const text = clean(limitation?.frequencyLimitationText);
                     if (!text) continue;
                     const band = ageBand((limitation.sexAgeToothCode || [])
@@ -1046,12 +1088,20 @@
                     pre_approval
                 }));
 
+                // The code's line in the website's Download summary PDF: only the codes
+                // not flagged iVRSuppressionIndicator are listed, and one with several
+                // limitations just says "Limitations apply".
+                const summary = procedure.iVRSuppressionIndicator !== false ? ""
+                    : limitations.length > 1 ? "Limitations apply" : clean(limitations[0]?.frequencyLimitationText);
+
                 answers.push({
                     code,
                     benefit_level: formatCoverage(detail),
                     deductible: detail ? (detail.deductibleExempted ? "Does not apply" : "Applies") : "",
                     applies_to_deductible: detail ? (detail.deductibleExempted ? "No" : "Yes") : "",
                     applies_to_maximum: detail ? (detail.maximumExempted ? "No" : "Yes") : "",
+                    ...(captured.usage ? { not_applicable_reason: hiddenReason.get(code) || "" } : {}),
+                    summary_limitation: summary,
                     rows
                 });
                 continue;
@@ -1082,6 +1132,7 @@
         }
         return { answers, network: networkName, unrecognized, unanswered };
     }
+    // </ddins-benefits>
 
     // Every sheet code, answered from the captured data, in sheet order. What
     // the data cannot answer is reported in `error`, never guessed.

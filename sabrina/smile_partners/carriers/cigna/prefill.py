@@ -26,7 +26,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     (business rules, 11/2026).
     """
     from .rules import _cigna_export
-    from ...portals.cigna import _cigna_class_codes, _cigna_matching_records
+    from ...portals.cigna import (_cigna_class_codes, _cigna_matching_records,
+                                  _cigna_ortho_max_record)
 
     raw = _cigna_export(view) or {}
     plan = raw.get("plan_details") or {}
@@ -74,6 +75,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # Ortho Maximum Covered — Benefit Maximums card:
     #   Orthodontics listed under the yearly maximum (with Basic, Major, ...) -> Yearly;
     #   Orthodontics in its own section with a Lifetime maximum            -> Lifetime.
+    # A plan can show both (appt 389497, 12/22: Orthodontics named in the $1,500
+    # Calendar Year heading, and its own $1,250 Lifetime maximum). The own section
+    # wins: it is the record Ortho Maximum Amount $ is read from.
     network = raw.get("selected_network") or plan.get("network") or {}
     records = _cigna_matching_records(
         (raw.get("financials") or {}).get("maximum_records") or [], network)
@@ -87,7 +91,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 or "lifetime" in str(record.get("desc") or "").lower())
 
     covered = None
-    ortho_records = [r for r in records if isinstance(r, dict) and has_ortho(r)]
+    own = _cigna_ortho_max_record(records, network)
+    ortho_records = [own] if own else [r for r in records if isinstance(r, dict) and has_ortho(r)]
     if any(not is_lifetime(r) for r in ortho_records):
         covered = "Yearly"
     elif ortho_records:

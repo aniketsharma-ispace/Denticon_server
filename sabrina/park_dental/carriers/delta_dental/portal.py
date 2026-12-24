@@ -16,10 +16,9 @@ import re
 from .common import _UNLIMITED_MAX
 from .vocabulary import (_blank, _coalesce_keys, _norm_network, _num_cob, _num_money,
                          _num_yesno)
-from .rules import (_dd_code_override, _dd_d0150_per_provider, _dd_downgraded, _dd_export,
-                    _dd_general_ortho_deductible, _dd_major_paid_on, _dd_member_id,
-                    _dd_network_export, _dd_ortho_age_limit, _dd_perio_after_srp,
-                    _dd_selected_network, _dd_shares_frequency)
+from .rules import (_dd_basic_and_major_not_covered, _dd_code_override, _dd_export,
+                    _dd_major_paid_on, _dd_network_export, _dd_perio_after_srp,
+                    _dd_selected_network)
 
 
 def _portal_for_sheet(portal_raw: dict, sab_fields: dict, fee_schedule=None) -> dict:
@@ -36,8 +35,15 @@ def _portal_for_sheet(portal_raw: dict, sab_fields: dict, fee_schedule=None) -> 
 def _breakdown_for_sheet(bd: dict, portal_norm: dict) -> dict:
     """
     The breakdown as this sheet reads it. Delta Dental's answers are read as
-    the New Plan PDF reads them; a sheet-specific answer would go here.
+    the New Plan PDF reads them, except where the sheet answers differently:
+
+    A plan that covers neither basic nor major services has no downgrade to
+    ask about, and the sheet leaves both downgrade questions blank.
     """
+    if _dd_basic_and_major_not_covered(bd):
+        bd = dict(bd)
+        bd["posterior_composite_downgrade"] = ""
+        bd["porcelain_posterior_downgrade"] = ""
     return bd
 
 
@@ -250,6 +256,11 @@ def _portal_cob(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
         # raw text rather than silently claiming the portal said nothing.
         return str(prov.get("value", "")).strip() or None
 
+    # No COB row on Plan Provisions: Delta Dental's default, Standard (Smile's
+    # 12/11 rule; every client since 12/16, user). Audit and Fill Form. A tab
+    # that was never read says nothing.
+    if ((portal_raw or {}).get("_dd_meta") or {}).get("plan_provisions_read"):
+        return "Standard"
     return None
 
 
@@ -300,19 +311,14 @@ def _portal_ortho_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 
 def _portal_ortho_ded(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    Orthodontic deductible, as the breakdown states it — or the ordinary
-    deductible, where that is the one orthodontic work draws on.
-    """
-    general = _dd_general_ortho_deductible(bd, portal_raw)
-    value = general[0] if general else bd.get("ortho_ded")
+    """Orthodontic deductible, as the breakdown states it."""
+    value = bd.get("ortho_ded")
     return None if _blank(value) else str(value)
 
 
 def _portal_ortho_ded_met(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """Amount met against the orthodontic deductible, read the same way."""
-    general = _dd_general_ortho_deductible(bd, portal_raw)
-    value = general[1] if general else bd.get("ortho_ded_paid")
+    """Amount met against the orthodontic deductible, as the breakdown states it."""
+    value = bd.get("ortho_ded_paid")
     return None if _blank(value) else str(value)
 
 
@@ -327,7 +333,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return "0.00"
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -336,7 +342,9 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
-    if _lifetime_belongs_elsewhere(portal_raw) or _ortho_is_covered(portal_raw) is False:
+    if _lifetime_belongs_elsewhere(portal_raw):
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
+    if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
     return None if _blank(value) else str(value)
@@ -427,18 +435,6 @@ def _portal_eff_date(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     return None if _blank(value) else str(value)
 
 
-def _portal_dep_age_limit(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """
-    The plan's dependent age limit. The breakdown writes "NAL" both when the
-    plan has no limit and when the export never mentions one, so it is read as
-    unstated rather than as "no limit" — either reading could invent a verdict.
-    """
-    value = bd.get("dep_age_limit")
-    if _blank(value) or str(value).strip().upper() == "NAL":
-        return None
-    return str(value)
-
-
 def _portal_major_paid_on(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Whether major services are paid on the prep or the seat date.
@@ -460,9 +456,13 @@ def _portal_perio_after_srp(bd: dict, portal_raw: dict, sab_raw=None) -> str | N
     """
     When the first perio maintenance is allowed after SRP.
 
-    Delta Dental: the post-operative period D4910's limitation names.
+    Delta Dental: the post-operative period D4910's limitation names — left
+    blank where the plan covers neither basic nor major services, as the
+    sheet leaves it.
     """
     if _dd_export(portal_raw):
+        if _dd_basic_and_major_not_covered(bd):
+            return None
         return _dd_perio_after_srp(portal_raw)
     return None
 
@@ -475,26 +475,6 @@ def _portal_d4341_quads(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     value = str(bd.get("d4341_number_of_quads") or "").strip()
     return value if value.isdigit() else None
-
-
-def _portal_member_id(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """The patient's or the subscriber's member ID, whichever the sheet records."""
-    return _dd_member_id(bd, portal_raw, sab_raw)
-
-
-def _portal_d0150_per_provider(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """D0150's per-provider limit, from its limitation."""
-    return _dd_d0150_per_provider(portal_raw)
-
-
-def _portal_ortho_subscriber_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """Orthodontic age ceiling for an adult."""
-    return _dd_ortho_age_limit(portal_raw, adult=True, sab_raw=sab_raw)
-
-
-def _portal_ortho_dependent_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
-    """Orthodontic age ceiling for a child."""
-    return _dd_ortho_age_limit(portal_raw, adult=False, sab_raw=sab_raw)
 
 
 # Portal values that must be computed rather than read from one breakdown key.
@@ -515,17 +495,7 @@ _DERIVED = {
     "_eff_date": _portal_eff_date,
     "_perio_after_srp": _portal_perio_after_srp,
     "_d4341_quads": _portal_d4341_quads,
-    "_dep_age_limit": _portal_dep_age_limit,
-    "_member_id": _portal_member_id,
-    "_d0150_per_provider": _portal_d0150_per_provider,
-    "_ortho_subscriber_age": _portal_ortho_subscriber_age,
-    "_ortho_dependent_age": _portal_ortho_dependent_age,
 }
-
-
-def _first_stated(procs: dict, codes: tuple[str, ...]) -> dict | None:
-    """The first of `codes` the portal reports."""
-    return next((procs[c.upper()] for c in codes if (procs or {}).get(c.upper())), None)
 
 
 def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -533,20 +503,75 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
     src = field.get("portal")
     if src is None:
         return None
-    procs = bd.get("procs", {})
     if isinstance(src, tuple) and src and src[0] == "code":
-        if _dd_downgraded(_first_stated(procs, src[1:])):
-            return "Not Covered"
-        return _pct_from_procs(procs, src[1:])
+        return _pct_from_procs(bd.get("procs", {}), src[1:])
     if isinstance(src, tuple) and src and src[0] == "codefield":
-        if src[1] == "frequency_limit" and _dd_downgraded(_first_stated(procs, src[2:])):
-            return "NC"
-        value = _procfield_from_procs(procs, src[1], src[2:])
+        value = _procfield_from_procs(bd.get("procs", {}), src[1], src[2:])
         handled, corrected = _dd_code_override(value, portal_raw, src[2:], src[1], sab_raw)
         return corrected if handled else value
-    if src == "_share_frequency":
-        return _dd_shares_frequency(portal_raw, *field["shares"])
     if isinstance(src, str) and src in _DERIVED:
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import park_value as _park_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _park_value(field, _portal_value_smile(field, *args, **kwargs))
+
+
+# ── 12/23: fixed-dollar (table of allowance) plans, every client ────────────
+# "Benefits for this plan are fixed dollar amounts per dental procedure. The
+# benefit amounts are listed in the table of allowance ..." (Basis of Payment):
+# the code rows' benefit level is then a dollar allowance ("$0.00" when the
+# website doesn't print it), not a percentage. It was read as 0%, so every code
+# went Not Covered / NC. On such a plan a dollar level states no percentage:
+# blank, and the frequency is read from the code's limitation. Same reading as
+# Affinity's (382630c); user 12/23: fix it for every client.
+_FIXED_DOLLAR_RE = re.compile(r"fixed\s+dollar\s+amounts?", re.IGNORECASE)
+_DOLLAR_LEVEL_RE = re.compile(r"^\$\s*[\d,]+(?:\.\d+)?$")
+
+
+def _fixed_dollar_plan(portal_raw) -> bool:
+    # The engine hands the normalized view, which keeps the export under
+    # _raw_export.
+    raw = (portal_raw or {}).get("_raw_export") or portal_raw or {}
+    tab = ((raw if isinstance(raw, dict) else {}).get("tabs") or {}).get("plan_provisions") or []
+    rows = tab.get("rows") if isinstance(tab, dict) else tab
+    return any(isinstance(r, dict) and "basis of payment" in str(r.get("provision_name") or "").lower()
+               and _FIXED_DOLLAR_RE.search(str(r.get("description") or "")) for r in rows or [])
+
+
+# The plan's class percentages are read off these codes' levels.
+_CLASS_CODES = {"pct_prev": "D0120", "pct_basic": "D2160", "pct_major": "D2740",
+                "pct_prev_class": "D0120", "pct_basic_class": "D2160", "pct_major_class": "D2740"}
+
+_DERIVED["_fixed_dollar"] = lambda bd, portal_raw, sab_raw=None: "Yes" if _fixed_dollar_plan(portal_raw) else None
+
+_portal_value_before_fixed_dollar = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    value = _portal_value_before_fixed_dollar(field, *args, **kwargs)
+    if value is None:
+        return value
+    src = field.get("portal")
+    bd = args[0] if args else kwargs.get("bd") or {}
+    portal_raw = args[1] if len(args) > 1 else kwargs.get("portal_raw")
+    if isinstance(src, tuple) and src and src[0] == "code":
+        level = str(value).strip()
+    elif field.get("key") in _CLASS_CODES:
+        level = str(((bd or {}).get("procs") or {}).get(_CLASS_CODES[field["key"]], {}).get("benefit_level") or "")
+    else:
+        return value
+    if _DOLLAR_LEVEL_RE.match(level.strip()) and _fixed_dollar_plan(portal_raw):
+        return None
+    return value

@@ -14,7 +14,7 @@ from .vocabulary import _blank, _coalesce_keys, _num_pct
 
 # Cigna reports these three as "not covered" on the per-code lookup even
 # though the plan covers them: the real limits live in Frequency & Limitations
-# and the percentage is the plan's Preventive percentage. D1206 has no row of
+# and the percentage is D0120's (user 12/18). D1206 has no row of
 # its own — Cigna states one fluoride limit, on the D1208 "Topical Fluoride"
 # row — so the codes are searched in order.
 _CIGNA_FL_CODES = {
@@ -59,26 +59,18 @@ def _cigna_fl_row(portal_raw: dict, codes: tuple[str, ...]) -> dict | None:
     return None
 
 
-def _cigna_preventive_pct(portal_raw: dict) -> str | None:
-    """The plan's in-network Preventive percentage, as the plan pays it."""
-    raw = _cigna_export(portal_raw)
-    if not raw:
+def _cigna_d0120_pct(bd: dict) -> str | None:
+    """
+    D0120's own percentage, from Cigna's lookup of D0120 (user 12/18: D1351 /
+    D1206 / D1208 take D0120's %). The lookup is the scrape's own network, so an
+    Out-of-Network scrape gives the OON %. D0120 not looked up or no %: None.
+    """
+    proc = (bd.get("procs") or {}).get("D0120") or {}
+    level = str(proc.get("benefit_level", "")).strip()
+    if level.upper() in ("", "N/A", "NA"):
         return None
-    for row in raw.get("coinsurance") or []:
-        if not isinstance(row, dict):
-            continue
-        category = str(row.get("category", "")).lower()
-        if "preventive" not in category and "preventative" not in category:
-            continue
-        network = str(_coalesce_keys(row, "network", "network_id") or "").upper()
-        if "OON" in network:                      # in-network percentage
-            continue
-        member = _num_pct(row.get("patient_pays"))
-        if member is None:
-            continue
-        plan = 100 - member
-        return f"{plan:g}%"
-    return None
+    pct = _num_pct(level)
+    return None if pct is None else f"{pct:g}%"
 
 
 def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
@@ -104,11 +96,17 @@ def _cigna_code_override(field: dict, value, bd: dict, portal_raw: dict,
     if primary not in _CIGNA_FL_CODES:
         return False, value
     if not _cigna_procedure_not_covered(bd, codes):
-        return False, value
+        # Jefferson Cigna BPO 12/22 ("Did not update percentage of D1351,
+        # D1206 & D1208"): the lookup gave no answer of its own (a failed
+        # lookup, a sealant needing a tooth, not looked up) → the same
+        # readings as a Not Covered answer: D0120's %, the Frequency &
+        # Limitations row's limit and age. A value the lookup stated is kept.
+        if what not in ("pct", "frequency_limit", "age_limit") or not _blank(value):
+            return False, value
 
     lookup = _CIGNA_FL_CODES[primary]
     if what == "pct":
-        return True, _cigna_preventive_pct(portal_raw)
+        return True, _cigna_d0120_pct(bd)
 
     row = _cigna_fl_row(portal_raw, lookup)
     if not row:

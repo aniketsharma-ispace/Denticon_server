@@ -55,19 +55,26 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    "Are Major Services Paid on Prep or Seat date?",
+    "Are Major Services Paid on Prep or Seat date?", "Pre-Authorize over",
+    # Park Place's Coverage block: rows after Pre-Authorize over, left blank.
+    "Payment Timing", "Amount or Percent Paid on Initial Install",
+    # Park Place's sheet prints the class percentages after Pre-Authorize over;
+    # the Toolkit's spec has no rows for them.
+    "D0120 Preventative", "D2160 Basic", "D2740 Major",
+    "Dependent Age Limit",
     # Benefit Details question rows that this audit does not compare
-    "Pre-Authorize over", "Dependent Age Limit", "Subscriber Age Limit",
-    "Are Posterior Crowns Downgraded?",
     "When Is First Perio Maintenance Allowed After SRP ?",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
     "Frequency", "Percentage", "Age Limit", "History", "Insurance Plan Breakdown",
+    # Jefferson's table header wraps "Age" / "Limit" onto lines of their own.
+    "Age", "Limit",
     "Verification Date",
 )}
 
@@ -92,6 +99,19 @@ _NON_VALUES = _ALL_LABELS | _OTHER_SHEET_LABELS | {
 _STOP_LABELS = _ALL_LABELS | _OTHER_SHEET_LABELS
 
 
+# A label whose "#" is all that sets it apart from an ordinary word: "Group #"
+# normalizes to "group" and "SSN#" to "ssn". Matched without its "#", "Group #"
+# took the value "Group Management Services, Inc." for a label, and the sheet's
+# Group Name read blank (Ty Keenum, 11/10). Such a label matches only where the
+# "#" is printed.
+_spec_printed = [_f["label"] for _f in _SPEC if not _f.get("derived")] + [
+    _a for _f in _SPEC if not _f.get("derived") for _a in _f.get("aliases", ())]
+_HASH_ONLY_LABELS = {
+    _norm_label(_p) for _p in _spec_printed + ["SSN#"]
+    if "#" in _p and len(_norm_label(_p).split()) == 1
+} - {_norm_label(_p) for _p in _spec_printed if "#" not in _p}
+
+
 _LABELS_BY_FIRST: dict[str, list[str]] = {}
 for _lbl in _STOP_LABELS:
     if _lbl:
@@ -109,13 +129,13 @@ _TRIM = " \t:-–—=|"
 # Percentage cell and must be stepped over when the field being read is a
 # coverage percentage.
 _FREQ_RE = re.compile(
-    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit)s?"
-    r"|no\s+frequency|nc|n/c|pre[\s-]?d(?:etermination)?)$",
+    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit|provider)s?"
+    r"|no\s+frequency|frequency\s+not\s+available|nc|n/c|pre[\s-]?d(?:etermination)?)$",
     re.IGNORECASE,
 )
 
 _FREQ_RE_TOOLKIT = re.compile(
-    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit)s?"
+    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit|provider)s?"
     r"|no\s+frequency|frequency\s+not\s+available|nc|n/c|pre[\s-]?d(?:etermination)?)$",
     re.IGNORECASE,
 )
@@ -125,6 +145,11 @@ _TOOLKIT_PARSE: ContextVar[bool] = ContextVar("sabrina_toolkit_parse", default=F
 
 def _freq_match(text: str):
     return (_FREQ_RE_TOOLKIT if _TOOLKIT_PARSE.get() else _FREQ_RE).match(text)
+
+
+# Cell text Sabrina wraps mid-phrase that is neither a label nor a frequency,
+# e.g. "Not Available In" / "Web" under "Are Posterior Crowns Downgraded?".
+_WRAPPED_PHRASES = {"not available in web"}
 
 
 def _split_lines(text: str) -> list[str]:
@@ -167,7 +192,8 @@ def _reflow_wrapped(lines: list[str]) -> list[str]:
                     if i + take > len(out):
                         continue
                     cand = " ".join(out[i:i + take])
-                    if _norm_label(cand) in _STOP_LABELS or _freq_match(cand.strip()):
+                    if (_norm_label(cand) in _STOP_LABELS or _norm_label(cand) in _WRAPPED_PHRASES
+                            or _freq_match(cand.strip())):
                         joined = (cand, take)
                         break
             if joined:
@@ -208,7 +234,10 @@ def _label_span(words: list[str], i: int, target: str) -> int:
     n_target_words = len(target.split())
     max_take = min(len(words) - i, n_target_words + 3)
     for take in range(max_take, 0, -1):
-        if _norm_label(" ".join(words[i:i + take])) == target:
+        printed = " ".join(words[i:i + take])
+        if _norm_label(printed) == target:
+            if target in _HASH_ONLY_LABELS and "#" not in printed:
+                continue
             return take
     return 0
 
@@ -224,6 +253,30 @@ def _any_label_at(words: list[str], i: int) -> bool:
         if _label_span(words, i, lbl):
             return True
     return False
+
+
+def _is_section_title(lines: list[str], i: int) -> bool:
+    """
+    Whether line i is a Benefit Details section title ("Dentures", "Crowns"):
+    Sabrina prints the table's column headers right under it, starting with
+    "Frequency". Jefferson names a row like its section ("Dentures"), so the
+    title must never be read as the row.
+    """
+    return i + 1 < len(lines) and _norm_label(lines[i + 1]) == "frequency"
+
+
+def _label_hit(lines: list[str], field: dict, i: int, p: int, span: int) -> bool:
+    """
+    Whether a label found at words[p] of line i is this field's row.
+    `line_start` fields (Jefferson's "Fillings", "Dentures", "Coverage": words
+    that also sit inside other labels or headers) must open their line, and
+    never on a section title.
+    """
+    if not span:
+        return False
+    if field.get("line_start"):
+        return p == 0 and not _is_section_title(lines, i)
+    return True
 
 
 def _refine_inline(kind: str, inline: str) -> str | None:
@@ -250,6 +303,16 @@ def _refine_inline(kind: str, inline: str) -> str | None:
     return None
 
 
+def _pct_cell(s: str) -> bool:
+    """
+    A Percentage cell: Park Place's sheet prints "100%", "80%", or "0" for not
+    covered. A bare number above 0 is an Age Limit ("Sealants D1351 /
+    1X36Months / 16 / NH") and a date is History, never a percentage.
+    """
+    s = (s or "").strip()
+    return _num_pct(s) is not None and ("%" in s or s in ("0", "0.0", "0.00"))
+
+
 def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | None:
     """
     Choose this field's value from the cells that follow its label.
@@ -273,7 +336,7 @@ def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | Non
         for m, cand in cands:
             if _freq_match(cand):
                 continue                      # Frequency column — not the percentage
-            if _num_pct(cand) is not None:
+            if _pct_cell(cand):
                 return m, cand
         return None
 
@@ -286,7 +349,7 @@ def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | Non
     return cands[0]
 
 
-def _classify_row_cells(cells: list[str], code: str | None = None) -> dict[str, str | None]:
+def _classify_row_cells(cells: list[str]) -> dict[str, str | None]:
     """
     Split one Benefit Details row's cells into its columns.
 
@@ -305,26 +368,25 @@ def _classify_row_cells(cells: list[str], code: str | None = None) -> dict[str, 
     freq = pct = age = hist = None
     for cell in cells:
         s = cell.strip()
-        if pct is None:
+        if pct is None and hist is None and age is None:
             if freq is None and _freq_match(s):
                 freq = s
-            elif (
-                str(code or "").upper() == "D2610"
-                and freq is not None
-                and re.fullmatch(r"pre[\s-]?d(?:etermination)?", s, re.IGNORECASE)
-            ):
-                # Sabrina prints Pre-D in both the Frequency and Percentage
-                # cells for D2610. The second occurrence is not a blank pct.
+                continue
+            if _pct_cell(s):
                 pct = s
-            elif _num_pct(s) is not None:
-                pct = s
-            elif hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
-                # A row Park Dental's list ticks for Frequency only prints no
-                # percentage, so its History cell follows the Frequency cell.
-                hist = s
-            continue
+                continue
+            # No Percentage on the row (Park Place's Periodic Exam: Frequency,
+            # then History): the cell is the next column's.
+            if not (_num_date(s) is not None or s.lower() in _HISTORY_NONE
+                    or re.fullmatch(r"\d{1,3}", s)):
+                continue
         if hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
             hist = s
+        elif hist is not None and re.search(r"[;,]$", hist) and _num_date(s) is not None:
+            # A History cell listing several dates wraps one date per line,
+            # each but the last ending in Sabrina's ";" — "08/31/2026;" /
+            # "04/20/2026". Keep every date, not only the first.
+            hist = f"{hist} {s}"
         elif age is None and (
             re.fullmatch(r"\d{1,3}", s)
             or (_TOOLKIT_PARSE.get() and s.upper() == "NC")
@@ -333,28 +395,7 @@ def _classify_row_cells(cells: list[str], code: str | None = None) -> dict[str, 
     return {"frequency": freq, "percentage": pct, "age_limit": age, "history": hist}
 
 
-def _toolkit_benefit_detail_bounds(lines: list[str]) -> tuple[int, int]:
-    """Bounds of Sabrina's own Benefit Details table in a Toolkit PDF.
-
-    Toolkit Sabrina PDFs append the insurer's multi-page benefit breakdown
-    after the Sabrina sheet. For sheet-side cells, stay inside the original
-    Benefit Details table so a later insurer row cannot masquerade as Sabrina
-    data.
-    """
-    start = next(
-        (i for i, line in enumerate(lines) if _norm_label(line) == "benefit details"),
-        0,
-    )
-    end = len(lines)
-    for i in range(start + 1, len(lines)):
-        norm = _norm_label(lines[i])
-        if norm.startswith("verification date") or "all rights reserved" in norm:
-            end = i
-            break
-    return start, end
-
-
-def _capture_benefit_rows(lines: list[str], toolkit: bool = False) -> dict[str, dict]:
+def _capture_benefit_rows(lines: list[str]) -> dict[str, dict]:
     """
     Read the Frequency / Age Limit / History cells for every CDT row.
 
@@ -362,7 +403,6 @@ def _capture_benefit_rows(lines: list[str], toolkit: bool = False) -> dict[str, 
     loop, and re-finding each label here keeps that verified path untouched.
     """
     rows: dict[str, dict] = {}
-    table_start, table_end = _toolkit_benefit_detail_bounds(lines) if toolkit else (0, len(lines))
     for field in _SPEC:
         if field.get("derived") or field.get("portal_only") or field["section"] != "Coverage by CDT Code":
             continue
@@ -372,54 +412,25 @@ def _capture_benefit_rows(lines: list[str], toolkit: bool = False) -> dict[str, 
             key=lambda t: -len(t.split()))
 
         at = None
+        start = _anchor_line(lines, field["after"]) if field.get("after") else 0
         for target in targets:
-            for i in range(table_start, table_end):
-                line = lines[i]
-                words = line.split()
-                if any(_label_span(words, p, target) for p in range(len(words))):
+            for i in range(start, len(lines)):
+                words = lines[i].split()
+                if any(_label_hit(lines, field, i, p, _label_span(words, p, target))
+                       for p in range(len(words))):
                     at = i
                     break
             if at is not None:
                 break
-        # Star checklist labels frequently reverse the source label's word
-        # order, e.g. "D0120 Periodic Exam" vs "Periodic Exam D0120". Accept
-        # the exact CDT token as a fallback, but only within Sabrina's own
-        # table. Confirmation questions that mention a CDT code are not rows.
-        if at is None and toolkit:
-            source = field.get("portal")
-            code = source[1] if isinstance(source, tuple) and len(source) == 2 and source[0] == "code" else None
-            if code:
-                for i in range(table_start, table_end):
-                    line = lines[i]
-                    if not re.search(rf"\b{re.escape(code)}\b", line, re.IGNORECASE):
-                        continue
-                    low = line.lower()
-                    if any(token in low for token in (
-                        "share freq", "freq per provider", "fee per provider",
-                        "quads per day", "bruxism only",
-                    )) or "?" in line:
-                        continue
-                    at = i
-                    break
         if at is None:
             continue
 
         cells = []
-        for m in range(at + 1, min(at + 8, table_end)):
-            # A new CDT token means a new procedure row even when that row's
-            # description is not one of this version's known aliases.
-            if toolkit and re.search(r"\bD\d{4}\b", lines[m], re.IGNORECASE):
-                break
+        for m in range(at + 1, min(at + 8, len(lines))):
             if _any_label_at(lines[m].split(), 0) or not _looks_like_value(lines[m]):
                 break
             cells.append(lines[m])
-        source = field.get("portal")
-        code = (
-            str(source[1]).upper()
-            if isinstance(source, tuple) and len(source) >= 2 and source[0] == "code"
-            else None
-        )
-        rows[field["key"]] = _classify_row_cells(cells, code=code)
+        rows[field["key"]] = _classify_row_cells(cells)
     return rows
 
 
@@ -469,7 +480,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not span:
+                if not _label_hit(lines, field, i, p, span):
                     continue
 
                 # (a) value on the label's own line, up to the next label
@@ -518,6 +529,11 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
             else:
                 continue
             break  # label found on line i; stop scanning further lines
+        if blank_at is not None:
+            # The label is on the sheet with its cell left blank: an alias must
+            # not go on to claim another field's line (Jefferson's blank
+            # "Amount used to date ($)" took the deductible's "Paid to Date ($)").
+            break
 
     return None, blank_at
 
@@ -570,43 +586,6 @@ def sabrina_marker_count(text: str) -> int:
 #  PARSE: SABRINA PDF → {field key: raw string}
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _refresh_missing_labels(parsed: dict) -> dict:
-    """Remove labels that a later row/code pass successfully recovered.
-
-    The first pass searches for labels followed by a scalar value. Benefit
-    tables and Toolkit's whole-document CDT pass can recover the same field
-    from a row instead. Diagnostics must reflect the final parse, not only the
-    initial label scan.
-    """
-    missing_details = parsed.get("_labels_not_found_by_key")
-    if not isinstance(missing_details, list):
-        return parsed
-
-    fields = parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
-    benefit_rows = parsed.get("benefit_rows") if isinstance(parsed.get("benefit_rows"), dict) else {}
-    resolved_keys = {
-        str(key) for key, value in fields.items()
-        if value is not None and str(value).strip()
-    }
-    for key, columns in benefit_rows.items():
-        if isinstance(columns, dict) and any(
-            value is not None and str(value).strip()
-            for value in columns.values()
-        ):
-            resolved_keys.add(str(key))
-
-    unresolved = [
-        item for item in missing_details
-        if not isinstance(item, dict) or str(item.get("key")) not in resolved_keys
-    ]
-    parsed["labels_not_found"] = [
-        str(item.get("label", "")) if isinstance(item, dict) else str(item)
-        for item in unresolved
-    ]
-    parsed["_labels_not_found_by_key"] = unresolved
-    return parsed
-
-
 def parse_sabrina_text(text: str, toolkit: bool = False) -> dict:
     """Pull every spec'd field out of already-extracted Sabrina PDF text."""
     token = _TOOLKIT_PARSE.set(toolkit)
@@ -617,11 +596,23 @@ def parse_sabrina_text(text: str, toolkit: bool = False) -> dict:
 
 
 def _parse_sabrina_lines(text: str, toolkit: bool) -> dict:
+    # Park Place's OON assignment question, wrapped by the PDF over three lines.
+    text = re.sub(r"Will There Be Assignment Of[ \t]*\r?\n[ \t]*Benefits For Out Of Network[ \t]*\r?\n"
+                  r"[ \t]*Benefits\?", "Will There Be Assignment Of Benefits For Out Of Network Benefits?",
+                  text or "", flags=re.IGNORECASE)
+    # Park Place's "Starting Month of Plan Year" label, wrapped by the PDF ("Starting Month of Plan" / "Year").
+    text = re.sub(r"Starting Month of Plan[ \t]*\r?\n[ \t]*Year\b", "Starting Month of Plan Year", text or "",
+                  flags=re.IGNORECASE)
+    # "Frequency not available" wrapped by the PDF ("Frequency not" / "available").
+    text = re.sub(r"Frequency not[ \t]*\r?\n[ \t]*available", "Frequency not available", text or "",
+                  flags=re.IGNORECASE)
+    # A History date split over two lines by the PDF ("05/28/202" / "6").
+    text = re.sub(r"(\b\d{1,2}/\d{1,2}/\d{3})[ \t]*\r?\n[ \t]*(\d)\b", r"\1\2", text or "")
     lines = _reflow_wrapped(_split_lines(text))
 
     values: dict[str, str | None] = {}
     cursor: dict[int, int] = {}     # line index → words already claimed
-    missing_fields: list[dict[str, str]] = []
+    missing_labels: list[str] = []
 
     for field in _SPEC:
         if field.get("derived") or field.get("portal_only"):
@@ -629,10 +620,10 @@ def _parse_sabrina_lines(text: str, toolkit: bool) -> dict:
         value, idx = _find_value(lines, field, cursor)
         values[field["key"]] = value
         if idx is None:
-            missing_fields.append({"key": field["key"], "label": field["label"]})
+            missing_labels.append(field["label"])
 
     # Frequency / Age Limit / History for each CDT row.
-    benefit_rows = _capture_benefit_rows(lines, toolkit=toolkit)
+    benefit_rows = _capture_benefit_rows(lines)
     for row_key, columns in benefit_rows.items():
         values[f"{row_key}__freq"] = columns["frequency"]
         values[f"{row_key}__age"] = columns["age_limit"]
@@ -641,43 +632,17 @@ def _parse_sabrina_lines(text: str, toolkit: bool) -> dict:
         if field.get("derived"):
             values.setdefault(field["key"], None)
 
-    if toolkit:
-        # Sabrina prints these two headers above a pair of values rather than
-        # repeating the left-hand header on the value line. A label-only scan
-        # otherwise assigns the first value ($1,500 ortho max) to both fields.
-        for i, line in enumerate(lines):
-            if _norm_label(line) != "ortho maximum":
-                continue
-            used_label = next((
-                j for j in range(i + 1, min(i + 4, len(lines)))
-                if _norm_label(lines[j]) == "orthodontics used amount"
-            ), None)
-            if used_label is None:
-                continue
-            amounts: list[str] = []
-            for candidate in lines[used_label + 1: min(used_label + 5, len(lines))]:
-                if re.fullmatch(r"\$?\s*[\d,]+(?:\.\d{1,2})?\s*", candidate):
-                    amounts.append(candidate.strip().replace("$", "").replace(",", ""))
-                else:
-                    break
-            if len(amounts) >= 2:
-                values["ortho_max"] = amounts[0]
-                values["ortho_max_paid"] = amounts[1]
-            break
+    if _DEBUG and missing_labels:
+        log.warning("Sabrina labels not found in PDF (%d): %s",
+                    len(missing_labels), ", ".join(missing_labels))
 
-    parsed = _refresh_missing_labels({
+    return {
         "fields": values,
         "benefit_rows": benefit_rows,
-        "labels_not_found": [item["label"] for item in missing_fields],
-        "_labels_not_found_by_key": missing_fields,
+        "labels_not_found": missing_labels,
         "line_count": len(lines),
         "toolkit_parse": toolkit,
-    })
-    if _DEBUG and parsed["labels_not_found"]:
-        log.warning("Sabrina labels not found in PDF (%d): %s",
-                    len(parsed["labels_not_found"]), ", ".join(parsed["labels_not_found"]))
-
-    return parsed
+    }
 
 
 def parse_sabrina_pdf(pdf_bytes: bytes) -> dict:

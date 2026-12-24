@@ -35,11 +35,14 @@ _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", r
 
 
 def _plan_type(raw: dict) -> str | None:
-    """The member's plan ("Delta Dental PPO") → PPO. Other products are left to the user."""
+    """
+    The member's plan ("Delta Dental PPO") → PPO, and "DPO", Delta Dental's name
+    for its PPO in Texas (user 12/22). Other products are left to the user.
+    """
     plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
     plans += [str(m.get("plan") or "") for m in ((raw.get("tabs") or {}).get("family_members") or [])
               if isinstance(m, dict)]
-    return "PPO" if any(re.search(r"\bPPO\b", p, re.IGNORECASE) for p in plans) else None
+    return "PPO" if any(re.search(r"\b(?:PPO|DPO)\b", p, re.IGNORECASE) for p in plans) else None
 
 
 def _calendar_or_fiscal(raw: dict) -> str | None:
@@ -106,6 +109,57 @@ def _frequency_not_available(values: dict) -> list[dict]:
         code = str(src[1]).upper()
         out.append({"code": code, "column": "frequency", "value": "Frequency not available",
                     "level": "plan", "source": key, "label": f"{code} Frequency"})
+    return out
+
+
+# ── Frequency the website hides (12/24, Apps 404754, 401553, 405125) ────────
+# Since 12/23 a code the patient cannot use ("This procedure is covered only
+# for: Dependents Only.") shows that sentence in place of its limitation. QA
+# then takes the frequency from the website's Download summary PDF; where that
+# doesn't list the code, or only says "Limitations apply", it is "Frequency not
+# available". Fill Form only: the plan's own limit stays in the export.
+
+def _age_on(born: date, day: date) -> int:
+    return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+
+def _hidden_by_age(raw: dict, entry: dict) -> bool:
+    """The patient is past every age band of the code ("Child up to and not including age 14")."""
+    fields = (raw.get("primary_patient") or {}).get("static_fields") or {}
+    born = _parse_date(fields.get("Date of birth"))
+    if not born:
+        return False
+    age = _age_on(born, _parse_date(str(raw.get("timestamp") or "")[:10]) or date.today())
+    limits = [re.search(r"not\s+including\s+age\s+(\d{1,2})", str(r.get("age_limits") or ""), re.IGNORECASE)
+              for r in entry.get("rows") or [] if isinstance(r, dict)]
+    return bool(limits) and all(m and age >= int(m.group(1)) for m in limits)
+
+
+def _website_shows_no_frequency(raw: dict, entry: dict) -> bool:
+    if "not_applicable_reason" not in entry:
+        # An extension before 1.106 doesn't export what the website shows. D1510
+        # is never on the summary, so the patient's age answers for it alone.
+        return entry.get("code") == "D1510" and _hidden_by_age(raw, entry)
+    return (bool(entry["not_applicable_reason"])
+            and entry.get("summary_limitation") in (None, "", "Limitations apply"))
+
+
+def _hidden_frequencies(raw: dict, values: dict) -> list[dict]:
+    from importlib import import_module
+    entries = {str(e.get("code") or "").upper(): e
+               for e in (raw.get("tabs") or {}).get("benefits_search") or [] if isinstance(e, dict)}
+    out = []
+    for field in import_module(f"{__package__}.spec")._SPEC:
+        key, src = field["key"], field.get("portal")
+        if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
+            continue
+        if not str(values.get(f"{key}__freq") or "").strip() or not _covered(values.get(key)):
+            continue
+        code = str(src[1]).upper()
+        if code in entries and _website_shows_no_frequency(raw, entries[code]):
+            out.append({"code": code, "column": "frequency", "value": "Frequency not available", "level": "plan",
+                        "source": f"{key}__freq (not shown for this patient)", "label": f"{code} Frequency",
+                        "replace": True})
     return out
 
 
@@ -262,12 +316,44 @@ def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _full_history(view: dict) -> list[dict]:
+    """
+    [12/23, Ops] History is every service date the website has, newest first,
+    even one that no longer counts against the code's frequency limitation
+    (D0140 2X1Year, last done 09/22/2025: was NH). The audit's reading drops
+    those dates (`rules._dd_history_in_window`), so they are read here from the
+    translated export. A code with no date is not returned and stays NH.
+    """
+    from importlib import import_module
+    from ...prefill import _date, _grid_target
+    from .rules import _dd_procedure
+
+    spec = import_module(f"{__package__}.spec")._SPEC
+    by_key = {f["key"]: f for f in spec}
+    out = []
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "history":
+            continue
+        # ("codefield", "late_date_of_service", code, …): the first code stated.
+        procs = (_dd_procedure(view, str(c).upper()) for c in field["portal"][2:])
+        proc = next((p for p in procs if p), None) or {}
+        found = {_date(d) for d in re.findall(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",
+                                              str(proc.get("late_date_of_service") or ""))}
+        dates = sorted((d for d in found if _parse_date(d)), key=_parse_date, reverse=True)
+        if dates:
+            out.append({"code": target[0], "column": "history", "value": ", ".join(dates),
+                        "level": "appointment", "source": field["key"], "label": field["label"],
+                        "replace": True})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
     plan); Relation to Insured, ortho maximum / used / covered / payment
     timing and D4341 Quads (12/03); Yearly Max 99999 with no annual maximum
-    (12/11).
+    (12/11); every History date (12/23); a frequency the website hides (12/24).
     """
     raw = values.get("_raw") or {}
     out = _no_annual_maximum_fields(raw, values)
@@ -281,6 +367,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "overview accumulation period, else benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _hidden_frequencies(raw, values)
+    out += _full_history(view)
     return out
 
 

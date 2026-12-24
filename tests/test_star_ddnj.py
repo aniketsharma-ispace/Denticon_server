@@ -340,8 +340,9 @@ class FillForm(unittest.TestCase):
 
     def test_relation_only_when_stated(self):
         self.assertIsNone(_field(star_prefill(_export(), ""), "demographic.relationToInsured"))
-        for wording, expected in (("Self", "Self"), ("Spouse", "Spouse"), ("Child of Insured", "Child"),
-                                  ("Dependent Child", "Child")):
+        # Since 12/17 (BPO, every Star carrier): only Self / Spouse; a child is left blank.
+        for wording, expected in (("Self", "Self"), ("Spouse", "Spouse"), ("Child of Insured", None),
+                                  ("Dependent Child", None)):
             raw = _export()
             raw["patient_info"]["relationship"] = wording
             with self.subTest(wording=wording):

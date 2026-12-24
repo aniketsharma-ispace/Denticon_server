@@ -147,6 +147,25 @@ GRID_ROWS: dict[str, tuple[str, str]] = {
     "dependent_age_limit":     ("DependentAgeLimit?",    "ageLimit"),
 }
 
+
+def tracker_1217(values: dict) -> list[dict]:
+    """
+    Web Extension Tracker, 12/17: what DD INS and the Toolkit fill alike. Their
+    form_only adds it. Neither portal states a family maximum or a
+    pre-authorization amount, so these are the BPO's standard values: FAMILY
+    MAX 0, FAMILY MAX USED 0 and PRE-AUTHORIZE OVER 300.
+
+    SRP Quads per day? no longer gets the tracker's standard 4 for a covered
+    D4341 (user 12/21: "Need to be left blank"). The Toolkit also drops a
+    same-day count the website states (user 12/23).
+    """
+    return [{"name": name, "value": value, "level": level, "source": "default (tracker 12/17)", "label": label}
+            for name, value, level, label in (
+                ("insuranceDetails.familyMaxAmount", "0", "plan", "Family Max"),
+                ("benefitsInfo.familyMaxUsed", "0", "appointment", "Family Max Used"),
+                ("insuranceDetails.preAuthRequiredAmount", "300", "plan", "Pre-Authorize Over"))]
+
+
 # The label the operator sees on each row of Star's form, as the panel reads
 # it (its Details list: "SRP Quads per day? · Quads"). The panel falls back to
 # these when no input is named as above — BPO data check 11/30 (Tyler Wright,
@@ -163,7 +182,7 @@ QUESTION_LABELS: dict[str, list[str]] = {
     "D0120andD0140sharefreq?":             ["D0120 and D0140 share freq?*"],
     "FMXandPanosharefreq?":                ["FMX and Pano share freq?*"],
     "ProphyandPeriomaintenancesharefreq?": ["Prophy and Perio maintenance share freq?*"],
-    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*"],
+    "D9944Bruxismonly?":                   ["D9944 Bruxism only?*", "Is this for Bruxism Only?*", "*Bruxism only*"],
     "SRPQuadsperday?":                     ["SRP Quads per day?*"],
 }
 ROW_LABELS: dict[str, list[str]] = {
@@ -172,6 +191,7 @@ ROW_LABELS: dict[str, list[str]] = {
     "DependentAgeLimit?":    ["Dependent Age Limit?*"],
     "Coverage":              ["Coverage"],
     "D8090":                 ["Is D8090*", "*D8090"],
+    "D2391":                 ["D2391 Composite Fillings*", "*D2391*"],
     # Rows whose label doesn't end with "D" + code — BPO's check of the live
     # UAT form against the All Clients Excel (30-Nov-2026): "Xray_Bitewings",
     # "Implant Crown 6104", "Implant 6190".
@@ -201,6 +221,7 @@ GRID_ALIASES: dict[str, list[str]] = {
     # The live form labels the row "Xray_Bitewings" (30-Nov-2026), as
     # Jefferson's, KidsCare's and Marquee's forms do.
     "D0274": ["Xray_Bitewings", "Diagnostic:XraysBitewings"],
+    "D2391": ["D2391CompositeFillings"],
     "D6104": ["6104", "ImplantCrown6104"],
     "D6190": ["6190", "Implant6190"],
 }
@@ -438,11 +459,17 @@ def _date(value) -> str | None:
 
 
 def _history(value) -> str | None:
-    """One or more service dates, or NH. A dash means nothing to fill."""
+    """
+    One or more service dates, or NH. A dash means nothing to fill.
+
+    Cigna's reader lists a code's dates one per line ("06/10/2026\\n01/12/2026"),
+    so a new line separates dates too, as on every other client (BPO 12/22,
+    Star Cigna: D1110 / D4910 with two or more visits read as no date, NH).
+    """
     text = str(value).strip()
     if text.upper() in ("NH", "NO HISTORY"):
         return "NH"
-    dates = [_date(d) for d in re.split(r"[,;]\s*", text)]
+    dates = [_date(d) for d in re.split(r"[,;\n]\s*", text)]
     dates = [d for d in dates if d]
     return ", ".join(dates) if dates else None
 
@@ -498,11 +525,27 @@ def _frequency(value, vocab=None) -> str | None:
     return text
 
 
-def _age_limit(value) -> str | None:
-    """An age-limit input: '14'. Cigna states it as 'Exclude after age 18'."""
+# Age cells where Cigna's "Exclude after age N" fills the next age, N + 1,
+# Star Cigna only: sealant D1351 (BPO 12/24, Prod appt 547573: "Exclude after
+# age 13", update 14) and, since user 12/24, fluoride D1206 / D1208 too
+# ("Exclude after age 18" → 19). Jefferson Cigna keeps the stated age.
+_NEXT_AGE_KEYS = {"d1351__age", "d1206__age", "d1208__age"}
+
+
+def _age_limit(value, next_age: bool = False) -> str | None:
+    """
+    An age-limit input: '14'. Cigna states it as 'Exclude after age 18'.
+
+    `next_age` (Star Cigna D1351 / D1206 / D1208, _NEXT_AGE_KEYS): "Exclude
+    after age 13" → 14, "Exclude after age 18" → 19.
+    """
     text = str(value).strip()
     if re.fullmatch(r"\d+|STR|Pre-D", text):
         return text
+    if next_age:
+        m = re.search(r"exclude[sd]?\s+after\s+age\s+(\d{1,3})", text, re.IGNORECASE)
+        if m:
+            return str(int(m.group(1)) + 1)
     m = re.search(r"(?:exclude[sd]?\s+after|to|thru|through|under|up\s+to)\s+age\s+(\d{1,3})",
                   text, re.IGNORECASE)
     if m:
@@ -538,7 +581,8 @@ def _cob_option(value) -> str | None:
                  if re.search(pattern, text, re.IGNORECASE)), None)
 
 
-def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None) -> str | None:
+def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None,
+                carrier: str | None = None) -> str | None:
     """A portal value rewritten for its Fill Form input, or None to leave it empty."""
     if spec_key == "cob":
         return _cob_option(value)
@@ -547,7 +591,7 @@ def _form_value(spec_key: str, kind: str, aspect: str | None, value, vocab=None)
     if aspect == "freq":
         return _frequency(value, vocab)
     if aspect == "age":
-        return _age_limit(value)
+        return _age_limit(value, next_age=carrier == "cigna" and spec_key in _NEXT_AGE_KEYS)
     if aspect == "pct":
         return _pct_option(value)
     if kind == "money":
@@ -576,6 +620,27 @@ def _grid_target(field: dict, by_key: dict) -> tuple[str, str] | None:
         return code, "quads"
     column = _GRID_COLUMN.get(aspect)
     return (code, column) if column else None
+
+
+# Smile's engine rules the user asked for on this client (12/16): a 0% code's
+# frequency is NC, a $0 deductible is met. They came with the DD INS / Toolkit /
+# DD MO review, so the other carriers keep their own behaviour.
+SMILE_DELTA_CARRIERS = ("delta_dental", "delta_toolkit", "delta_mo")
+
+# MetLife fills by all of Smile's rules too (user 12/17: "make every MetLife of
+# every client as Smile Partners"; that morning only its 0% codes did): 0% is
+# NC, History NH where the portal gives no date, Age Limit 0 for a Not Covered
+# code, a $0 deductible is met. On MetLife only, Smile's 12/08 Prep or Seat
+# rule too (_major_not_covered).
+SMILE_RULE_CARRIERS = SMILE_DELTA_CARRIERS + ("metlife",)
+
+# "Are major paid at prep or seat date?" blank when Major (D2740) is not
+# covered: MetLife (user 12/17, Smile's 12/08 rule) and Cigna (BPO 12/22).
+PREP_SEAT_BLANK_CARRIERS = ("metlife", "cigna")
+
+# Age Limit 99 on a covered code whose age the portal doesn't state (BPO 12/22,
+# Star Cigna: "If code is covered and no age mentioned, then the age is 99").
+COVERED_AGE_99_CARRIERS = ("cigna",)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -675,7 +740,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 except Exception:      # the shared reading below still applies
                     value = None
             if value is None:
-                value = _form_value(key, field["kind"], aspect, raw, vocab)
+                value = _form_value(key, field["kind"], aspect, raw, vocab, carrier)
             if value is not None:
                 item = {"code": code, "column": column, "value": value,
                         # History changes every visit; the rest is the plan's.
@@ -688,9 +753,15 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     row, aliases = _ORTHO_COVERAGE_ROW
                     grid.append(dict(item, code=row, aliases=aliases))
 
+    smile_rules = carrier in SMILE_RULE_CARRIERS
+    if smile_rules:
+        grid = _zero_percent_not_covered(spec, by_key, grid)
     grid += _no_history(spec, by_key, grid)
     grid = _not_covered_ages(spec, by_key, grid)
-    fields += _met_flags(values)
+    fields += _met_flags(values, zero_is_met=smile_rules)
+    grid_hook = _hook(hooks, "adjust_grid")
+    if grid_hook:
+        grid = grid_hook(grid)
     reader = _hook(hooks, "form_only")
     if reader:
         try:
@@ -699,6 +770,13 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             extras = []
         for item in extras:
             if item.get("question"):
+                # As for a cell below: the carrier's own answer wins over the
+                # spec's; a clear directive asks the browser to select blank.
+                clear = item.get("clear") is True
+                if item.pop("replace", False):
+                    questions = [q for q in questions if q["question"] != item["question"]]
+                    if item.get("value") in (None, "") and not clear:
+                        continue
                 questions.append(item)
             elif item.get("code") and item.get("column"):
                 # The carrier's own reading wins over the spec's for this cell
@@ -709,6 +787,16 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                     grid.append(item)
             else:
                 fields = _apply_field_extras(fields, [item])
+    if carrier in COVERED_AGE_99_CARRIERS:
+        grid = _covered_ages_99(spec, by_key, grid)
+    # Major not covered leaves Prep or Seat blank (MetLife 12/17, Cigna 12/22).
+    # Cigna (BPO 12/24, appt 441252): also when D2740 wasn't looked up and the
+    # coinsurance table has the member paying 100% of Major Restorative.
+    major_nc = _major_not_covered(grid) or (
+        carrier == "cigna" and not _d2740_stated(grid) and _cigna_major_class_not_covered(portal_raw))
+    if carrier in PREP_SEAT_BLANK_CARRIERS and major_nc:
+        questions = [q for q in questions if q.get("source") not in _PREP_SEAT_KEYS]
+    fields = _relation_self_or_spouse(fields)
     grid = [g for g in grid if (g["code"], g["column"]) not in _NOT_ON_FORM]
     for item in questions + grid:
         labels = _form_labels(item)
@@ -756,6 +844,65 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     }
 
 
+# "Are Major Services Paid on Prep or Seat date?" and the client's own Prep /
+# Seat rows, by the spec key that reads them.
+_PREP_SEAT_KEYS = ("major_paid_on", "major_paid_prep", "major_paid_seat")
+
+
+def _major_not_covered(grid: list) -> bool:
+    """
+    D2740 filled as NC / 0%: Major is not covered, so Prep or Seat is left blank
+    (Smile's rule, BPO feedback 12/08; here for MetLife, user 12/17, and
+    Cigna, BPO 12/22).
+    """
+    return any(g["code"] == "D2740" and str(g.get("value") or "").strip().upper() in
+               (("NC",) if g["column"] == "frequency" else ("0", "0%") if g["column"] == "percentage" else ())
+               for g in grid)
+
+
+def _d2740_stated(grid: list) -> bool:
+    """D2740's own % or frequency was read (its lookup answered)."""
+    return any(g["code"] == "D2740" and g["column"] in ("percentage", "frequency") and g.get("value")
+               for g in grid)
+
+
+def _cigna_major_class_not_covered(portal_raw: dict) -> bool:
+    """
+    Cigna's coinsurance table: every Major Restorative row has the member
+    paying 100% (the plan 0%). Used only when D2740 itself wasn't looked up.
+    """
+    rows = [r for r in (portal_raw or {}).get("coinsurance") or []
+            if isinstance(r, dict) and "major" in str(r.get("category") or "").lower()]
+    return bool(rows) and all(re.sub(r"\s", "", str(r.get("patient_pays") or "")) in ("100%", "100")
+                              for r in rows)
+
+
+def _zero_percent_not_covered(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Frequency "NC" for every code whose Percentage is 0, whatever frequency
+    the portal printed for it (user 12/09, BPO appointment 360592: MetLife's
+    0% rows D5899, D6010, D6057, D6058, D5995 state frequency "NA" and were
+    filled "No Frequency"; here 12/16, the Delta carriers): a 0% code is Not
+    Covered, so the rules below treat it as any Not Covered code.
+    A code whose row has no Frequency cell (Ortho Coverage) gets none.
+    """
+    zero = {g["code"] for g in grid
+            if g["column"] == "percentage" and str(g["value"]).strip() == "0"}
+    if not zero:
+        return grid
+    out = [{**g, "value": "NC"} if g["column"] == "frequency" and g["code"] in zero else g
+           for g in grid]
+    done = {g["code"] for g in out if g["column"] == "frequency"}
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "frequency" or target[0] not in zero or target[0] in done:
+            continue
+        done.add(target[0])
+        out.append({"code": target[0], "column": "frequency", "value": "NC", "level": "plan",
+                    "source": field["key"], "label": field["label"]})
+    return out
+
+
 def _no_history(spec: list, by_key: dict, grid: list) -> list[dict]:
     """
     History "NH" for a code the portal answered but gave no service date for,
@@ -800,6 +947,30 @@ def _not_covered_ages(spec: list, by_key: dict, grid: list) -> list[dict]:
     return out
 
 
+def _covered_ages_99(spec: list, by_key: dict, grid: list) -> list[dict]:
+    """
+    Age Limit "99" on every age cell whose code is covered (a Percentage above
+    0, Frequency not NC) and has no age of its own (BPO 12/22, Star Cigna).
+    Not Covered codes keep their 0 (_not_covered_ages); D4341's age is Quads;
+    a code with no Percentage (not looked up) stays blank.
+    """
+    pct = {g["code"]: str(g["value"]).strip() for g in grid if g["column"] == "percentage"}
+    not_covered = {g["code"] for g in grid if g["column"] == "frequency" and g["value"] == "NC"}
+    has_age = {g["code"] for g in grid if g["column"] == "ageLimit"}
+    out = list(grid)
+    for field in spec:
+        target = _grid_target(field, by_key)
+        if not target or target[1] != "ageLimit":
+            continue
+        code = target[0]
+        if code in has_age or code in not_covered or pct.get(code) in (None, "", "0"):
+            continue
+        has_age.add(code)
+        out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
+                    "source": f"{field['key']} (covered, no age stated: 99)", "label": field["label"]})
+    return out
+
+
 def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
     """
     form_only's plain fields. One with "replace": True takes the place of the
@@ -816,11 +987,36 @@ def _apply_field_extras(fields: list[dict], extras: list[dict]) -> list[dict]:
     return fields
 
 
-def _met_flags(values: dict) -> list[dict]:
+# RELATION TO INSURED (BPO 12/17, Star only, every carrier): "if it's self in
+# web capture Self, if it's spouse capture Spouse - if it does not match leave
+# blank". A carrier's Child, Dependent or any other relation is not sent.
+_RELATIONS_KEPT = {"self": "Self", "spouse": "Spouse"}
+
+
+def _relation_self_or_spouse(fields: list[dict]) -> list[dict]:
+    """Relation to Insured only when the portal's relation is Self or Spouse."""
+    out = []
+    for f in fields:
+        if f["name"] == "demographic.relationToInsured":
+            # A carrier's own Child, already checked (Cigna: under 18, user 12/18).
+            if f.pop("keep_relation", False):
+                out.append(f)
+                continue
+            kept = _RELATIONS_KEPT.get(str(f.get("value") or "").strip().lower())
+            if not kept:
+                continue
+            f = dict(f, value=kept)
+        out.append(f)
+    return out
+
+
+def _met_flags(values: dict, zero_is_met: bool = False) -> list[dict]:
     """
     INDIVIDUAL / FAMILY DEDUCTIBLE MET?, from the deductible and the amount
-    met. Only when the plan has a deductible: whether a $0 deductible counts
-    as met is the business team's call, so it is left to the user.
+    met: Yes once the amount met reaches the deductible. `zero_is_met` (the
+    Delta carriers, user 12/16, as Smile's 12/07 rule): a $0 deductible is met,
+    Yes, whatever the amount met. Elsewhere a $0 deductible is left to the
+    user. A deductible not read leaves it blank.
     """
     out = []
     for ded_key, paid_key, name, label in (
@@ -829,9 +1025,17 @@ def _met_flags(values: dict) -> list[dict]:
             ("family_ded", "family_ded_paid", "benefitsInfo.familyDeductibleMet",
              "Family Deductible Met?")):
         ded, paid = _money(values.get(ded_key) or ""), _money(values.get(paid_key) or "")
-        if ded is None or paid is None or float(ded) <= 0:
+        if ded is None:
             continue
-        out.append({"name": name, "value": "Yes" if float(paid) >= float(ded) else "No",
+        if float(ded) <= 0:
+            if not zero_is_met:
+                continue
+            met = "Yes"
+        elif paid is None:
+            continue
+        else:
+            met = "Yes" if float(paid) >= float(ded) else "No"
+        out.append({"name": name, "value": met,
                     "level": "appointment", "source": f"{ded_key}+{paid_key}", "label": label})
     return out
 
@@ -848,3 +1052,60 @@ def member_key(portal_raw: dict) -> tuple[str | None, str | None]:
     # century must be right.
     dob = values.get("patient_dob")
     return values.get("member_id"), norm_dob(dob) or dob
+
+# ── 12/24: DD RI code lookups that all failed (user 12/24, every client) ─────
+# Some DD RI scrapes come back with every code lookup NOT COVERED or LOOKUP
+# UNAVAILABLE while the same export's benefit table pays (100% / 60% / 50%):
+# the lookups failed for that member (6 stored scrapes on 12/23-24, Dentologie's
+# Kensington Hatcher report). Filled as they are, every code went 0% / NC /
+# age 0 and the "... a Covered Benefit?" answers No. On such an export the fill
+# reads it without its code lookups: the code rows and the answers built from
+# them stay blank, the plan's own fields and benefit-table readings still
+# fill, and the panel lists a "Left for you" line asking for a new scrape.
+# Fill Form only: the audits read the export as it is.
+_DDRI_PAYING = re.compile(r"\b[1-9]\d*(?:\.\d+)?\s*%")
+DDRI_LOOKUPS_FAILED = ("DD RI code rows: the website's code lookups failed for this member "
+                       "(every code Not Covered, but the plan's benefit table pays). "
+                       "Scrape DD RI again, then Fill.")
+
+
+def _ddri_failed_holder(portal_raw):
+    """The DD RI export (top level or inside portal_data) whose code lookups all failed, else None."""
+    if not isinstance(portal_raw, dict):
+        return None
+    holders = [portal_raw]
+    if isinstance(portal_raw.get("portal_data"), dict):
+        holders.append(portal_raw["portal_data"])
+    for holder in holders:
+        if holder.get("ddri_data") is not True:
+            continue
+        coverage = holder.get("benefit_coverage")
+        procedures = coverage.get("procedures") if isinstance(coverage, dict) else None
+        if not isinstance(procedures, list) or not procedures:
+            return None
+        if any(isinstance(p, dict) and str(p.get("coverage_status") or "").strip().upper() == "COVERED"
+               for p in procedures):
+            return None
+        paying = any(isinstance(s, dict) and _DDRI_PAYING.search(str(s.get("covered_at") or ""))
+                     for c in holder.get("benefit_categories") or [] if isinstance(c, dict)
+                     for s in c.get("services") or [])
+        return holder if paying else None
+    return None
+
+
+def _without_ddri_lookups(portal_raw, holder):
+    inner = dict(holder, benefit_coverage=dict(holder["benefit_coverage"], procedures=[]))
+    return inner if holder is portal_raw else dict(portal_raw, portal_data=inner)
+
+
+_build_prefill_before_ddri_guard = build_prefill
+
+
+def build_prefill(portal_raw: dict, network: str) -> dict:
+    holder = _ddri_failed_holder(portal_raw)
+    if holder is None:
+        return _build_prefill_before_ddri_guard(portal_raw, network)
+    out = _build_prefill_before_ddri_guard(_without_ddri_lookups(portal_raw, holder), network)
+    out["left_for_user"] = [DDRI_LOOKUPS_FAILED, *(out.get("left_for_user") or [])]
+    out["ddri_lookups_failed"] = True
+    return out

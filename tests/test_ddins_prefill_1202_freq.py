@@ -65,8 +65,41 @@ def test_not_covered_is_not_touched(mod):
     assert _freq(mod, [_proc(code, "0%", NO_COUNT)]).get(code) != "Frequency not available"
 
 
-def test_star_d0230():
-    assert _freq(star, [_proc("D0230", "100%", NO_COUNT)]).get("D0230") == "Frequency not available"
+def test_star_d0230_keeps_portal_frequency_when_available():
+    assert _freq(star, [_proc("D0230", "100%", "Benefit is limited to three of this procedure per day")]).get("D0230") == "3X1Day"
+
+
+def test_star_dd_ins_tracker_fields_and_rows_left_blank():
+    p = star.build_prefill(_export([
+        _proc("D0230", "100%", NO_COUNT),
+        _proc("D0430", "100%", NO_COUNT),
+        _proc("D2391", "80%", NO_LIMIT),
+        _proc("D2740", "50%", NO_LIMIT),
+        _proc("D8080", "50%", NO_LIMIT),
+        _proc("D8090", "50%", NO_LIMIT),
+    ]), "In")
+    assert [g["value"] for g in p["grid"]
+            if g["code"] == "D0230" and g["column"] == "frequency"] == ["Frequency not available"]
+    assert [g["value"] for g in p["grid"]
+            if g["code"] == "D0430" and g["column"] == "frequency"] == []
+    d2391 = {(g["code"], g["column"]): g for g in p["grid"] if g["code"] == "D2391"}
+    assert d2391[("D2391", "percentage")]["value"] == "80%"
+    assert d2391[("D2391", "frequency")]["value"] == "No Frequency"
+    assert d2391[("D2391", "percentage")]["form_labels"] == ["D2391 Composite Fillings*", "*D2391*"]
+    assert d2391[("D2391", "frequency")]["form_labels"] == ["D2391 Composite Fillings*", "*D2391*"]
+    assert "CrownDowngradebasedonmaterial?" not in {q["question"] for q in p["questions"]}
+    assert [g["value"] for g in p["grid"]
+            if g["code"] in {"D8080", "D8090"} and g["column"] == "covered"] == []
+
+
+def test_star_dd_ins_tracker_standard_defaults():
+    p = star.build_prefill(_export([_proc("D4341", "80%", NO_LIMIT)]), "In")
+    fields = {f["name"]: f["value"] for f in p["fields"]}
+    questions = {q["question"]: q["value"] for q in p["questions"]}
+    assert fields["insuranceDetails.familyMaxAmount"] == "0"
+    assert fields["benefitsInfo.familyMaxUsed"] == "0"
+    assert fields["insuranceDetails.preAuthRequiredAmount"] == "300"
+    assert "SRPQuadsperday?" not in questions
 
 
 # Waiting periods: Smile's DD INS reader ported to Star (12/02). A Basic row
@@ -82,9 +115,9 @@ def test_waiting_period_rows(mod):
     assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
 
 
-# Star: "Is D8090 … a covered benefit?" follows D8090's % (as Star's Toolkit
-# and DD MO), 12/02.
-@pytest.mark.parametrize("pct,want", [("50%", "Yes"), ("0%", "No")])
-def test_star_d8090_covered(pct, want):
+# Star: "Is D8090 … a covered benefit?" followed D8090's % (12/02); left blank
+# on DD INS and the Toolkit since the tracker of 12/17.
+@pytest.mark.parametrize("pct", ["50%", "0%"])
+def test_star_d8090_covered_left_blank(pct):
     p = star.build_prefill(_export([_proc("D8090", pct, NO_LIMIT)]), "In")
-    assert [g["value"] for g in p["grid"] if g["code"] == "D8090" and g["column"] == "covered"] == [want]
+    assert [g["value"] for g in p["grid"] if g["code"] == "D8090" and g["column"] == "covered"] == []

@@ -333,6 +333,25 @@ def _normalize_dd_mo_portal(raw):
     if max_stated and not fam_stated and 'family_regular_deductible' in accumulators:
         deductible_fam = dict(zero)
 
+    # No family deductible on the website (or $0) under an individual one is
+    # three times the individual (user 12/15, appt 369533: individual $35 →
+    # family $105), as the Toolkit's 12/10 rule. The family amount met is kept
+    # as read ($0 when the website lists none). An export that never read the
+    # family accumulator (before content_DD_MO.js did) stays unstated below.
+    if 'family_regular_deductible' in accumulators and deductible_fam.get('total') in ('', '$0.00'):
+        try:
+            individual_amount = float(str(deductible_ind.get('total') or '').replace('$', '').replace(',', ''))
+        except ValueError:
+            individual_amount = 0.0
+        if individual_amount > 0:
+            family_total = round(individual_amount * 3, 2)
+            try:
+                family_met = float(str(deductible_fam.get('used') or '0').replace('$', '').replace(',', ''))
+            except ValueError:
+                family_met = 0.0
+            deductible_fam = {'total': _mo_money(family_total), 'used': _mo_money(family_met),
+                              'remaining': _mo_money(max(family_total - family_met, 0.0))}
+
     # An export before 1.67 carries the PPO network's accumulators only. They are
     # the plan's own: the portal's out-of-network column states the same figures
     # (David Olea's capture), and the team reads them for an out-of-network

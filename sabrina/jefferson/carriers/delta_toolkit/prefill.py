@@ -7,6 +7,8 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....toolkit_no_age import cells as _no_age_stated
+
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
 # Medicare Advantage plans "Non-PPO Dentist" (extension 1.58).
 _OUT_OF_NETWORK_RE = re.compile(r"\bnon[\s-]?(?:participating|par|ppo)\b", re.IGNORECASE)
@@ -82,6 +84,9 @@ FORM_ONLY_SPEC = [
           ("codefield", "age_limit", "D1510", "D1516"), toolkit_fallback=True),
     # Ortho Coverage's Age Limit: the audit's ortho age reader (orthoAgeLimitConfig).
     _cell("ortho_coverage__age", "ortho_coverage", "Ortho Coverage · Age Limit", "age", "_ortho_age"),
+    # Scaling Root Planing's Age Limit, filled by the engine's tracker_1217.
+    {"key": "qrow__d4341_age", "label": "Scaling Root Planing · Age Limit", "kind": "agelimit",
+     "section": "Question rows", "portal": ("codefield", "age_limit", "D4341")},
 ]
 
 
@@ -208,6 +213,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
                 "source": "default", "label": "When Is First Perio Maintenance Allowed After SRP ?"})
 
     out += _fluoride_no_age_limit(values)
+    out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
+    out += _fill_report_1214(raw, values)
+    # A same-day quad limit the page states ("two quadrants per day") wins over
+    # the standard 2 (tracker 12/17).
+    from ...prefill import tracker_1217
+    out += tracker_1217({**values, "_toolkit_stated_quads": values.get("d4341__quads")})
     return out
 
 
@@ -216,6 +227,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
 # 350005 / 350035: left blank). A stated age, and a code at 0% / Not Covered
 # (the shared engine gives it 0), are left alone.
 _NO_AGE_LIMIT_CODES = ("D1206", "D1208")
+# The sealant and space maintainer age cells this form has: 99 where the website
+# says "no age limitation" (user 12/23, every client; sabrina/toolkit_no_age.py).
+_NO_AGE_STATED_ROWS = {"D1351": ("D1351",)}
 
 
 def _fluoride_no_age_limit(values: dict) -> list[dict]:
@@ -230,4 +244,215 @@ def _fluoride_no_age_limit(values: dict) -> list[dict]:
             continue
         out.append({"code": code, "column": "ageLimit", "value": "99", "level": "plan",
                     "source": f"{key}__age", "label": f"{code} · Age Limit"})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  JEFFERSON TOOLKIT FILL REPORT, 12/14 (appointment 429001, a Spouse)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Fields the live form left blank although the export states them. Fill Form
+# only: the audit reads none of these.
+
+# selectedMember.relationship → the form's RELATION TO INSURED options (as DD
+# INS reads its Member type).
+_RELATIONS = (
+    (r"\b(?:self|subscriber|employee|member|insured)\b", "Self"),
+    (r"spouse|domestic\s+partner|life\s+partner", "Spouse"),
+    (r"child|\bson\b|daughter|dependent|student", "Dependent"),
+)
+_PERIO_SURGERY = ("D4240", "D4241", "D4245", "D4249", "D4260", "D4261", "D4263", "D4264",
+                  "D4265", "D4266", "D4267")
+_ORTHO_CODES = ("D8080", "D8090", "D8040")
+# D7960 was retired from CDT (now D7961 buccal / labial and D7962 lingual
+# frenectomy), so the Toolkit's code list never has it; Jefferson's other
+# carriers read D7960 off D7961 / D7962.
+_D7960_NOW = ("D7961", "D7962")
+
+
+def _pct(value) -> float | None:
+    """A percentage's number; 0 for Not Covered; None when nothing is stated."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if re.search(r"not\s*covered|^nc$", text, re.IGNORECASE):
+        return 0.0
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group()) if m else None
+
+
+def _results(raw: dict) -> dict:
+    search = ((raw.get("coverages") or {}).get("procedure_code_search") or {})
+    return {str(r.get("procedureCode") or "").upper(): r for r in search.get("results") or []
+            if isinstance(r, dict)}
+
+
+def _limits(result) -> str:
+    return " ".join(str(x) for x in (result or {}).get("applicable_limitations") or [] if x)
+
+
+def _selected_member(raw: dict) -> dict:
+    details = raw.get("member_details") or {}
+    member = details.get("selectedMember")
+    if isinstance(member, dict):
+        return member
+    return next((m for m in details.get("members") or [] if isinstance(m, dict) and m.get("selected")), {})
+
+
+def _subscriber_ortho_cap(raw: dict) -> int | None:
+    """
+    The subscriber's ortho age cap: orthoAgeLimitConfig's subscriberMaxAge for
+    the export's network. A cap of 19 covers to the 19th birthday, the page's
+    "covered for age 18 and under". 0 when the subscriber has no ortho.
+    """
+    info = raw.get("ortho_information") or {}
+    configs = [c for c in info.get("orthoAgeLimitConfig") or [] if isinstance(c, dict)]
+    network = str(raw.get("selected_network") or info.get("network") or "").strip().lower()
+    config = next((c for c in configs if network and network in
+                   [str(n).strip().lower() for n in c.get("networks") or []]), configs[0] if configs else None)
+    if not config:
+        return None
+    try:
+        return max(int(str(config.get("subscriberMaxAge")).strip()), 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _student_age(raw: dict) -> str | None:
+    """More Information's Age Limitations: the full-time student's age limit ("26")."""
+    ages = ((raw.get("more_information") or {}).get("age_limitations") or {}).get("ageLimitations") or {}
+    text = str(ages.get("studentMaxAgeLimit") or "").strip()
+    return text if re.fullmatch(r"\d{1,3}", text) and int(text) > 0 else None
+
+
+def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
+    """
+    The 12/14 Toolkit fill report's blank fields:
+
+      * RELATION TO INSURED: the selected member's relationship.
+      * INS PLAN NAME: not sent since 12/17 (tracker: "better leave it blank").
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: the plan's one deductible
+        rule ("does not apply to oral exams, preventive services, X-rays …"),
+        so where a family deductible is listed the family answers are the
+        individual ones (as DD MO / DD INS, 12/14).
+      * $/%: "$" where the plan states an ortho maximum in dollars.
+      * D7960: retired from CDT, so never in the Toolkit's code list: D7961 /
+        D7962's coverage, 0 when neither is stated.
+      * Does D0140 share Freq with Routine Exams?: not sent since 12/17
+        (tracker: "Leave it blank till operations Confirmation").
+      * Pre-Molars Covered?: D1351's limitation names bicuspids / premolars →
+        Yes; molars only ("first permanent molars …; second permanent molars
+        …") → No.
+      * Do Partial Dentures share frequency with Dentures?: one limit for both
+        ("Full and partial dentures are limited to once in a five year
+        period") on the complete and the partial denture codes → Yes.
+      * If Yes Covered as Major?: covered periodontal surgery at the Major %
+        (D2740) and not the Basic % (D2160) → Yes; at the Basic % and not the
+        Major % → No; both the same → left blank.
+      * Waiting Period: (Orthodontics): every covered ortho code's waiting
+        period "N/A" → No.
+      * Adult Ortho Coverage and the Subscriber Age Limit? row: D8090 covered
+        and the subscriber's ortho past the 19th birthday → Yes (and that age
+        on D8090 and D8040); D8090 not covered, or the subscriber's ortho ends
+        by 19 → No. Subscriber Age Limit? is the cap itself either way, 19 for
+        "age 18 and under" (tracker 12/17), but 98 for a cap of 99 (12/14).
+      * Full time student required (age up to): Age Limitations' student age
+        (tracker 12/17).
+    """
+    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD, STUDENT_AGE_ROW
+
+    out = []
+    results = _results(raw)
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS.get(key, key), "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    def cell(code, column, value, source, label):
+        if value not in (None, ""):
+            out.append({"code": code, "column": column, "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    relationship = str(_selected_member(raw).get("relationship") or "")
+    relation = next((option for pattern, option in _RELATIONS
+                     if re.search(pattern, relationship, re.IGNORECASE)), None)
+    field("demographic.relationToInsured", relation, "appointment",
+          "member_details.selectedMember.relationship", "Relation to Insured")
+
+    if (_num(values.get("family_ded")) or 0) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            field(f"insuranceDetails.{name}",
+                  {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                  "plan", key, label)
+
+    if (_num(values.get("ortho_max")) or 0) > 0:
+        field(ORTHO_MAX_UNIT_FIELD, "$", "plan", "ortho_max (a dollar amount)", "$/% (ortho)")
+
+    not_listed = {str(c).strip().upper() for c in str(
+        ((raw.get("coverages") or {}).get("procedure_code_search") or {}).get("codes_not_in_portal") or ""
+    ).split(",") if str(c).strip()}
+    if "d7960" not in values and "D7960" in not_listed:
+        now = [p for p in (_pct(results.get(c, {}).get("percentCovered") or results.get(c, {}).get("status"))
+                           for c in _D7960_NOW) if p is not None]
+        pct = max(now) if now else 0.0
+        cell("D7960", "percentage", f"{pct:g}%" if pct > 0 else "0", "D7961 / D7962 (D7960 retired)",
+             "D7960 Frenulectomy")
+
+    sealant = _limits(results.get("D1351"))
+    if (_pct(values.get("d1351")) or 0) > 0 and sealant:
+        answer = ("Yes" if re.search(r"pre-?\s*molar|bicuspid", sealant, re.IGNORECASE)
+                  else "No" if re.search(r"\bmolars?\b", sealant, re.IGNORECASE) else None)
+        question("premolar_sealants", answer, "D1351 limitation", "Pre-Molars Covered?")
+
+    full = [_limits(results.get(c)) for c in ("D5110", "D5120") if _limits(results.get(c))]
+    partial = [_limits(results.get(c)) for c in ("D5211", "D5212", "D5213") if _limits(results.get(c))]
+    if (full and partial and len(set(full + partial)) == 1
+            and re.search(r"full\s+and\s+partial\s+dentures", full[0], re.IGNORECASE)
+            and re.search(r"\blimited\s+to\b|\bonce\b", full[0], re.IGNORECASE)):
+        question("partials_share_freq", "Yes", "D5110 / D5211 limitation",
+                 "Do Partial Dentures share frequency with Dentures?")
+
+    surgery = {p for p in (_pct(values.get(c.lower())) for c in _PERIO_SURGERY) if p}
+    basic, major = _pct(values.get("pct_basic")), _pct(values.get("pct_major"))
+    if len(surgery) == 1 and basic is not None and major is not None and basic != major:
+        pct = next(iter(surgery))
+        answer = "Yes" if pct == major else "No" if pct == basic else None
+        if answer:
+            out.append({"question": "IfYesCoveredasMajor?", "value": answer, "level": "plan",
+                        "source": "D4240-D4267 % vs Basic / Major %", "label": "If Yes Covered as Major?"})
+
+    covered_ortho = [results[c] for c in _ORTHO_CODES
+                     if c in results and (_pct(results[c].get("percentCovered")) or 0) > 0]
+    if (_pct(values.get("ortho_coverage")) or 0) > 0 and covered_ortho and all(
+            str(r.get("waitingPeriod") or "").strip().upper() in ("N/A", "NA", "NONE")
+            for r in covered_ortho):
+        question("ortho_waiting_period", "No", "D8080 / D8090 / D8040 waiting period", "Waiting Period:")
+
+    d8090 = _pct(values.get("d8090"))
+    cap = _subscriber_ortho_cap(raw)
+    age = None if cap is None else str(min(cap, 98))
+    adult = None
+    if d8090 == 0:
+        adult = "No"
+    elif d8090 and cap is not None:
+        adult = "Yes" if cap > 19 else "No"
+    if adult:
+        question("adult_ortho_coverage", adult, "D8090 coverage / orthoAgeLimitConfig", "Adult Ortho Coverage")
+        cell("SubscriberAgeLimit?", "covered", adult, "D8090 coverage / orthoAgeLimitConfig",
+             "Subscriber Age Limit?")
+    if d8090 and cap:
+        cell("SubscriberAgeLimit?", "ageLimit", age, "orthoAgeLimitConfig.subscriberMaxAge",
+             "Subscriber Age Limit?")
+    cell(STUDENT_AGE_ROW, "ageLimit", _student_age(raw), "age_limitations.studentMaxAgeLimit",
+         "Full time student required (age up to)")
+    if adult == "Yes":
+        for code in ("D8090", "D8040"):
+            if (_pct(values.get(code.lower())) or 0) > 0 and not values.get(f"{code.lower()}__age"):
+                cell(code, "ageLimit", age, "orthoAgeLimitConfig.subscriberMaxAge", f"{code} · Age Limit")
     return out

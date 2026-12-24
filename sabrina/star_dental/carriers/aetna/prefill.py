@@ -131,14 +131,42 @@ def _share_answer(rows: dict, a: str, b: str) -> str | None:
     return "Yes" if b in _shares_with(rows[a]) or a in _shares_with(rows[b]) else "No"
 
 
+def _ortho_age_rows(view: dict) -> list[dict]:
+    """
+    Subscriber / Dependent Age Limit? on the Orthodontics tab (Mad 12/23), from
+    the D8080 row's own Maximum Age in the picked network:
+      99             -> Dependent 99, Subscriber 99
+      any other (19) -> Dependent 19, Subscriber blank
+      Not Covered, no age stated or no D8080 row -> both blank
+    Always replaces the spec's reading of Dependent, which is the plan's
+    non-orthodontic dependent age ("CHLD TO 26").
+    """
+    from .rules import _aetna_row_covered, _aetna_rows
+    age = None
+    # An Out of Network table can list D8080 twice, one row without an age.
+    for row in _aetna_rows(view, "service_level_benefits"):
+        if str(row.get("procedure_code") or "").strip().upper() != "D8080" or not _aetna_row_covered(row):
+            continue
+        m = re.search(r"\d{1,3}", str(row.get("age_limit") or ""))
+        if m:
+            age = str(int(m.group(0)))
+            break
+    return [{"code": code, "column": "ageLimit", "value": value, "level": "plan",
+             "source": "service_level_benefits[D8080].age_limit", "label": label, "replace": True}
+            for code, value, label in (
+                ("DependentAgeLimit?", age, "Dependent Age Limit"),
+                ("SubscriberAgeLimit?", age if age == "99" else None, "Subscriber Age Limit"))]
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Relation to Subscriber, COB, the share-freq questions, Ortho Maximum
     Covered, Plan Type, Calendar/Fiscal Year, Day and Family Preventative /
-    Diagnostic? (the last four added 11/30 with the other carriers).
+    Diagnostic? (the last four added 11/30 with the other carriers), and the
+    two ortho age rows (12/23).
     """
     raw = _export(values)
-    out = []
+    out = _ortho_age_rows(view)
 
     relation, source = _relation(raw)
     if relation:
@@ -199,6 +227,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
     if "calendar" in messages:
         add("insuranceDetails.calendarorfiscal", "Calendar", "plan", "maximums.message", "Calendar/Fiscal Year")
         add("insuranceDetails.planDay", "1", "plan", "maximums.message", "Plan Start Day")
+    elif "contract year" in messages:
+        # "Contract Year" (BPO 12/16): Fiscal.
+        add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "maximums.message", "Calendar/Fiscal Year")
     elif values.get("plan_year_start") and values["plan_year_start"] != "January":
         add("insuranceDetails.calendarorfiscal", "Fiscal", "plan", "plan_year_start", "Calendar/Fiscal Year")
 
@@ -212,7 +243,49 @@ def form_only(view: dict, values: dict) -> list[dict]:
                                  ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             add(f"insuranceDetails.{name}", {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
                 "plan", key, label)
+
+    # FAMILY MAX / FAMILY MAX USED (BPO 12/17): Aetna's Family maximum where
+    # the site lists one, else 0.
+    fam_max = next((r for r in network.get("maximums") or []
+                    if isinstance(r, dict) and "family" in str(r.get("coverage") or "").lower()
+                    and "ortho" not in str(r.get("type") or "").lower()), None)
+    from ...prefill import _money
+    total = _money((fam_max or {}).get("amount")) if fam_max else None
+    used = None
+    if total is not None:
+        left = _money(fam_max.get("remaining"))
+        try:
+            used = _money(str(float(total) - float(left))) if left is not None else None
+        except ValueError:
+            used = None
+    out.append({"name": "insuranceDetails.familyMaxAmount", "value": total or "0", "level": "plan",
+                "source": "maximums[Family]" if total else "default 0", "label": "FAMILY MAX"})
+    out.append({"name": "benefitsInfo.familyMaxUsed", "value": used or "0", "level": "appointment",
+                "source": "maximums[Family]" if used else "default 0", "label": "FAMILY MAX USED"})
+
+    # D9944 Bruxism only? (BPO 12/17): Yes when the site covers D9944, No
+    # when it lists D9944 as not covered; blank when D9944 isn't on the page.
+    d9944 = _service_rows(raw).get("D9944")
+    if d9944 is not None:
+        from shared.portals.aetna import _aetna_row_covered
+        out.append({"question": "D9944Bruxismonly?",
+                    "value": "Yes" if _aetna_row_covered(d9944) else "No", "level": "plan",
+                    "source": "service_level_benefits[D9944]", "label": "D9944 Bruxism only?"})
     return out
+
+
+def form_frequency(value) -> str | None:
+    """
+    Aetna's frequency in days, as the form's option (BPO 12/17, Xray_Bitewings):
+    "1 Unit, per 150 Days PER FULL MOUTH." -> 1X150Days. Every other wording
+    is left to the shared reading (None).
+    """
+    from shared.portals.aetna import _aetna_frequency
+    text = str(value or "")
+    if not re.search(r"\bdays?\b", text, re.I):
+        return None
+    found = _aetna_frequency(text)
+    return found if found and found.endswith("Days") else None
 
 
 # The In / Out the operator picked on ClaimConnect's benefits page (extension
@@ -231,3 +304,24 @@ def scrape_network(portal_raw: dict) -> str | None:
             if choice in ("In", "Out"):
                 return choice
     return None
+
+
+# Aetna, every client (12/22): D1351, D1206 and D1208 fill when covered and
+# are left blank when Aetna says Not Covered: no cell of the row is filled
+# (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan.
+# A row reads Not Covered when its Frequency is NC, its Percentage 0 or its
+# Age Limit "Not Covered".
+BLANK_WHEN_NOT_COVERED_ALL: tuple[str, ...] = ("D1206", "D1208", "D1351")
+
+
+def _not_covered_codes(grid: list[dict], codes) -> set[str]:
+    return {g["code"] for g in grid if g.get("code") in codes and (
+        (g.get("column") == "frequency" and g.get("value") == "NC")
+        or (g.get("column") == "percentage" and str(g.get("value")).strip() in ("0", "0%"))
+        or (g.get("column") == "ageLimit" and g.get("value") == "Not Covered"))}
+
+
+def adjust_grid(grid: list[dict]) -> list[dict]:
+    """Blank every BLANK_WHEN_NOT_COVERED_ALL code that is Not Covered (every cell)."""
+    gone = _not_covered_codes(grid, BLANK_WHEN_NOT_COVERED_ALL)
+    return [g for g in grid if g.get("code") not in gone]

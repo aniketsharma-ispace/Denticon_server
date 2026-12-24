@@ -35,6 +35,7 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 from shared.pdf_extractor import parse_insurance_pdf
 from shared import scrape_store
+from sabrina import always_blank
 from Appointment_Scheduler.appointment_processor import (
     process_appointments,
     generate_day_start_reports,
@@ -138,12 +139,127 @@ CLIENTS = {
         "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
         "sabrina_client_id": 11,
     },
+    "riccobene": {
+        "label":    "Riccobene",
+        "system":   "Sabrina",
+        "package":  "sabrina.riccobene",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/riccobene/prefill.py (12/14), from the
+        # "Riccobene Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 17,
+    },
+    "eastern": {
+        "label":    "Eastern Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.eastern",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/eastern/prefill.py (12/14), from the
+        # "Eastern Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 23,
+    },
+    "pearl_street": {
+        "label":    "Pearl Street Dental Partners",
+        "system":   "Sabrina",
+        "package":  "sabrina.pearl_street",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/pearl_street/prefill.py (12/15), from the
+        # "Pearl Street Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 16,
+    },
+    "marquee": {
+        "label":    "Marquee Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.marquee",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/marquee/prefill.py (12/15), from the
+        # "Marquee Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 12,
+    },
+    "willis": {
+        "label":    "Willis Dentistry",
+        "system":   "Sabrina",
+        "package":  "sabrina.willis",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/willis/prefill.py (12/15), from its
+        # breakdown PDF and the live Fill Form (no tab in the Excel).
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 24,
+    },
+    "affinity": {
+        "label":    "Affinity Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.affinity",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/affinity/prefill.py (12/16), from its
+        # breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 7,
+    },
+    "chord": {
+        "label":    "Chord SDP",
+        "system":   "Sabrina",
+        "package":  "sabrina.chord",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/chord/prefill.py (12/21), from the
+        # "Chord Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 20,
+    },
     "park_dental": {
-        "label":    "Park Dental",
+        "label":    "Park Place Dental",
         "system":   "Sabrina",
         "package":  "sabrina.park_dental",
         "hint":     "Portal export + Sabrina breakdown PDF",
-        "supports": {"sabrina_audit", "parse_pdf"},
+        # sabrina_prefill: sabrina/park_dental/prefill.py (12/21), from the
+        # "Park Dental" tab, its breakdown PDF and the live Fill Form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 27,
+    },
+    "dentologie": {
+        "label":    "Dentologie",
+        "system":   "Sabrina",
+        "package":  "sabrina.dentologie",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/dentologie/prefill.py (12/21), from the
+        # "Dentologie" tab and the live Fill Form (five tabs).
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 18,
+    },
+    "henritze": {
+        "label":    "Henritze Dental Group",
+        "system":   "Sabrina",
+        "package":  "sabrina.henritze",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/henritze/prefill.py (12/22), from the
+        # "Henritze Dental" tab.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 21,
+    },
+    "beacon": {
+        "label":    "Beacon Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.beacon",
+        "hint":     "Portal export + Beacon's breakdown Excel (.xlsx)",
+        # sabrina_prefill: sabrina/beacon/prefill.py (12/23), from the "Beacon
+        # Dental" tab and the live form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        # Beacon's breakdown is an Excel worksheet, not a PDF (Mad, 12/23).
+        "sheet_type": ".xlsx",
+        "sabrina_client_id": 15,
+    },
+    "plum": {
+        "label":    "Plum Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.plum",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/plum/prefill.py (12/23), from the "Plum
+        # Dental" tab and the live form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 10,
     },
 }
 
@@ -212,6 +328,16 @@ def client_for_sabrina_id(sabrina_client_id):
         status_code=400,
         detail=(f"Fill from portal is not set up for {name} (Sabrina ClientID {cid}) yet."
                 if name else f"Unknown Sabrina ClientID {cid}."))
+
+
+def check_sheet_type(filename, spec):
+    """Refuse a breakdown of the wrong kind: a PDF, or the client's own `sheet_type`."""
+    wanted = spec.get("sheet_type", ".pdf")
+    if not (filename or "").lower().endswith(wanted):
+        kind = "a PDF" if wanted == ".pdf" else f"an Excel file ({wanted})"
+        raise HTTPException(
+            status_code=400,
+            detail=f"The Sabrina breakdown for {spec['label']} must be {kind}.")
 
 
 def client_module(spec, dotted=""):
@@ -369,10 +495,8 @@ async def sabrina_parse_endpoint(
     off it. The UI calls this on upload so it can acknowledge the file (and
     reject a wrong one) before the portal export is even loaded.
     """
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
-
     _key, spec = resolve_client(client, "sabrina_audit")
+    check_sheet_type(file.filename, spec)
     audit = client_module(spec)
 
     pdf_bytes = await file.read()
@@ -422,8 +546,7 @@ async def sabrina_compare_endpoint(
     _key, spec = resolve_client(client, "sabrina_audit")
     audit = client_module(spec)
 
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="The Sabrina file must be a PDF")
+    check_sheet_type(file.filename, spec)
 
     portal_raw = None
     if portal_data:
@@ -480,6 +603,11 @@ def _prefill_module(client):
     """(key, the client's prefill module), refusing a client without one."""
     key, spec = resolve_client(client, "sabrina_prefill")
     return key, client_module(spec, "prefill")
+
+
+def _build_prefill(prefill, portal_data, network):
+    """A client's prefill, with the cells every client leaves blank (D8090 Age, 12/23; DD INS frequencies, 12/24)."""
+    return always_blank.apply(prefill.build_prefill(portal_data, network))
 
 
 @app.post("/api/scrapes")
@@ -603,7 +731,7 @@ def get_prefill(member_id: str, client: str = "", network: str = "", dob: Option
             detail="No portal data for this member yet. Run the extension on the "
                    "carrier portal for this patient first.")
     try:
-        result = prefill.build_prefill(scrape["data"], network)
+        result = _build_prefill(prefill, scrape["data"], network)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     result.update({"client": key, "client_label": CLIENTS[key]["label"],
@@ -632,7 +760,7 @@ def sabrina_prefill(req: PrefillRequest):
     """
     _key, prefill = _prefill_module(req.client)
     try:
-        return prefill.build_prefill(req.portal_data, req.network)
+        return _build_prefill(prefill, req.portal_data, req.network)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

@@ -11,21 +11,15 @@ from __future__ import annotations
 
 import re
 from .common import _UNLIMITED_MAX
-from .vocabulary import _blank, _coalesce_keys, _norm_network, _num_cob, _num_frequency, _num_money
+from .vocabulary import _blank, _coalesce_keys, _norm_network, _num_cob, _num_money
 from .rules import (
-    _toolkit_d0150_per_provider,
-    _toolkit_dependent_age_limit,
     _toolkit_eligibility,
-    _toolkit_insurance_phone,
     _toolkit_major_payment_timing,
     _toolkit_meta_value,
-    _toolkit_ortho_max_type,
-    _toolkit_ortho_payment_timing,
-    _toolkit_posterior_crown_downgrade,
-    _toolkit_raw_section,
+    _toolkit_not_covered_age,
+    _toolkit_perio_after_srp,
     _toolkit_relationship,
     _toolkit_srp_quads_per_day,
-    _toolkit_subscriber_age_limit,
 )
 
 
@@ -33,7 +27,7 @@ from .rules import (
 #  PORTAL SIDE
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _portal_normalized(portal_raw: dict) -> dict:
+def _portal_normalized(portal_raw: dict, network: str | None = None) -> dict:
     """
     The portal export in the shape the derived readers expect.
 
@@ -42,7 +36,8 @@ def _portal_normalized(portal_raw: dict) -> dict:
     financials / covered_services / provisions under `metlife_data`. The readers
     below look for exactly that, so they run against the translation rather than
     the raw export; without this every derived field reads "not on portal" no
-    matter what the portal actually said.
+    matter what the portal actually said. `network` is the Delta network the
+    sheet records (None for PPO Dentist).
     """
     from ...portals.delta_toolkit import _is_dd_toolkit_portal, _normalize_delta_toolkit_portal
 
@@ -58,7 +53,7 @@ def _portal_normalized(portal_raw: dict) -> dict:
         if not isinstance(candidate, dict):
             continue
         try:
-            normalized = (_normalize_delta_toolkit_portal(candidate)
+            normalized = (_normalize_delta_toolkit_portal(candidate, network)
                           if _is_dd_toolkit_portal(candidate) else None)
             if normalized is not None:
                 # A few answers live in carrier-specific corners of the export
@@ -71,20 +66,20 @@ def _portal_normalized(portal_raw: dict) -> dict:
     return portal_raw or {}
 
 
-def _portal_breakdown(portal_raw: dict) -> dict:
+def _portal_breakdown(portal_raw: dict, network: str | None = None) -> dict:
     """
     Normalize the insurance portal export (or parsed carrier PDF) into the
     client's standard breakdown dict via `breakdown._extract`.
 
     Denticon is intentionally empty — this flow has no Denticon data — and the
     LLM interpreter is skipped because every audited field is a hard portal
-    fact.
+    fact. `network` is the Delta network the sheet records (None for PPO).
     """
     from ...breakdown import _extract as _extract_breakdown
     from ...portals.delta_toolkit import _is_dd_toolkit_portal, _normalize_delta_toolkit_portal
 
     if _is_dd_toolkit_portal(portal_raw):
-        payload = _normalize_delta_toolkit_portal(portal_raw)
+        payload = _normalize_delta_toolkit_portal(portal_raw, network)
     else:
         payload = dict(portal_raw or {})
     payload["_skip_llm"] = True
@@ -245,8 +240,7 @@ def _portal_cob(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
         # raw text rather than silently claiming the portal said nothing.
         return str(prov.get("value", "")).strip() or None
 
-    if str((portal_raw or {}).get("_source_insurer", "")).lower() == "cigna":
-        return "Standard"
+    # No COB provision: not stated (Smile defaulted Standard for Cigna).
     return None
 
 
@@ -296,8 +290,7 @@ def _portal_ortho_age(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
         toolkit_age = _toolkit_meta_value(portal_raw, "age_limit_ortho")
         if toolkit_age:
             return toolkit_age
-        if (portal_raw.get("_toolkit_meta") or {}).get("ortho_covered") is False:
-            return "0"
+        # Park Place: no Age Limit 0 for ortho not covered (Smile's BPO rule).
     procs = bd.get("procs", {})
     return _procfield_from_procs(procs, "age_limit", ("D8080", "D8090", "D8010"))
 
@@ -329,7 +322,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return "0.00"
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -338,7 +331,9 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
-    if _lifetime_belongs_elsewhere(portal_raw) or _ortho_is_covered(portal_raw) is False:
+    if _lifetime_belongs_elsewhere(portal_raw):
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/24, as Willis 12/23)
+    if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
     return None if _blank(value) else str(value)
@@ -378,46 +373,6 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     if "all" in text and "except" in text and "prevent" not in text:
         return "Yes"
     return "No"
-
-
-def _frequencies_shared(freq_a, freq_b) -> str | None:
-    """Yes when both codes state the same counted frequency, No when they state different ones."""
-    parsed = [_num_frequency(freq_a), _num_frequency(freq_b)]
-    if any(f is None or not isinstance(f[0], int) for f in parsed):
-        return None
-    return "Yes" if parsed[0] == parsed[1] else "No"
-
-
-def _portal_share_frequency(field: dict, bd: dict) -> str | None:
-    codes = field.get("shares") or ()
-    if len(codes) != 2:
-        return None
-    procs = bd.get("procs", {})
-    shared = _frequencies_shared(*(
-        _procfield_from_procs(procs, "frequency_limit", (code,)) for code in codes))
-    if shared is None and tuple(codes) == ("D1110", "D4910"):
-        return _prophy_perio_shared_from_text(procs)
-    return shared
-
-
-def _prophy_perio_shared_from_text(procs: dict) -> str | None:
-    prophy = procs.get("D1110") or {}
-    perio = procs.get("D4910") or {}
-    if not prophy or not perio:
-        return None
-    if any(
-        str(p.get("benefit_level") or "").strip().lower() in ("", "not covered")
-        for p in (prophy, perio)
-    ):
-        return None
-    prophy_freq = _num_frequency(prophy.get("frequency_limit"))
-    if prophy_freq is None or not isinstance(prophy_freq[0], int):
-        return None
-    perio_freq = _num_frequency(perio.get("frequency_limit"))
-    if perio_freq is not None and isinstance(perio_freq[0], int):
-        return None
-    source = str(prophy.get("frequency_source") or "")
-    return "No" if re.search(r"in\s+addition", source, re.IGNORECASE) else "Yes"
 
 
 def _portal_oon_benefits(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
@@ -489,14 +444,8 @@ _DERIVED = {
     "_toolkit_eligibility": _toolkit_eligibility,
     "_toolkit_relationship": _toolkit_relationship,
     "_toolkit_major_payment_timing": _toolkit_major_payment_timing,
-    "_toolkit_ortho_max_type": _toolkit_ortho_max_type,
-    "_toolkit_ortho_payment_timing": _toolkit_ortho_payment_timing,
-    "_toolkit_insurance_phone": _toolkit_insurance_phone,
-    "_toolkit_dependent_age_limit": _toolkit_dependent_age_limit,
-    "_toolkit_subscriber_age_limit": _toolkit_subscriber_age_limit,
     "_toolkit_srp_quads_per_day": _toolkit_srp_quads_per_day,
-    "_toolkit_posterior_crown_downgrade": _toolkit_posterior_crown_downgrade,
-    "_toolkit_d0150_per_provider": _toolkit_d0150_per_provider,
+    "_toolkit_perio_after_srp": _toolkit_perio_after_srp,
 }
 
 
@@ -505,35 +454,37 @@ def _portal_value(field: dict, bd: dict, portal_raw: dict, sab_raw=None) -> str 
     src = field.get("portal")
     if src is None:
         return None
-    # The Toolkit's member ID lives in member_details.memberAlternateId, not
-    # in the shared legacy breakdown shape. Expose it when the source provides
-    # it instead of reporting a false evidence gap.
-    if src == "member_id" and isinstance(portal_raw, dict) and portal_raw.get("_toolkit"):
-        member_id = _toolkit_raw_section(portal_raw, "member_details", "memberAlternateId")
-        # Some older fixture/export variants use a lone "N" placeholder rather
-        # than a member identifier. Treat it as absent instead of comparing it
-        # with a real Sabrina member ID.
-        if not _blank(member_id) and str(member_id).strip().upper() != "N":
-            return str(member_id).strip()
-        return None
-    if (
-        src == "porcelain_posterior_downgrade"
-        and isinstance(portal_raw, dict) and portal_raw.get("_toolkit")
-    ):
-        return _toolkit_posterior_crown_downgrade(bd, portal_raw, sab_raw)
+    # Toolkit comparison is exact CDT-to-CDT, unless the spec row opts in to
+    # its fallback code (the D1510/D1516 space maintainer row).
+    exact = (isinstance(portal_raw, dict) and portal_raw.get("_toolkit")
+             and not field.get("toolkit_fallback"))
     if isinstance(src, tuple) and src and src[0] == "code":
         codes = src[1:]
-        if isinstance(portal_raw, dict) and portal_raw.get("_toolkit"):
-            codes = codes[:1]  # Toolkit comparison is exact CDT-to-CDT only.
+        if exact:
+            codes = codes[:1]
         return _pct_from_procs(bd.get("procs", {}), codes)
     if isinstance(src, tuple) and src and src[0] == "codefield":
         codes = src[2:]
-        if isinstance(portal_raw, dict) and portal_raw.get("_toolkit"):
-            codes = codes[:1]  # no fallback code for Toolkit
-        return _procfield_from_procs(bd.get("procs", {}), src[1], codes)
-    if src == "_share_frequency":
-        return _portal_share_frequency(field, bd)
+        if exact:
+            codes = codes[:1]
+        value = _procfield_from_procs(bd.get("procs", {}), src[1], codes)
+        if value is None and exact and src[1] == "age_limit":
+            value = _toolkit_not_covered_age(bd, str(codes[0]).upper(), sab_raw)
+        return value
     if isinstance(src, str) and src in _DERIVED:
         return _DERIVED[src](bd, portal_raw, sab_raw)
     val = bd.get(src) if isinstance(src, str) else None
     return None if _blank(val) else str(val)
+
+
+# ── Jefferson (12/07) ────────────────────────────────────────────────────────
+# Rows Jefferson asks as a Yes/No of this carrier's own reading (spec key
+# `jefferson`, e.g. Prep / Seat from the paid-on reading) get it here, so the
+# audit and the Fill Form both see Jefferson's answer.
+from ...transforms import park_value as _park_value  # noqa: E402
+
+_portal_value_smile = _portal_value
+
+
+def _portal_value(field: dict, *args, **kwargs):
+    return _park_value(field, _portal_value_smile(field, *args, **kwargs))

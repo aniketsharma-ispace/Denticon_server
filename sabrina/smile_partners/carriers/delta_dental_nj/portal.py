@@ -70,7 +70,9 @@ def _portal_breakdown(portal_raw: dict) -> dict:
     payload = _portal_normalized(portal_raw)
     payload = dict(payload) if isinstance(payload, dict) else {}
     payload["_skip_llm"] = True
-    return _extract_breakdown(payload, {})
+    from ...portals.delta_dental_nj import _apply_dd_nj_output_rules
+
+    return _apply_dd_nj_output_rules(_extract_breakdown(payload, {}), payload)
 
 
 def _pct_from_procs(procs: dict, codes: tuple[str, ...]) -> str | None:

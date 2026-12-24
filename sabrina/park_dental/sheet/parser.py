@@ -54,24 +54,22 @@ _OTHER_SHEET_LABELS = {_norm_label(s) for s in (
     "Provider Speciality", "Provider Specialty", "Appointment Date",
     "Relation to Subscriber", "SSN#", "Patient ID",
     # Insurance block
-    "Insurance Plan Name", "Patient Term Date", "Eligibility Notes",
+    "Insurance Plan Name", "Fee Schedule", "Insurance Phone",
+    "Eligibility Term Date", "Patient Term Date", "Eligibility Notes",
     "PPO / Indemnity / HMO Plan?",
     # Coverage block
     "Applies To", "Period", "Ortho Maximum Covered", "Ortho Payment Timing",
-    # On Sabrina's template but not on Park Dental's list
-    "Pre-Authorize over", "Dependent Age Limit", "Subscriber Age Limit",
-    "Are Posterior Crowns Downgraded?",
-    "D0120 Preventative", "D2160 Basic", "D2740 Major",
-    "Preventative Included in Yearly Max?",
-    "When Is First Perio Maintenance Allowed After SRP ?",
-    "Family Deductible Applies to Preventative", "Family Deductible Applies to Diagnostic",
-    # Read on its own and compared on D4341's row (see _srp_quads_per_day)
-    "SRP Quads per day?",
+    "Pre-Authorize over",
+    # Park Place's Coverage block: rows after Pre-Authorize over, left blank.
+    "Payment Timing", "Amount or Percent Paid on Initial Install",
+    "Dependent Age Limit",
     # Section + table headers
     "Demographics", "Office Information", "Patient/Subscriber Information",
     "Insurance Information", "Coverage", "Benefit Details", "Benefit Name",
     "Frequency", "Percentage", "Age Limit", "History", "Insurance Plan Breakdown",
-    "Verification Date", "General Breakdown", "OralSurgery", "Oral Surgery",
+    # Jefferson's table header wraps "Age" / "Limit" onto lines of their own.
+    "Age", "Limit",
+    "Verification Date",
 )}
 
 
@@ -112,7 +110,7 @@ _TRIM = " \t:-–—=|"
 # Percentage cell and must be stepped over when the field being read is a
 # coverage percentage.
 _FREQ_RE = re.compile(
-    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit)s?"
+    r"^(?:\d+\s*x\s*\d*\s*(?:year|month|lifetime|day|week|visit|provider)s?"
     r"|no\s+frequency|frequency\s+not\s+available|nc|n/c|pre[\s-]?d(?:etermination)?)$",
     re.IGNORECASE,
 )
@@ -179,35 +177,18 @@ _BOILERPLATE_RE = re.compile(
     r"^\s*(?:©|\(c\))|all rights reserved|verification date", re.IGNORECASE)
 
 
-# A CDT code in a line: "D0120", "(D2950)", "Periodic Exam D0120".
-_CDT_TOKEN_RE = re.compile(r"\bD\d{4}\b", re.IGNORECASE)
-
-
-# A question row that names a code without being that code's row:
-# "D0150 freq per provider?", "D9944 Bruxism only?".
-_QUESTION_RE = re.compile(
-    r"\?|share\s+freq|freq\s+per\s+provider|fee\s+per\s+provider|quads\s+per\s+day|bruxism\s+only",
-    re.IGNORECASE)
-
-
 def _is_stop_line(line: str) -> bool:
     """
     Whether a line ends the cells of the field being read: a label, a header,
-    page furniture, or the next procedure row.
+    or page furniture.
 
     A Frequency cell is never one, even though "Frequency not available"
     begins with the word "Frequency" — the table's own column header. Without
     this exception every row with that cell stops reading at it and the
     percentage after it is lost.
-
-    A line naming a CDT code always starts a row of its own, even when its
-    description is not a label this sheet knows ("Periodic Exam D0120"); no
-    cell ever holds a code.
     """
     if _FREQ_RE.match(line.strip()):
         return False
-    if _CDT_TOKEN_RE.search(line):
-        return True
     return not _looks_like_value(line) or _any_label_at(line.split(), 0)
 
 
@@ -247,6 +228,45 @@ def _any_label_at(words: list[str], i: int) -> bool:
     return False
 
 
+def _inside_known_label(words: list[str], position: int, target: str) -> bool:
+    """Prevent a short field label from matching inside a longer printed label."""
+    for start in range(position):
+        first = _norm_label(words[start]).split()
+        if not first:
+            continue
+        for label in _LABELS_BY_FIRST.get(first[0], ()):
+            if label == target:
+                continue
+            span = _label_span(words, start, label)
+            if span and position < start + span:
+                return True
+    return False
+
+
+def _is_section_title(lines: list[str], i: int) -> bool:
+    """
+    Whether line i is a Benefit Details section title ("Dentures", "Crowns"):
+    Sabrina prints the table's column headers right under it, starting with
+    "Frequency". Jefferson names a row like its section ("Dentures"), so the
+    title must never be read as the row.
+    """
+    return i + 1 < len(lines) and _norm_label(lines[i + 1]) == "frequency"
+
+
+def _label_hit(lines: list[str], field: dict, i: int, p: int, span: int) -> bool:
+    """
+    Whether a label found at words[p] of line i is this field's row.
+    `line_start` fields (Jefferson's "Fillings", "Dentures", "Coverage": words
+    that also sit inside other labels or headers) must open their line, and
+    never on a section title.
+    """
+    if not span:
+        return False
+    if field.get("line_start"):
+        return p == 0 and not _is_section_title(lines, i)
+    return True
+
+
 def _refine_inline(kind: str, inline: str) -> str | None:
     """
     Validate an inline (same-line) value against the kind of cell expected.
@@ -269,6 +289,16 @@ def _refine_inline(kind: str, inline: str) -> str | None:
         if _num_pct(token) is not None:
             return token
     return None
+
+
+def _pct_cell(s: str) -> bool:
+    """
+    A Percentage cell: Park Place's sheet prints "100%", "80%", or "0" for not
+    covered. A bare number above 0 is an Age Limit ("Sealants D1351 /
+    1X36Months / 16 / NH") and a date is History, never a percentage.
+    """
+    s = (s or "").strip()
+    return _num_pct(s) is not None and ("%" in s or s in ("0", "0.0", "0.00"))
 
 
 def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | None:
@@ -294,7 +324,7 @@ def _pick_cell(kind: str, cands: list[tuple[int, str]]) -> tuple[int, str] | Non
         for m, cand in cands:
             if _FREQ_RE.match(cand):
                 continue                      # Frequency column — not the percentage
-            if _num_pct(cand) is not None:
+            if _pct_cell(cand):
                 return m, cand
         return None
 
@@ -331,16 +361,18 @@ def _classify_row_cells(cells: list[str]) -> dict[str, str | None]:
     freq = pct = age = hist = wrapped = None
     for cell in cells:
         s = cell.strip()
-        if pct is None:
+        if pct is None and hist is None and age is None:
             if freq is None and _FREQ_RE.match(s):
                 freq = s
-            elif _num_pct(s) is not None:
+                continue
+            if _pct_cell(s):
                 pct = s
-            elif hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
-                # A row Park Dental's list ticks for Frequency only prints no
-                # percentage, so its History cell follows the Frequency cell.
-                hist = s
-            continue
+                continue
+            # No Percentage on the row (Park Place's Periodic Exam: Frequency,
+            # then History): the cell is the next column's.
+            if not (_num_date(s) is not None or s.lower() in _HISTORY_NONE
+                    or re.fullmatch(r"\d{1,3}", s)):
+                continue
         if hist is None and (_num_date(s) is not None or s.lower() in _HISTORY_NONE):
             hist = s
         elif (hist is not None and (wrapped or hist).endswith(",")
@@ -352,122 +384,43 @@ def _classify_row_cells(cells: list[str]) -> dict[str, str | None]:
             "history_wrapped": wrapped}
 
 
-def _benefit_detail_bounds(lines: list[str]) -> tuple[int, int]:
-    """
-    The lines of Sabrina's own Benefit Details table, as (start, end).
-
-    A Delta Dental breakdown is often saved with the portal's eligibility
-    printout appended after the sheet, and that printout names CDT codes too
-    ("D7220, D7230, D7240 or D7241" under Removal of Impacted Teeth), as does
-    the coverage summary above the table ("D0120 Preventative"). A procedure
-    row is only ever read between the "Benefit Details" heading and the
-    copyright / "Verification Date" line that ends the sheet.
-    """
-    start = next((i for i, line in enumerate(lines)
-                  if _norm_label(line) == "benefit details"), 0)
-    end = next((i for i in range(start + 1, len(lines))
-                if _BOILERPLATE_RE.search(lines[i])), len(lines))
-    return start, end
-
-
-def _row_line(lines: list[str], field: dict, start: int, end: int) -> int | None:
-    """
-    The line a CDT field's row starts on, within the table.
-
-    The label or an alias first, longest first. Failing that, the row's CDT
-    code wherever the office's template puts it — "Periodic Exam D0120",
-    "Diagnostic (D0220)%", "Core Buildup (D2950) %" — except on a question
-    that merely mentions the code ("D0150 freq per provider?").
-    """
-    targets = sorted(
-        [_norm_label(field["label"])] +
-        [_norm_label(a) for a in field.get("aliases", ())],
-        key=lambda t: -len(t.split()))
-    for target in targets:
-        for i in range(start, end):
-            words = lines[i].split()
-            if any(_label_span(words, p, target) for p in range(len(words))):
-                return i
-
-    source = field.get("portal")
-    code = source[1] if isinstance(source, tuple) and len(source) > 1 and source[0] == "code" else None
-    if not code:
-        return None
-    code_re = re.compile(rf"\b{re.escape(code)}\b", re.IGNORECASE)
-    for i in range(start, end):
-        if code_re.search(lines[i]) and not _QUESTION_RE.search(lines[i]):
-            return i
-    return None
-
-
 def _capture_benefit_rows(lines: list[str]) -> dict[str, dict]:
     """
-    Read the Frequency / Percentage / Age Limit / History cells for every CDT
-    row of the Benefit Details table.
+    Read the Frequency / Age Limit / History cells for every CDT row.
 
-    The row's cells are the lines after its label, up to the next label,
-    header or procedure row.
+    Runs as its own pass: the percentage is already resolved by the main field
+    loop, and re-finding each label here keeps that verified path untouched.
     """
-    start, end = _benefit_detail_bounds(lines)
     rows: dict[str, dict] = {}
     for field in _SPEC:
         if field.get("derived") or field["section"] != "Coverage by CDT Code":
             continue
-        at = _row_line(lines, field, start, end)
+        targets = sorted(
+            [_norm_label(field["label"])] +
+            [_norm_label(a) for a in field.get("aliases", ())],
+            key=lambda t: -len(t.split()))
+
+        at = None
+        start = _anchor_line(lines, field["after"]) if field.get("after") else 0
+        for target in targets:
+            for i in range(start, len(lines)):
+                words = lines[i].split()
+                if any(_label_hit(lines, field, i, p, _label_span(words, p, target))
+                       for p in range(len(words))):
+                    at = i
+                    break
+            if at is not None:
+                break
         if at is None:
             continue
 
         cells = []
-        for m in range(at + 1, min(at + 8, end)):
+        for m in range(at + 1, min(at + 8, len(lines))):
             if _is_stop_line(lines[m]):
                 break
             cells.append(lines[m])
         rows[field["key"]] = _classify_row_cells(cells)
     return rows
-
-
-def _srp_quads_per_day(lines: list[str]) -> str | None:
-    """
-    "SRP Quads per day?" where the sheet asks it as a row of its own.
-
-    One template prints the quadrant count in D4341's Age Limit cell; another
-    asks it on its own row beneath D4341 ("SRP Quads per day?" / "4"). Either
-    way it is the same answer, compared on D4341's row.
-    """
-    start, end = _benefit_detail_bounds(lines)
-    target = _norm_label("SRP Quads per day?")
-    for i in range(start, end):
-        if _norm_label(lines[i]) != target:
-            continue
-        value = lines[i + 1].strip() if i + 1 < end else ""
-        return value if re.fullmatch(r"\d{1,2}", value) else None
-    return None
-
-
-def _ortho_max_and_used(lines: list[str]) -> tuple[str, str] | None:
-    """
-    The Ortho Maximum and Orthodontics Used Amount where Sabrina prints the two
-    labels one above the other and their values after both:
-
-        Ortho Maximum / Orthodontics Used Amount $ / 1500 / 0
-
-    Read label by label, the first amount would be taken as the used amount
-    and the maximum left blank.
-    """
-    for i, line in enumerate(lines):
-        if _norm_label(line) != "ortho maximum":
-            continue
-        used = next((j for j in range(i + 1, min(i + 4, len(lines)))
-                     if _norm_label(lines[j]) == "orthodontics used amount"), None)
-        if used is None:
-            return None
-        amounts = []
-        for candidate in lines[used + 1:used + 3]:
-            if not re.fullmatch(r"\$?\s*[\d,]+(?:\.\d{1,2})?\s*", candidate):
-                break
-            amounts.append(candidate.strip().replace("$", "").replace(",", ""))
-        return (amounts[0], amounts[1]) if len(amounts) == 2 else None
-    return None
 
 
 def _anchor_line(lines: list[str], anchor: str) -> int:
@@ -481,8 +434,7 @@ def _anchor_line(lines: list[str], anchor: str) -> int:
     return 0
 
 
-def _find_value(lines: list[str], field: dict, cursor: dict[int, int],
-                bounds: tuple[int, int] | None = None
+def _find_value(lines: list[str], field: dict, cursor: dict[int, int]
                 ) -> tuple[str | None, int | None]:
     """
     Locate one field's value on the sheet.
@@ -501,7 +453,6 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int],
     second field on a line still finds its own value and no value is read twice.
     `after` anchors a label that appears repeatedly ("Date of Birth",
     "Paid to Date($)") to the first occurrence following its section anchor.
-    `bounds` keeps the search to a (start, end) range of lines.
     """
     # Longest label first: where one label is a prefix of another the more
     # specific wins, so "D0150 Diagnostic Exam Comp" is not matched as
@@ -510,16 +461,15 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int],
     targets += [_norm_label(a) for a in field.get("aliases", ())]
     targets.sort(key=lambda t: -len(t.split()))
 
-    lo, hi = bounds or (0, len(lines))
-    start_line = max(_anchor_line(lines, field["after"]) if field.get("after") else 0, lo)
+    start_line = _anchor_line(lines, field["after"]) if field.get("after") else 0
     blank_at: int | None = None
 
     for target in targets:
-        for i in range(start_line, hi):
+        for i in range(start_line, len(lines)):
             words = lines[i].split()
             for p in range(cursor.get(i, 0), len(words)):
                 span = _label_span(words, p, target)
-                if not span:
+                if not _label_hit(lines, field, i, p, span) or _inside_known_label(words, p, target):
                     continue
 
                 # (a) value on the label's own line, up to the next label
@@ -544,7 +494,7 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int],
                 # the Benefit Details table (one cell per line, empty cells
                 # omitted entirely).
                 cands: list[tuple[int, str]] = []
-                for m in range(i + 1, min(i + 8, hi)):
+                for m in range(i + 1, min(i + 8, len(lines))):
                     if cursor.get(m):
                         continue
                     cand = _SEP_RE.sub("", lines[m]).strip(_TRIM)
@@ -568,6 +518,11 @@ def _find_value(lines: list[str], field: dict, cursor: dict[int, int],
             else:
                 continue
             break  # label found on line i; stop scanning further lines
+        if blank_at is not None:
+            # The label is on the sheet with its cell left blank: an alias must
+            # not go on to claim another field's line (Jefferson's blank
+            # "Amount used to date ($)" took the deductible's "Paid to Date ($)").
+            break
 
     return None, blank_at
 
@@ -622,47 +577,42 @@ def sabrina_marker_count(text: str) -> int:
 
 def parse_sabrina_text(text: str) -> dict:
     """Pull every spec'd field out of already-extracted Sabrina PDF text."""
+    # Park Place's OON assignment question, wrapped by the PDF over three lines.
+    text = re.sub(r"Will There Be Assignment Of[ \t]*\r?\n[ \t]*Benefits For Out Of Network[ \t]*\r?\n"
+                  r"[ \t]*Benefits\?", "Will There Be Assignment Of Benefits For Out Of Network Benefits?",
+                  text or "", flags=re.IGNORECASE)
+    # Park Place's "Starting Month of Plan Year" label, wrapped by the PDF ("Starting Month of Plan" / "Year").
+    text = re.sub(r"Starting Month of Plan[ \t]*\r?\n[ \t]*Year\b", "Starting Month of Plan Year", text or "",
+                  flags=re.IGNORECASE)
+    # "Frequency not available" wrapped by the PDF ("Frequency not" / "available").
+    text = re.sub(r"Frequency not[ \t]*\r?\n[ \t]*available", "Frequency not available", text or "",
+                  flags=re.IGNORECASE)
+    # A History date split over two lines by the PDF ("05/28/202" / "6").
+    text = re.sub(r"(\b\d{1,2}/\d{1,2}/\d{3})[ \t]*\r?\n[ \t]*(\d)\b", r"\1\2", text or "")
     lines = _reflow_wrapped(_split_lines(text))
-    table = _benefit_detail_bounds(lines)
 
     values: dict[str, str | None] = {}
     cursor: dict[int, int] = {}     # line index → words already claimed
-    missing: list[tuple[str, str]] = []
+    missing_labels: list[str] = []
 
     for field in _SPEC:
         if field.get("derived"):
             continue                     # filled in from the row pass below
-        cdt = field["section"] == "Coverage by CDT Code"
-        value, idx = _find_value(lines, field, cursor, bounds=table if cdt else None)
+        value, idx = _find_value(lines, field, cursor)
         values[field["key"]] = value
         if idx is None:
-            missing.append((field["key"], field["label"]))
+            missing_labels.append(field["label"])
 
-    # Every cell of each CDT row. The table row is where the sheet states a
-    # code's coverage, so its Percentage cell is the one compared; the label
-    # pass above still stands where no row was found.
+    # Frequency / Age Limit / History for each CDT row.
     benefit_rows = _capture_benefit_rows(lines)
-    quads = _srp_quads_per_day(lines)
-    if quads and "d4341" in benefit_rows and not benefit_rows["d4341"]["age_limit"]:
-        benefit_rows["d4341"]["age_limit"] = quads
     for row_key, columns in benefit_rows.items():
-        if columns["percentage"] is not None:
-            values[row_key] = columns["percentage"]
         values[f"{row_key}__freq"] = columns["frequency"]
         values[f"{row_key}__age"] = columns["age_limit"]
         values[f"{row_key}__hist"] = columns["history"]
     for field in _SPEC:
         if field.get("derived"):
             values.setdefault(field["key"], None)
-    if quads and not values.get("d4341__age"):
-        values["d4341__age"] = quads
 
-    ortho = _ortho_max_and_used(lines)
-    if ortho:
-        values["ortho_max"], values["ortho_max_paid"] = ortho
-
-    missing_labels = [label for key, label in missing
-                      if key not in benefit_rows and not values.get(key)]
     if _DEBUG and missing_labels:
         log.warning("Sabrina labels not found in PDF (%d): %s",
                     len(missing_labels), ", ".join(missing_labels))

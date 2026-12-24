@@ -135,6 +135,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     cal = None
     if "calendar" in messages:
         cal = "Calendar"
+    elif "contract year" in messages:
+        cal = "Fiscal"            # "Contract Year" (BPO 12/16)
     elif values.get("plan_year_start") and values["plan_year_start"] != "January":
         cal = "Fiscal"
     add("insuranceDetails.calendarorfiscal", cal, "plan", "maximums.message", "Calendar/Fiscal Year")
@@ -197,9 +199,27 @@ def scrape_network(portal_raw: dict) -> str | None:
 BLANK_WHEN_NOT_COVERED = ("D1206", "D1208", "D1351", "D1510")
 
 
+# Aetna, every client (12/22): D1351, D1206 and D1208 fill when covered and
+# are left blank when Aetna says Not Covered: no cell of the row is filled
+# (Percentage, Frequency, Age Limit, History), In or Out, New or Existing plan.
+# A row reads Not Covered when its Frequency is NC, its Percentage 0 or its
+# Age Limit "Not Covered".
+BLANK_WHEN_NOT_COVERED_ALL: tuple[str, ...] = ("D1206", "D1208", "D1351")
+
+
+def _not_covered_codes(grid: list[dict], codes) -> set[str]:
+    return {g["code"] for g in grid if g.get("code") in codes and (
+        (g.get("column") == "frequency" and g.get("value") == "NC")
+        or (g.get("column") == "percentage" and str(g.get("value")).strip() in ("0", "0%"))
+        or (g.get("column") == "ageLimit" and g.get("value") == "Not Covered"))}
+
+
 def adjust_grid(grid: list[dict]) -> list[dict]:
-    """Blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC, except
-    its History (NH), which is kept for an existing plan only."""
+    """Blank every BLANK_WHEN_NOT_COVERED_ALL code that is Not Covered (every
+    cell). Then blank every BLANK_WHEN_NOT_COVERED code whose frequency is NC,
+    except its History (NH), which is kept for an existing plan only."""
+    gone = _not_covered_codes(grid, BLANK_WHEN_NOT_COVERED_ALL)
+    grid = [g for g in grid if g.get("code") not in gone]
     not_covered = {g["code"] for g in grid
                    if g.get("column") == "frequency" and g.get("value") == "NC"
                    and g.get("code") in BLANK_WHEN_NOT_COVERED}

@@ -260,14 +260,17 @@ _ml7 = __import__("copy").deepcopy(_ns["ML"])
 _ml7["metlife_data"]["financials"]["annual_max"] = dict(_ns["_NO_CARD"], description="")
 _ml7["metlife_data"]["financials"]["deductible_ind"] = {
     "total": "$ 50.00 total", "used": "$ 0.00 used to date", "remaining": "$ 50.00 remaining"}
-check("MetLife: no annual maximum → Yearly Max left blank (Smile fills 99999)",
-      [f["value"] for f in build_prefill(_ml7, "In")["fields"] if f["name"] == "insuranceDetails.yearlyMaxAmount"], [])
+# Superseded 12/17 (user: every MetLife of every client as Smile Partners): 99999.
+check("MetLife: no annual maximum → Yearly Max 99999, as Smile (12/17; blank until then)",
+      [f["value"] for f in build_prefill(_ml7, "In")["fields"] if f["name"] == "insuranceDetails.yearlyMaxAmount"],
+      ["99999"])
 check("Aetna: Not Covered D1206 / D1208 / D1351 / D1510 fill like every code (Smile blanks them)",
       import_module("sabrina.jefferson.carriers.aetna.prefill").BLANK_WHEN_NOT_COVERED, ())
 _mop = import_module("sabrina.jefferson.portals.delta_mo")
-check("DD MO: the sheet's three history pairs only (Smile adds D1120, D1206/D1208, D0272 on 12/04)",
+check("DD MO: Smile's history groups (user 12/16; the sheet's three pairs until then)",
       (_mop._MO_SHARED_HISTORY, _mop._MO_HISTORY_FROM),
-      ((("D0120", "D0150"), ("D0210", "D0330"), ("D1110", "D4910")), ()))
+      ((("D0120", "D0150"), ("D0210", "D0330"), ("D1110", "D4910", "D1120"), ("D1206", "D1208")),
+       (("D0274", ("D0272",)),)))
 _mo_carrier = build_prefill(_mo._export(), "")
 check("DD MO: no payer ID 43090 / Missouri address hint (Smile's team records them)",
       {k: v for k, v in _mo_carrier["hints"].items() if "43090" in str(v) or "8690" in str(v)}, {})
@@ -287,7 +290,8 @@ check("ortho covered (Coverage 50%), endo not (all 0 / NC), oral surgery covered
        answers.get("IsOralSurgeryaCoveredBenefit?"), "IsPeriodonticTreatmentaCoveredBenefit?" in answers),
       ("Yes", "No", "Yes", False))
 covered = {x["code"]: x["value"] for x in g if x["column"] == "covered"}
-check("D8080 / D8090 covered column from their own %", covered, {"D8080": "Yes", "D8090": "No"})
+check("D8080 / D8090 covered column from their own % (the speciality rows' Yes/No stay blank, BPO 12/24)",
+      covered, {"D8080": "Yes", "D8090": "No"})
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── AUDIT: the new schema against an Aetna export ──")

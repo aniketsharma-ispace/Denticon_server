@@ -147,10 +147,10 @@ class PortalReading(unittest.TestCase):
         self.assertEqual((self.procs["D9944"]["benefit_level"], self.procs["D9944"]["frequency_limit"]),
                          ("Not Covered", "NC"))
 
-    def test_a_pair_the_limitation_states_no_longer_shares_history(self):
-        # Sharing Histories sheet (12/02): only D0120/D0150, D0210/D0330 and
-        # D1110/D4910 share; "Frequency shared with D1206" no longer links D1208.
-        self.assertEqual(self.procs["D1208"]["late_date_of_service"], "—")
+    def test_fluoride_codes_share_history(self):
+        # Sharing Histories sheet (12/02) kept D1206 and D1208 apart on Star;
+        # Smile's 12/04 groups since 12/16 (user), whatever the limitation says.
+        self.assertEqual(self.procs["D1208"]["late_date_of_service"], "03/03/2026")
 
     def test_network_column_from_the_sheet(self):
         for net, want in (("ppo", "80%"), ("premier", "70%"), ("oon", "50%")):

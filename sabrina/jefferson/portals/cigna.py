@@ -358,24 +358,50 @@ def _cigna_general_annual_record(records, selected_network):
 
 
 def _cigna_is_ortho_only(record):
-    """True only when a financial record belongs to orthodontics alone (class 4).
+    """True only when a financial record belongs to orthodontics, not the general plan.
 
     Cigna often bundles orthodontics into the general deductible, e.g.
     classCode "2,3,4,5" / "Basic Restorative,Major Restorative,Orthodontics,TMJ".
     That is the general deductible, not a separate orthodontic one, so a
     record that merely MENTIONS ortho must not be reported as the ortho value.
     """
+    # Orthodontics (class 4), alone or with other special classes such as
+    # "Class 7" (classCode "4,7") or TMJ, but never together with the general
+    # classes 1-3. Smile's reading (BPO 12/09); before, a "4,7" ortho maximum
+    # read as no ortho maximum, so 0 (Jefferson Cigna BPO 12/22).
     classes = _cigna_class_codes(record)
     if classes:
-        return classes == {'4'}
+        return '4' in classes and not classes & {'1', '2', '3'}
     parts = [
         part.strip()
         for part in str(record.get('classDesc', '')).lower().split(',')
         if part.strip()
     ]
     if parts:
-        return all('ortho' in part for part in parts)
+        general = ('diagnostic', 'preventive', 'basic', 'major')
+        return (any('ortho' in part for part in parts)
+                and not any(word in part for part in parts for word in general))
     return 'ortho' in str(record.get('desc', '')).lower()
+
+
+def _cigna_plan_deductible_record(records, covers, selected_network):
+    """
+    The plan's deductible for `covers` (IND / FAM) whatever period Cigna names
+    on it (Jefferson Cigna BPO 12/22: deductibles and met amounts not filled;
+    an unread deductible is recorded as 0). The Calendar / Policy Year match
+    (_cigna_primary_record) is tried first; this reads "Individual Plan Year
+    Deductible", "... Benefit Year ...", "... Lifetime ..." or no description.
+    An ortho-only deductible is not the plan's; a yearly one goes before a
+    lifetime one.
+    """
+    candidates = [
+        record for record in _cigna_matching_records(records, selected_network)
+        if str(record.get('covers', '')).upper() == covers
+        and not _cigna_is_ortho_only(record)
+    ]
+    lifetime = lambda r: (str(r.get('planPeriodCode') or '').upper() == 'LFT'
+                          or 'lifetime' in str(r.get('desc') or '').lower())
+    return sorted(candidates, key=lifetime)[0] if candidates else {}
 
 
 def _cigna_money(value):
@@ -564,10 +590,10 @@ def _normalize_cigna_portal(raw):
     )
     individual_ded = _cigna_primary_record(
         deductibles, 'Individual Calendar Year Deductible', 'IND', network
-    )
+    ) or _cigna_plan_deductible_record(deductibles, 'IND', network)
     family_ded = _cigna_primary_record(
         deductibles, 'Family Calendar Year Deductible', 'FAM', network
-    )
+    ) or _cigna_plan_deductible_record(deductibles, 'FAM', network)
     ortho_max = _cigna_ortho_max_record(maximums, network)
     ortho_ded = _cigna_ortho_deductible_record(deductibles, network)
     # Used can never exceed the total (the website shows such a record as

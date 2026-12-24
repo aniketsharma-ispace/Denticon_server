@@ -26,16 +26,29 @@ def scrape_network(portal_raw: dict) -> str | None:
 #  FILL FORM CELLS THE AUDIT DOESN'T READ (11/26 review, DDINS QA sheet)
 # ══════════════════════════════════════════════════════════════════════════════
 
+# Age limits the Jefferson sheet doesn't print but the form has (tracker
+# 12/17, App 442126: both blank). The website's "None" is 99, as the reader
+# gives D1354's. D4341's goes through the engine's tracker_1217.
+FORM_ONLY_SPEC = [
+    {"key": "d6010__age", "label": "D6010 · Age Limit", "kind": "agelimit", "section": "Coverage by CDT Code",
+     "portal": ("codefield", "age_limit", "D6010", "D6194"), "derived": True, "row_key": "d6010", "aspect": "age"},
+    {"key": "qrow__d4341_age", "label": "Scaling Root Planing · Age Limit", "kind": "agelimit",
+     "section": "Question rows", "portal": ("codefield", "age_limit", "D4341")},
+]
+
 _CALENDAR_RE = re.compile(r"\bcalendar\s+year\b", re.IGNORECASE)
 _FISCAL_RE = re.compile(r"\b(?:contract|benefit|plan|policy|fiscal)\s+year\b", re.IGNORECASE)
 
 
 def _plan_type(raw: dict) -> str | None:
-    """The member's plan ("Delta Dental PPO") → PPO. Other products are left to the user."""
+    """
+    The member's plan ("Delta Dental PPO") → PPO, and "DPO", Delta Dental's name
+    for its PPO in Texas (user 12/22). Other products are left to the user.
+    """
     plans = [str((raw.get("primary_patient") or {}).get("plan") or "")]
     plans += [str(m.get("plan") or "") for m in ((raw.get("tabs") or {}).get("family_members") or [])
               if isinstance(m, dict)]
-    return "PPO" if any(re.search(r"\bPPO\b", p, re.IGNORECASE) for p in plans) else None
+    return "PPO" if any(re.search(r"\b(?:PPO|DPO)\b", p, re.IGNORECASE) for p in plans) else None
 
 
 def _calendar_or_fiscal(raw: dict) -> str | None:
@@ -134,7 +147,13 @@ def _ortho_covered(values: dict) -> bool | None:
 
 
 def _ortho_maximum_type(raw: dict) -> str | None:
-    """A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly."""
+    """
+    A maximum listing Orthodontics: "Lifetime …" → Lifetime, any other → Yearly.
+    The plan's calendar maximum often lists every treatment type, Orthodontics
+    included, above the lifetime orthodontic maximum: a lifetime row wins
+    (Smile's 12/08 rule, here since 12/24).
+    """
+    kinds = []
     for row in ((raw.get("tabs") or {}).get("overview") or {}).get("maximums") or []:
         if not isinstance(row, dict):
             continue
@@ -143,8 +162,10 @@ def _ortho_maximum_type(raw: dict) -> str | None:
         m = re.search(r"\d[\d,]*(?:\.\d+)?", str(row.get("amount") or ""))
         if not m or float(m.group().replace(",", "")) <= 0:
             continue
-        return "Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly"
-    return None
+        kinds.append("Lifetime" if "lifetime" in str(row.get("type") or "").lower() else "Yearly")
+    if not kinds:
+        return None
+    return "Lifetime" if "Lifetime" in kinds else "Yearly"
 
 
 def _ortho_payment_timing(raw: dict) -> str | None:
@@ -197,6 +218,47 @@ def _findings_1203(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _no_annual_maximum(raw: dict) -> bool:
+    """
+    True when the Overview lists no annual maximum: its Maximums table was
+    read, the tab had loaded (a maximum, deductible or benefits row is there),
+    and no maximum other than a lifetime one is listed (the records the audit
+    takes the yearly maximum from). A tab that came back empty says nothing.
+    """
+    overview = (raw.get("tabs") or {}).get("overview") or {}
+    maximums = overview.get("maximums")
+    if not isinstance(maximums, list):
+        return False
+    if not any(overview.get(k) for k in ("maximums", "deductibles", "benefits_overview")):
+        return False
+    return not any(isinstance(r, dict) and "maximum" in str(r.get("type") or "").lower()
+                   and "lifetime" not in str(r.get("type") or "").lower() for r in maximums)
+
+
+def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
+    """
+    A plan with no annual maximum (user 12/11, appt 369082: left blank): Yearly
+    Max 99999, Yearly Max Used 0 (nothing is used against a maximum the plan
+    doesn't have) and Preventative Included in Yearly Max No, as MetLife's
+    12/02 / 12/07 rule. Fill Form only; the audit is unchanged. Smile's rule,
+    on every client since 12/16 (user).
+    """
+    from ...prefill import GRID_QUESTIONS
+    if "yearly_max" in values or not _no_annual_maximum(raw):
+        return []
+    out = [{"name": "insuranceDetails.yearlyMaxAmount", "value": "99999", "level": "plan",
+            "source": "overview.maximums (no annual maximum)", "label": "Yearly Max($)"}]
+    if "yearly_max_paid" not in values:
+        out.append({"name": "benefitsInfo.yearlyMaxUsed", "value": "0", "level": "appointment",
+                    "source": "overview.maximums (no annual maximum)", "label": "Yearly Max Used"})
+    question = GRID_QUESTIONS.get("prev_in_max")      # not every form has it
+    if question and "prev_in_max" not in values:
+        out.append({"question": question, "value": "No", "level": "plan",
+                    "source": "overview.maximums (no annual maximum)",
+                    "label": "Preventative Included in Yearly Max?"})
+    return out
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
@@ -204,7 +266,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     timing and D4341 Quads (12/03).
     """
     raw = values.get("_raw") or {}
-    out = []
+    out = _no_annual_maximum_fields(raw, values)
     plan_type = _plan_type(raw)
     if plan_type:
         out.append({"name": "insuranceDetails.planType", "value": plan_type, "level": "plan",
@@ -215,7 +277,36 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "source": "benefits_search limitations", "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    out += _fill_report_1214(raw, values)
+    from ...prefill import tracker_1217
+    out += tracker_1217(values)
     return out
+
+
+def bpo_blanks(fields: list, grid: list, questions: list, values: dict):
+    """Jefferson DD INS tracker blanks (12/21, App 442126)."""
+    dropped = []
+    blank_codes = {"D2391", "D2392", "D2393", "D2394"}
+    out_grid = []
+    for item in grid:
+        code = str(item.get("code") or "").upper()
+        column = str(item.get("column") or "")
+        if code in blank_codes or (code == "D6010" and column == "ageLimit") or (
+                code == "D4341" and column in ("quads", "ageLimit")):
+            dropped.append({"item": f"{code} {column}", "value": item.get("value"),
+                            "why": "left blank (Jefferson DD INS tracker 12/21)"})
+        else:
+            out_grid.append(item)
+
+    out_questions = []
+    blank_questions = {"Pre-MolarsCovered?"}
+    for item in questions:
+        if item.get("question") in blank_questions:
+            dropped.append({"item": item.get("question"), "value": item.get("value"),
+                            "why": "left blank (Jefferson DD INS tracker 12/21)"})
+        else:
+            out_questions.append(item)
+    return fields, out_grid, out_questions, dropped
 
 
 def _parse_date(text) -> date | None:
@@ -270,3 +361,176 @@ def waiting_periods(view: dict) -> list[dict]:
 # covered keeps Frequency NC and Percentage 0, as every other code (AI
 # Extension Findings 12/03, Apps 363880 / 353217 / 351299; user 12/03). This
 # replaces 11/26's blank Percentage, so the 11/26 `adjust_grid` hook is gone.
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  JEFFERSON DD INS FILL REPORT, 12/14 (appointment 427495, a Dependent)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Fields the live form left blank although the export states them. Fill Form
+# only: the audit reads none of these, and its readers are left as they are.
+
+# A code Delta answers "N/A" with a limitation saying it is never paid on its
+# own: "The post-operative visit is included in the fee for the completed
+# service" (D0171), "considered included in overall patient management"
+# (D9311), "not separately payable" (D9932–D9935), and "it is not a benefit of
+# the member's plan" with another code's benefit applied where the reader has
+# no substitute for it (D2520's amalgam benefit). The user (12/14): Not
+# Covered, D2520 0. The audit's reader leaves these blank (no level, and none
+# of its own "not a benefit of most Delta Dental plans" wordings).
+# Only these wordings: "included in the fee for the restoration" when done on
+# the same tooth and date (D1354), for another surgery on the same day
+# (D7410), or for D0145 under age three (D0601) is a condition, not a refusal.
+_NOT_PAYABLE_RE = re.compile(
+    r"included\s+in\s+the\s+fee\s+for\s+the\s+completed\s+service"
+    r"|included\s+in\s+overall\s+patient\s+management|not\s+separately\s+payable"
+    r"|not\s+a\s+benefit\s+of\s+the\s+member'?s\s+plan", re.IGNORECASE)
+# A row that states a limit is a benefit, whatever else it says (a
+# gingivectomy row: "limited to once within a 3 year period. Gingivectomy …
+# is included in the fee for the restoration").
+_STATED_LIMIT_RE = re.compile(r"\blimited\s+to\b", re.IGNORECASE)
+# Marks a recast entry, for form_only's Frequency NC below.
+_NOT_PAYABLE_MARK = "fill_form_not_payable"
+
+
+def _limitation(entry) -> str:
+    return " ".join(str(r.get("limitation") or "") for r in (entry or {}).get("rows") or []
+                    if isinstance(r, dict))
+
+
+def _not_payable(entry: dict) -> bool:
+    from ...portals.delta_dental import _DD_ALTERNATE_FOR
+    if str(entry.get("benefit_level") or "").strip().upper() not in ("N/A", "NA", ""):
+        return False
+    # D2391–D2394 are paid at their amalgam's level, which the reader fills in.
+    if str(entry.get("code") or "").upper().strip() in _DD_ALTERNATE_FOR:
+        return False
+    text = _limitation(entry)
+    return bool(_NOT_PAYABLE_RE.search(text)) and not _STATED_LIMIT_RE.search(text)
+
+
+def prefill_export(portal_raw: dict) -> dict:
+    """
+    The export with each never-paid-on-its-own "N/A" code (above) at 0%, so
+    the Fill Form reads it as Not Covered: Percentage 0, History NH and, where
+    the row has one, Covered No. Frequency NC is form_only's.
+    """
+    tabs = portal_raw.get("tabs") if isinstance(portal_raw, dict) else None
+    if not isinstance(tabs, dict) or not isinstance(tabs.get("benefits_search"), list):
+        return portal_raw
+    rows, changed = [], False
+    for entry in tabs["benefits_search"]:
+        if isinstance(entry, dict) and _not_payable(entry):
+            entry = {**entry, "benefit_level": "0%", _NOT_PAYABLE_MARK: True}
+            changed = True
+        rows.append(entry)
+    return {**portal_raw, "tabs": {**tabs, "benefits_search": rows}} if changed else portal_raw
+
+
+def _pct_stated(value) -> bool | None:
+    """True above 0%, False at 0 / Not Covered, None when the portal states nothing."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return _covered(text)
+
+
+def _amount(value) -> float:
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", str(value or ""))
+    return float(m.group().replace(",", "")) if m else 0.0
+
+
+# "two of any oral evaluation procedure", "any two oral evaluation procedures",
+# "one of any oral evaluation procedure": one limit for every exam.
+_ANY_EXAM_RE = re.compile(r"\bany\s+(?:\w+\s+)?oral\s+evaluation", re.IGNORECASE)
+_PROBLEM_FOCUSED_RE = re.compile(r"problem[\s-]+focused", re.IGNORECASE)
+_SAME_DAY_EXT_RE = re.compile(r"not\s+a\s+benefit\s+in\s+conjunction\s+with\s+extractions?", re.IGNORECASE)
+
+
+def _fill_report_1214(raw: dict, values: dict) -> list[dict]:
+    """
+    The 12/14 DD INS fill report's blank fields:
+
+      * Frequency NC for the never-paid-on-its-own "N/A" codes (prefill_export).
+      * INS PLAN NAME: not sent since 12/17 (tracker: "better leave it blank").
+      * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: Delta states whether the
+        deductible applies code by code, for the plan's one deductible, so
+        where a family deductible is listed the family answers are the
+        individual ones (Star's reading on every Delta portal; DD MO 12/14).
+      * $/%: "%" (tracker 12/17: "By default keep %"; was "$").
+      * Does D0140 share Freq with Routine Exams?: D0140's limit counts "any
+        oral evaluation" → Yes; its own "problem focused evaluations" → No.
+      * D4910 shared freq with Prophy?: the prophylaxis limit's code list
+        ("for codes D1110, D1120, D4346, and D4355") names D4910 → Yes, does
+        not → No; else D4910's own list naming D1110.
+      * Pre-Molars Covered?: not sent since 12/17 (tracker: "leave it blank").
+      * D4266 / D4267 on the same day as extractions: "not a benefit in
+        conjunction with extractions" → No.
+      * Medical EOB required? (Oral Surgery): the "Removal of Impacted Teeth"
+        provision: claims go first to the dental plan → No, to the medical
+        plan → Yes.
+      * Adult Ortho Coverage: D8090 (adult comprehensive ortho) covered → Yes,
+        Not Covered → No.
+    """
+    from ...prefill import GRID_QUESTIONS, ORTHO_MAX_UNIT_FIELD, _JEFFERSON_CELLS
+
+    out = []
+
+    def field(name, value, level, source, label):
+        if value not in (None, ""):
+            out.append({"name": name, "value": value, "level": level, "source": source, "label": label})
+
+    def question(key, value, source, label):
+        if value and key not in values:
+            out.append({"question": GRID_QUESTIONS.get(key, key), "value": value, "level": "plan",
+                        "source": source, "label": label})
+
+    tabs = raw.get("tabs") or {}
+    entries = {str(e.get("code") or "").upper().strip(): e
+               for e in tabs.get("benefits_search") or [] if isinstance(e, dict)}
+
+    for code, entry in entries.items():
+        if entry.get(_NOT_PAYABLE_MARK) and (code, "frequency") in _JEFFERSON_CELLS:
+            out.append({"code": code, "column": "frequency", "value": "NC", "level": "plan",
+                        "source": f"{code} N/A, not paid on its own", "label": f"{code} Frequency"})
+
+    if _amount(values.get("family_ded")) > 0:
+        for key, name, label in (("ded_prev", "familyDeductibleAppliesPrev", "Family Preventative?"),
+                                 ("ded_diag", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            field(f"insuranceDetails.{name}",
+                  {"yes": "Yes", "no": "No"}.get(str(values.get(key) or "").strip().lower()),
+                  "plan", key, label)
+
+    field(ORTHO_MAX_UNIT_FIELD, "%", "plan", "default (tracker 12/17)", "$/% (ortho)")
+
+    if _pct_stated(values.get("d0140")):
+        text = _limitation(entries.get("D0140"))
+        share = "Yes" if _ANY_EXAM_RE.search(text) else "No" if _PROBLEM_FOCUSED_RE.search(text) else None
+        question("d0120_d0140_share_freq", share, "D0140 limitation", "Does D0140 share Freq with Routine Exams?")
+
+    if _pct_stated(values.get("d4910")):
+        prophy, perio = _limitation(entries.get("D1110")), _limitation(entries.get("D4910"))
+        listed = re.search(r"for\s+codes?\s+((?:D\d{4}[\s,]*(?:and\s+)?)+)", prophy, re.IGNORECASE)
+        own = set(re.findall(r"D\d{4}", perio, re.IGNORECASE))
+        share = ("Yes" if "D4910" in listed.group(1).upper() else "No") if listed else \
+                (("Yes" if "D1110" in own else "No") if own else None)
+        question("prophy_perio_share_freq", share, "D1110 / D4910 limitation", "D4910 shared freq with Prophy?")
+
+    for code, key in (("D4266", "d4266_same_day_ext"), ("D4267", "d4267_same_day_ext")):
+        if _pct_stated(values.get(code.lower())) and _SAME_DAY_EXT_RE.search(_limitation(entries.get(code))):
+            question(key, "No", f"{code} limitation", f"{code} same day as extractions?")
+
+    provisions = tabs.get("plan_provisions") or []
+    for row in (provisions.get("rows") if isinstance(provisions, dict) else provisions) or []:
+        if not isinstance(row, dict) or "impacted" not in str(row.get("provision_name") or "").lower():
+            continue
+        text = str(row.get("description") or "")
+        eob = ("Yes" if re.search(r"submitted\s+to\s+your\s+medical\s+plan", text, re.IGNORECASE)
+               else "No" if re.search(r"submitted\s+to\s+your\s+dental\s+plan", text, re.IGNORECASE) else None)
+        question("MedicalEOBrequired?", eob, "plan_provisions (Removal of Impacted Teeth)", "Medical EOB required?")
+        break
+
+    adult = _pct_stated(values.get("d8090"))
+    if adult is not None:
+        question("adult_ortho_coverage", "Yes" if adult else "No", "D8090 coverage", "Adult Ortho Coverage")
+    return out

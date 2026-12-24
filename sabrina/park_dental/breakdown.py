@@ -23,6 +23,11 @@ from .portals.cigna import (_apply_cigna_output_rules, _cigna_frequency_is_unava
                             _is_cigna_portal, _normalize_cigna_portal)
 from .portals.delta_dental import (_apply_dd_output_rules, _is_dd_portal,
                                    _normalize_dd_portal)
+from .portals.delta_dental_nj import (_apply_dd_nj_output_rules, _is_dd_nj_portal,
+                                      _normalize_dd_nj_portal)
+from .portals.delta_mo import (_apply_dd_mo_output_rules, _is_dd_mo_portal,
+                               _normalize_dd_mo_portal)
+from .portals.delta_dental_ri import (_is_ddri_portal, _normalize_ddri_portal)
 from .portals.metlife import _extract_metlife_ortho_age_limit
 
 
@@ -348,11 +353,9 @@ def _rule_alternate_benefit_downgrades(provisions: list) -> dict:
 #  BUG-FIXED HELPERS  (waiting period, applies_to, pre_auth)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_CARRIER_PRE_AUTH = {
-    'metlife': 'Recommended-300',
-    'cigna':   'Recommended-300',
-    'delta':   'Recommended-300',
-}
+# Park Place: none. Smile's fixed per-carrier answer ("Recommended-300") is not
+# the portal's word.
+_CARRIER_PRE_AUTH: dict = {}
 
 
 def _clean_phone(phone):
@@ -560,7 +563,7 @@ def _extract_dependent_age_limit(provisions):
         m = re.search(r'(?:child\s*:?\s*)?(\d+)', str(p.get('value', '')), re.IGNORECASE)
         if m:
             return m.group(1)
-    return 'NAL'
+    return ''      # Park Place: not stated → blank (Smile wrote NAL)
 
 
 def _procedure_benefit_pct(procs, *codes):
@@ -577,6 +580,14 @@ def _procedure_benefit_pct(procs, *codes):
             except ValueError:
                 return f"{m.group(1)}%"
     return ''
+
+
+def _toolkit_code_pct(procs, code):
+    value = str(((procs or {}).get(code) or {}).get('benefit_level') or '').strip()
+    if value.upper() in ('NOT COVERED', 'NC', 'N/C'):
+        return '0%'
+    m = re.search(r'(\d+(?:\.\d+)?)\s*%?', value)
+    return f"{float(m.group(1)):g}%" if m else ''
 
 
 def _covered_pct_max(services, *category_hints):
@@ -653,13 +664,14 @@ def _family_deductible_v2(
     if fam_dollar and fam_dollar != '—':
         return fam_dollar
 
-    # Case 2: no family value in plan — business fallback is 3 × individual.
+    # Case 2: no family value in plan. Blank (Smile's business fallback was
+    # 3 x individual), except MetLife since 12/17 (user: every MetLife rule as
+    # Smile Partners), where the caller asks for Smile's 3 x individual.
     if not derive_missing:
-        return '—'
+        return ""
     m = re.search(r'([\d,.]+)', str(indiv_total_raw))
     if not m:
         return _dollar(indiv_total_raw, default='—')
-
     indiv_val = float(m.group(1).replace(',', ''))
     return f"{indiv_val * 3:,.2f}"
 
@@ -702,12 +714,30 @@ def _extract(portal_raw, denticon_raw):
             normalized,
         )
 
+    if _is_dd_nj_portal(portal_raw):
+        normalized = _normalize_dd_nj_portal(portal_raw)
+        return _apply_dd_nj_output_rules(
+            _extract(normalized, denticon_raw),
+            normalized,
+        )
+
     if _is_dd_portal(portal_raw):
         normalized = _normalize_dd_portal(portal_raw)
         return _apply_dd_output_rules(
             _extract(normalized, denticon_raw),
             normalized,
         )
+
+    if _is_dd_mo_portal(portal_raw):
+        normalized = _normalize_dd_mo_portal(portal_raw)
+        return _apply_dd_mo_output_rules(
+            _extract(normalized, denticon_raw),
+            normalized,
+        )
+
+    if _is_ddri_portal(portal_raw) and not portal_raw.get("_ddri"):
+        normalized = _normalize_ddri_portal(portal_raw)
+        return _extract(normalized, denticon_raw)
 
     carrier = (
         portal_raw.get('carrier_information') or
@@ -932,7 +962,7 @@ def _extract(portal_raw, denticon_raw):
         fam_total_raw   = _g(dfam, 'total', default=''),
         indiv_total_raw = _g(dind, 'total', default=''),
         relationship    = relationship,
-        derive_missing  = not is_toolkit,
+        derive_missing  = is_metlife,      # 3 x individual on MetLife only (12/17)
     )
 
     # MetLife top category percentages should represent the actual category
@@ -944,7 +974,10 @@ def _extract(portal_raw, denticon_raw):
             or _covered_pct(svcs, 'PREVENTIVE')
         )
         pct_basic = (
-            _procedure_benefit_pct(procs, 'D2140', 'D2331', 'D4341', 'D3310')
+            # D2160 first: the form's row is BASIC(D2160)%, and MetLife often pays
+            # fillings above perio/endo (80% vs D4341/D3310 50%, BPO appts 386604 /
+            # 377032, 12/21). Most crawls don't search D2140/D2331 at all.
+            _procedure_benefit_pct(procs, 'D2160', 'D2140', 'D2331', 'D4341', 'D3310')
             or _covered_pct_max(svcs, 'RESTORATIVE')
             or _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
         )
@@ -954,6 +987,11 @@ def _extract(portal_raw, denticon_raw):
             or _covered_pct(svcs, 'PROSTHODONTICS', 'IMPLANT')
         )
         metlife_ortho_age = _extract_metlife_ortho_age_limit(provisions)
+    elif is_toolkit:
+        pct_prev = _toolkit_code_pct(procs, 'D0120')
+        pct_basic = _toolkit_code_pct(procs, 'D2160')
+        pct_major = _toolkit_code_pct(procs, 'D2740')
+        metlife_ortho_age = ''
     else:
         pct_prev = _covered_pct(svcs, 'PREVENTIVE')
         pct_basic = _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
@@ -1050,6 +1088,10 @@ def _extract(portal_raw, denticon_raw):
         'pre_auth':      pre_auth_val,
 
         'dep_age_limit': _extract_dependent_age_limit(provisions),
+        # No ortho deductible stated → 0.00, as Smile's (user 12/24, as Willis 12/23, Park Place fill
+        # reports: unstated ortho amounts 0 like Smile, every carrier, as
+        # Marquee / Eastern 12/22; MetLife since 12/17). A Toolkit export that can't show one
+        # stays blank, as on Smile.
         'ortho_ded': (
             '—' if is_toolkit and not toolkit_meta.get('ortho_deductible_available') else '0.00'
         ),
@@ -1103,7 +1145,9 @@ def _finalize_shared_output(data):
     for key in _FINANCIAL_OUTPUT_KEYS:
         value = str(data.get(key) or '').strip()
         if value.lower() in ('', '-', '—', 'n/a', 'na', 'none'):
-            data[key] = '0.00'
+            # Park Place: an amount the portal doesn't give stays blank
+            # (Smile's shared output default wrote 0.00).
+            data[key] = ''
             continue
         match = re.search(r'\$?\s*([\d,]+(?:\.\d+)?)', value)
         if match:
@@ -1126,18 +1170,16 @@ def _finalize_shared_output(data):
     # All carriers: an active/unknown term date is intentionally blank.
     data['term_date'] = _blank_present_end_date(data.get('term_date'))
 
+    # Park Place: a Waiting Period the portal doesn't state stays blank
+    # (Smile's shared rule wrote No / 0 months).
     if str(data.get('waiting_period') or '').strip().lower() in (
         '', '-', '—', 'n/a', 'na', 'none'
     ):
-        data['waiting_period'] = 'No'
-        data['waiting_period_mo'] = '0'
+        data['waiting_period'] = ''
+        data['waiting_period_mo'] = ''
         data['applies_to'] = ''
     elif str(data.get('waiting_period')).strip().lower() == 'no':
         data['waiting_period'] = 'No'
-        if str(data.get('waiting_period_mo') or '').strip().lower() in (
-            '', '-', '—', 'n/a', 'na', 'none'
-        ):
-            data['waiting_period_mo'] = '0'
 
     dep_age_raw = str(data.get('dep_age_limit') or '').strip()
     dep_age_normalized = dep_age_raw.lower()
@@ -1149,9 +1191,9 @@ def _finalize_shared_output(data):
         )
         or (dep_age_number and dep_age_number.group(1) in ('99', '999'))
     ):
-        # Shared business rule for every carrier: no real dependent-age
-        # limit (including sentinel 99/999) is displayed as NAL.
-        data['dep_age_limit'] = 'NAL'
+        # Park Place: no age the portal states → blank (Smile's shared
+        # business rule displayed NAL, and 99/999 as NAL).
+        data['dep_age_limit'] = ''
 
     if str(data.get('molars_only_sealants') or '').strip().lower() in (
         '-', '—', 'n/a', 'na', 'none'

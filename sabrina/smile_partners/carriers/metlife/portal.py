@@ -103,48 +103,31 @@ def _lifetime_unread(lifetime) -> bool:
                for k in ("total", "used", "remaining"))
 
 
-def _financials_network_cells(ml: dict) -> tuple[str, ...]:
-    """
-    The Covered Services column for the network the Maximums cards were read
-    for (the extension sets "Show Benefit Maximums & Deductibles for" to the
-    provider's network and records it as `financials_network`); both columns
-    when the export does not say.
-    """
-    network = str(ml.get("financials_network") or "").lower()
-    if re.search(r"\bout[\s-]*of[\s-]*network", network):
-        return ("out_of_network",)
-    if re.search(r"\bin[\s-]*network", network):
-        return ("in_network",)
-    return ("in_network", "out_of_network")
-
-
 def _no_deductible_plan(ml: dict) -> bool:
     """
     The plan has no deductible on the network the cards were read for:
     Maximums shows no Individual or Family card while another card on the tab
-    states an amount (so the cards were read), and every Covered Services row
-    says "Deductible Applies : No" for that network. A row worded "Deductible
-    Applies : <services>" means a deductible applies to those.
-
-    Only that network's column counts (BPO 12/07, "no used amount for
-    Deductibles, AI left blank instead of 0"): many plans have no in-network
-    deductible but one out of network, and their In-Network cards show none
-    (scrapes 942 / 1404: every in-network row "No", out-of-network "Yes").
+    states an amount (so the cards were read).
 
     The other card is the Annual one, or the orthodontic Lifetime card for a
     plan with no annual maximum (BPO 12/07, appointment 324361, scrape 1789:
     federal plan, In-Network cards show only Ortho $3,000; the met amounts
     were left blank). The scraper's 0.0 Lifetime stand-in is no card.
+
+    The Maximums cards decide, not Covered Services' "Deductible Applies"
+    flags (BPO 12/15, appointment 376407, New Plan: "missed updating 0 in the
+    Used Amount field for Deductibles when the plan has no deductible").
+    MetLife prints "Deductible Applies : Yes" on restorative and major rows of
+    plans whose cards show no deductible (scrapes 3833 / 3839 / 3856 / 4269,
+    annual maximum read, $958.60 used on 3833). No stored member has a
+    deductible card on one scrape and none on another for the same network,
+    so a missing card is not a page that hadn't loaded. Until 12/15 every row
+    of that network had to say "No" (BPO 12/07, scrapes 942 / 1404).
     """
     fin = ml.get("financials") or {}
     if not (_card_unread(fin.get("deductible_ind")) and _card_unread(fin.get("deductible_fam"))):
         return False
-    if not any(_card_has_amount(fin.get(k)) for k in ("annual_max", "ortho_lifetime")):
-        return False
-    cells = " ".join(str(row.get(k) or "") for row in (ml.get("covered_services") or [])
-                     if isinstance(row, dict) for k in _financials_network_cells(ml))
-    stated = re.findall(r"deductible\s+applies\s*:\s*(\w+)", cells, re.IGNORECASE)
-    return bool(stated) and all(s.lower() == "no" for s in stated)
+    return any(_card_has_amount(fin.get(k)) for k in ("annual_max", "ortho_lifetime"))
 
 
 def _financials_for_sheet(portal_raw: dict) -> dict | None:
@@ -186,7 +169,9 @@ def _portal_for_sheet(portal_raw: dict, sab_fields: dict) -> dict:
       network the Maximums cards were read for: no in-network deductible
       reads $0 on In-Network cards, even where one applies out of network,
       and on a plan with no annual maximum too when the Ortho Lifetime card
-      shows the tab was read (12/07, appointment 324361).
+      shows the tab was read (12/07, appointment 324361). Since 12/15 the
+      cards alone decide, whatever Covered Services' "Deductible Applies"
+      flags say (appointment 376407).
     · When the plan covers orthodontics but the scraper found no Lifetime card,
       its 0.0 stand-in is not read as a $0 ortho maximum and $0 used: both are
       left unstated (BPO QA 11/25, appointments 332163 / 330388).
