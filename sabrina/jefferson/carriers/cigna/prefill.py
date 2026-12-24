@@ -372,8 +372,6 @@ _BLANK_CELLS = {
     ("SubscriberAgeLimit?", "covered"),
     ("D4266", "covered"), ("D4267", "covered"), ("D7953", "covered"),
 }
-# Age cells where Cigna's "Exclude after age N" fills N + 1 (user 12/24).
-_NEXT_AGE_CODES = ("D1206", "D1208", "D1351")
 _BLANK_ROWS = ("D0351", "D2391", "D2392", "D2393", "D2394", "BOT-CDQ-024", "WaitingPeriod:")
 _ORTHO_AGE_ROWS = ("DependentAgeLimit?", "SubscriberAgeLimit?")
 
@@ -431,16 +429,9 @@ def bpo_blanks(fields: list, grid: list, questions: list, values: dict) -> tuple
     # D4910's Yes/No was answered here from D4910's / D4341's % (user 12/22);
     # blank since BPO 12/24 (_BLANK_CELLS).
 
-    # "Exclude after age N" → N + 1 (user 12/24): fluoride D1206 / D1208
-    # ("Exclude after age 18" → 19) and sealant D1351 (13 → 14), as Star's
-    # sealant. Other wordings, a plain number and the 99 default are kept.
-    for i, g in enumerate(out_grid):
-        if g["code"] in _NEXT_AGE_CODES and g["column"] == "ageLimit":
-            m = re.search(r"exclude[sd]?\s+after\s+age\s+(\d{1,3})",
-                          str(values.get(f'{g["code"].lower()}__age') or ""), re.IGNORECASE)
-            if m and str(g.get("value")) == m.group(1):
-                out_grid[i] = dict(g, value=str(int(m.group(1)) + 1),
-                                   source=f'{g.get("source")} (Exclude after age {m.group(1)} → next age)')
+    # Fluoride D1206 / D1208 and sealant D1351 keep the stated age: "Exclude
+    # after age 18" → 18, 13 → 13 (user 12/24: N + 1 is Star Cigna's rule
+    # only; Jefferson's N + 1 of earlier that day is undone).
 
     d2740_nc = any(g["code"] == "D2740" and g["column"] == "frequency" and g.get("value") == "NC" for g in grid) \
         or any(g["code"] == "D2740" and g["column"] == "percentage" and str(g.get("value")) in ("0", "0%")

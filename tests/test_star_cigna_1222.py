@@ -110,7 +110,8 @@ check("D1208 covered, no age → 99", g.get(("D1208", "ageLimit")), "99")
 check("D1206 (reads D1208) covered, no age → 99", g.get(("D1206", "ageLimit")), "99")
 _stated = export()
 _stated["procedures"]["results"][3]["api_details"]["age_limit"] = "Exclude after age 16"
-check("a stated age is kept (16)", fill(_stated)[1].get(("D1208", "ageLimit")), "16")
+# Star Cigna fills the next age since user 12/24: "Exclude after age 16" → 17.
+check("a stated 'Exclude after age 16' → 17 (next age)", fill(_stated)[1].get(("D1208", "ageLimit")), "17")
 _nc = export()
 _nc["procedures"]["results"] = [p for p in _nc["procedures"]["results"] if p["procedure_code"] != "D1351"]
 _nc["procedures"]["results"].append(proc("D1351", True, "0%", "Once Per 36 Consecutive Months"))
