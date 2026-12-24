@@ -53,7 +53,7 @@ CLIENTS = {
     27: ("Park Place Dental", ["Park Dental"], "park_dental"),
     2:  ("Absolute Dental", ["Absolute Dental"], None),
     7:  ("Affinity", ["Affinity Dental"], "affinity"),
-    10: ("Plum Dental", ["Plum Dental"], None),
+    10: ("Plum Dental", ["Plum Dental"], "plum"),
     12: ("Marquee Dental", ["Marquee Dental"], "marquee"),
     15: ("Beacon Dental", ["Beacon Dental"], "beacon"),
     16: ("Pearl Street Dental Partners", ["Pearl Street Dental"], "pearl_street"),

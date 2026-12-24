@@ -1,0 +1,234 @@
+kind	name	column	label
+field	demographic.officeName		OFFICE
+field	demographic.street1		OFFICE ADDRESS
+field	demographic.street2		OFFICE
+field	demographic.city		OFFICE
+field	demographic.state		OFFICE
+field	demographic.zip		Demographic - ZIP
+field	demographic.providerFirstName		VALID FOR DR
+field	demographic.providerLastName		OFFICE
+field	demographic.apptDate		
+field	demographic.providerNpi		PROVIDER NPI
+field	demographic.speciality		PROVIDER SPECIALTY
+field	demographic.appointmentNote		APPOINTMENT NOTE
+field	demographic.patientFirstName		PATIENT FIRST NAME
+field	demographic.patientLastName		PATIENT LAST NAME
+field	demographic.patientDOB		
+field	demographic.relationToInsured		RELATION TO INSURED *
+field	demographic.patientAddressline1		PATIENT STREET
+field	demographic.patientAddressline2		PATIENT STREET2
+field	demographic.patientCity		PATIENT CITY
+field	demographic.patientState		PATIENT STATE
+field	demographic.patientZip		PATIENT ZIP
+field	demographic.patientPhone		PATIENT PHONE
+field	demographic.insuredFirstName		INSURED FIRST NAME
+field	demographic.insuredLastName		INSURED LAST NAME
+field	demographic.insuredDob		
+field	demographic.memberId		MEMBER#
+field	demographic.ssn		SSN#
+field	insuranceDetails.planMonth		PLAN START MONTH *
+field	insuranceDetails.planType		PLAN TYPE
+field	insuranceDetails.calendarorfiscal		CALENDAR/FISCAL YEAR
+field	insuranceDetails.carrierName		Dental Exchange Payer Name *
+field	PMSPayerName		PMS Payer Name *
+field	insuranceDetails.payerId		INS E-CLAIM PAYER ID *
+field	insuranceDetails.street1		STREET1
+field	insuranceDetails.street2		STREET2
+field	insuranceDetails.city		CITY
+field	insuranceDetails.state		STATE
+field	insuranceDetails.zip		Insurance Details - ZIP
+field	insuranceDetails.phone		INS PHONE# *
+field	insuranceDetails.employerGroupName		INS PLAN NAME *
+field	insuranceDetails.groupName		INS GROUP NAME *
+field	insuranceDetails.groupNumber		INS GROUP NUMBER *
+field	feeschedulename		INS FEE SCHEDULE *
+field	insuranceDetails.individualDeductible		INDIVIDUAL DEDUCTIBLE:$ *
+field	insuranceDetails.familyDeductible		FAMILY DEDUCTIBLE:$ *
+field	insuranceDetails.yearlyMaxAmount		YEARLY MAX:$ *
+field	insuranceDetails.familyMaxAmount		FAMILY MAX:$ *
+field	insuranceDetails.network		IN OR OON *
+field	insuranceDetails.coordinationOfBenefits		COORDINATION OF BENEFITS *
+field	insuranceDetails.preAuthRequiredAmount		PRE-AUTHORIZE OVER:$ *
+field	insuranceDetails.orthoAmountFlag		$/%
+field	insuranceDetails.individualDeductibleAppliesPrev		IND PREVENTATIVE?
+field	insuranceDetails.individualDeductibleAppliesDiag		IND DIAGNOSTIC?
+field	insuranceDetails.familyDeductibleAppliesPrev		FAMILY PREVENTATIVE?
+field	insuranceDetails.familyDeductibleAppliesDiag		FAMILY DIAGNOSTIC?
+field	insuranceDetails.preventive		PREVENTIVE(D0120)% *
+field	insuranceDetails.basic		BASIC(D2160)% *
+field	insuranceDetails.major		MAJOR(D2740)% *
+field	insuranceDetails.waitingPeriodFlag		IS THERE A WAITING PERIOD
+field	insuranceDetails.majorProcedureWaitingPeriod		PERIOD
+field	insuranceDetails.periodDetail		--Select--
+field	insuranceDetails.appliesTo		APPLIES TO
+field	benefitsInfo.appointmentId		APPOINTMENT ID
+field	benefitsInfo.insurancePlanId		INSURANCE PLAN ID
+field	benefitsInfo.effectiveDate		
+field	benefitsInfo.expirationDate		
+field	benefitsInfo.individualDeductibleMet		INDIVIDUAL DEDUCTIBLE MET? *
+field	benefitsInfo.individualMetAmount		INDIVIDUAL MET AMOUNT: *
+field	benefitsInfo.familyDeductibleMet		FAMILY DEDUCTIBLE MET? *
+field	benefitsInfo.familyMetAmount		FAMILY MET AMOUNT *
+field	benefitsInfo.yearlyMaxUsed		YEARLY MAX USED *
+field	benefitsInfo.familyMaxUsed		FAMILY MAX USED *
+field	benefitsInfo.orthoDedMetAmount		ORTHO DED MET AMOUNT *
+field	benefitsInfo.orthoUsedAmount		ORTHO USED AMOUNT *
+field	benefitsInfo.orthoMaximumAmount		LIFETIME MAXIMUM $ *
+field	eligibilityNotes		* ELIGIBILITY NOTES:
+field	noteInfo.isCall		Call
+field	noteInfo.isFax		FAX
+field	noteInfo.isOnline		Online
+field	noteInfo.eligibilityResult		MODE OF VERIFICATION:*
+grid	Preventative	amount	Preventative
+grid	Basic	amount	Basic
+grid	Major	amount	Major
+grid	IsreferralrequiredfromDentist?	covered	Is referral required from Dentist?
+grid	IsreferralrequiredfromDentist?	history	Is referral required from Dentist?
+grid	IsthereanyMissingToothClause?	covered	Is there any Missing Tooth Clause?
+grid	IsthereanyMissingToothClause?	history	Is there any Missing Tooth Clause?
+grid	AreyouPrimary?	covered	Are you Primary?
+grid	AreyouPrimary?	history	Are you Primary?
+grid	DoyourequireMedicalDenial?	covered	Do you require Medical Denial?
+grid	X-Rayrequiredw/Claims?	covered	X-Ray required w/Claims?
+grid	ValidStudentStatusonFile?	covered	Valid Student Status on File?
+grid	IfbotharePrimary,whodowefiletofirst?	history	If both are Primary, who do we file to first?
+grid	GeneralAnesthesiaCoveredbySergoen?	covered	General Anesthesia Covered by Sergoen?
+grid	CanCNSbedonesamedayassurgery	covered	Can CNS be done same day as surgery
+grid	Anesthesiologist?	covered	Anesthesiologist?
+grid	Ifthisisadiscountplan,dowestillfileaclaim?	covered	If this is a discount plan, do we still file a claim?
+grid	Reference	history	Reference
+grid	Spoketo	history	Spoke to
+grid	AnyLimitsregardingGenAnesth,specificallywithSingleExt?	history	Any Limits regarding Gen Anesth, specifically with Single Ext?
+grid	D0140	covered	D0140
+grid	D0140	frequency	D0140
+grid	D0140	percentage	D0140
+grid	D0140	ded	D0140
+grid	D0140	amount	D0140
+grid	D0140	history	D0140
+grid	D0330	covered	D0330
+grid	D0330	frequency	D0330
+grid	D0330	percentage	D0330
+grid	D0330	ded	D0330
+grid	D0330	amount	D0330
+grid	D0330	history	D0330
+grid	D6010	covered	D6010
+grid	D6010	frequency	D6010
+grid	D6010	percentage	D6010
+grid	D6010	ded	D6010
+grid	D6010	amount	D6010
+grid	D6104	covered	D6104
+grid	D6104	frequency	D6104
+grid	D6104	percentage	D6104
+grid	D6104	ded	D6104
+grid	D6104	amount	D6104
+grid	D7140	covered	D7140
+grid	D7140	frequency	D7140
+grid	D7140	percentage	D7140
+grid	D7140	ded	D7140
+grid	D7140	amount	D7140
+grid	D7210	covered	D7210
+grid	D7210	frequency	D7210
+grid	D7210	percentage	D7210
+grid	D7210	ded	D7210
+grid	D7210	amount	D7210
+grid	D7220	covered	D7220
+grid	D7220	frequency	D7220
+grid	D7220	percentage	D7220
+grid	D7220	ded	D7220
+grid	D7220	amount	D7220
+grid	D7230	covered	D7230
+grid	D7230	frequency	D7230
+grid	D7230	percentage	D7230
+grid	D7230	ded	D7230
+grid	D7230	amount	D7230
+grid	D7240	covered	D7240
+grid	D7240	frequency	D7240
+grid	D7240	percentage	D7240
+grid	D7240	ded	D7240
+grid	D7240	amount	D7240
+grid	D7241	covered	D7241
+grid	D7241	frequency	D7241
+grid	D7241	percentage	D7241
+grid	D7241	ded	D7241
+grid	D7241	amount	D7241
+grid	D7250	covered	D7250
+grid	D7250	frequency	D7250
+grid	D7250	percentage	D7250
+grid	D7250	ded	D7250
+grid	D7250	amount	D7250
+grid	D7251	covered	D7251
+grid	D7251	frequency	D7251
+grid	D7251	percentage	D7251
+grid	D7251	ded	D7251
+grid	D7251	amount	D7251
+grid	D7280	covered	D7280
+grid	D7280	frequency	D7280
+grid	D7280	percentage	D7280
+grid	D7280	ded	D7280
+grid	D7280	amount	D7280
+grid	D7283	covered	D7283
+grid	D7283	frequency	D7283
+grid	D7283	percentage	D7283
+grid	D7283	ded	D7283
+grid	D7283	amount	D7283
+grid	D7310	covered	D7310
+grid	D7310	frequency	D7310
+grid	D7310	percentage	D7310
+grid	D7310	ded	D7310
+grid	D7310	amount	D7310
+grid	D7510	covered	D7510
+grid	D7510	frequency	D7510
+grid	D7510	percentage	D7510
+grid	D7510	ded	D7510
+grid	D7510	amount	D7510
+grid	D7952	covered	D7952
+grid	D7952	frequency	D7952
+grid	D7952	percentage	D7952
+grid	D7952	ded	D7952
+grid	D7952	amount	D7952
+grid	D7953	covered	D7953
+grid	D7953	frequency	D7953
+grid	D7953	percentage	D7953
+grid	D7953	ded	D7953
+grid	D7953	amount	D7953
+grid	D7956	covered	D7956
+grid	D7956	frequency	D7956
+grid	D7956	percentage	D7956
+grid	D7956	ded	D7956
+grid	D7956	amount	D7956
+grid	D9222	covered	D9222
+grid	D9222	frequency	D9222
+grid	D9222	percentage	D9222
+grid	D9222	ded	D9222
+grid	D9222	amount	D9222
+grid	D9223	covered	D9223
+grid	D9223	frequency	D9223
+grid	D9223	percentage	D9223
+grid	D9223	ded	D9223
+grid	D9223	amount	D9223
+grid	D0367	covered	D0367
+grid	D0367	frequency	D0367
+grid	D0367	percentage	D0367
+grid	D0367	ded	D0367
+grid	D0367	amount	D0367
+grid	D0380	covered	D0380
+grid	D0380	frequency	D0380
+grid	D0380	percentage	D0380
+grid	D0380	ded	D0380
+grid	D0380	amount	D0380
+grid	D9612	covered	D9612
+grid	D9612	frequency	D9612
+grid	D9612	percentage	D9612
+grid	D9612	ded	D9612
+grid	D9612	amount	D9612
+grid	D7922	covered	D7922
+grid	D7922	frequency	D7922
+grid	D7922	percentage	D7922
+grid	D7922	ded	D7922
+grid	D7922	amount	D7922
+grid	D7921	covered	D7921
+grid	D7921	frequency	D7921
+grid	D7921	percentage	D7921
+grid	D7921	ded	D7921
+grid	D7921	amount	D7921
+grid	WaitingPeriod:	covered	*

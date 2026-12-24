@@ -251,6 +251,16 @@ CLIENTS = {
         "sheet_type": ".xlsx",
         "sabrina_client_id": 15,
     },
+    "plum": {
+        "label":    "Plum Dental",
+        "system":   "Sabrina",
+        "package":  "sabrina.plum",
+        "hint":     "Portal export + Sabrina breakdown PDF",
+        # sabrina_prefill: sabrina/plum/prefill.py (12/23), from the "Plum
+        # Dental" tab and the live form.
+        "supports": {"sabrina_audit", "parse_pdf", "sabrina_prefill"},
+        "sabrina_client_id": 10,
+    },
 }
 
 # What each capability is called in an error the user will read.
