@@ -503,6 +503,7 @@ Source: "Sharing frequencies & Histories- Smile Partners.xlsx" (Saisanath, 12/02
 - **DD MO** (`portals/delta_mo.py` `_MO_SHARED_HISTORY`):
   - D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 share both ways.
   - **[12/04, Smile; every client since 12/16]** D1120 joins D1110 / D4910 (three ways), D1206 ↔ D1208 share, and D0272 → D0274. See the 12/04 and 12/16 sections.
+  - **[12/28, Smile]** D4342 → D4341, one way, is back. See "Smile DD MO: D4341's History takes D4342's dates".
   - Every other code keeps its own dates. Dropped: D1206 ↔ D1208, D4342 → D4341, the one-way D4910 → D1110, and pairs read from limitation wording ("also applies to", "shared with", "combined with"). Star had only the limitation-wording pairs; it now has the sheet's three.
   - The Fill Form's own D1110 / D4910 history step is gone, because the audit now shares them.
 - **DD INS** (`portals/delta_dental.py` `_DD_SHEET_HISTORY_FROM`):
@@ -1795,3 +1796,11 @@ User 12/28, from a list of what Smile's three Delta prefills do that the others 
 - Riccobene: only the two hints are added; values are unchanged.
 
 **Tests:** `tests/test_affinity_1228.py` (12 fail on master), `tests/test_riccobene_1228.py` (2 fail on master); `tests/test_affinity_1216.py` exempts CDQD774 from "every cell carries a label".
+
+# Smile DD MO: D4341's History takes D4342's dates [12/28]
+
+Source: Web Extension Tracker, Smile DDMO row 14 (a currently eligible patient with SRP in all four quadrants, all filed as D4342). User decision 12/28, Smile only. Tests: `tests/test_smile_ddmo_1228_srp_history.py`.
+
+- **Rule:** D4341's History is its own dates plus D4342's, newest first, one way (`_MO_HISTORY_FROM` in `sabrina/smile_partners/portals/delta_mo.py`). The form has one SRP row, D4341, and the team records those visits there. It was the 11/10 team rule; the 12/02 Sharing Histories sheet had dropped it.
+- **Audit and Fill Form** both follow it. NH still means nothing inside D4341's frequency window. The fill used to put NH over the team's dates on "Fill as Existing plan".
+- **Star, Jefferson and the other clients** keep D4341's own dates only.

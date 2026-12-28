@@ -60,6 +60,9 @@ def _mo_export_network(raw):
 # 12/04 (AI Extension Findings 12/03, rows 30 and 34; user decision, Smile
 # only): D1120 joins D1110 / D4910 as a three-way group, D1206 and D1208
 # share both ways, and D0272 dates reach D0274 one way.
+#
+# 12/28 (Web Extension Tracker, Smile DDMO; user decision, Smile only): D4342
+# dates reach D4341 one way again. The form has one SRP row, D4341.
 _MO_SHARED_HISTORY = (
     ('D0120', 'D0150'),
     ('D0210', 'D0330'),
@@ -69,6 +72,7 @@ _MO_SHARED_HISTORY = (
 # (code, the codes whose dates it also takes) — one way only.
 _MO_HISTORY_FROM = (
     ('D0274', ('D0272',)),
+    ('D4341', ('D4342',)),
 )
 
 
