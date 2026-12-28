@@ -7,6 +7,7 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....smile_delta_rules import no_tooth_replacement
 from ....toolkit_no_age import cells as _no_age_stated
 
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
@@ -254,6 +255,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _fluoride_no_age_limit(values)
     out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
     out += _student_age_cell(raw)
+    from ...prefill import FORM_QUESTIONS
+    # Smile's 12/21 rule, here since 12/28: No where the plan pays for no tooth
+    # replacement.
+    if no_tooth_replacement(view, values):
+        out.append({"question": FORM_QUESTIONS["missing_tooth"][0], "value": "No", "level": "plan",
+                    "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"})
     return out
 
 

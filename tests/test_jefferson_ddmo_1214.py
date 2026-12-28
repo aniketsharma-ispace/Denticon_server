@@ -9,7 +9,7 @@ data.
   * INS PLAN NAME from member_details.plan_name (sent with its form label).
   * FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers where a
     family deductible is listed.
-  * ORTHO USED AMOUNT 0, stated though the ortho maximum is blank.
+  * ORTHO USED AMOUNT 0, and the ortho maximum 0 when the table has none (12/28).
   * Is Orthodontics a Covered Benefit? from has_ortho; Adult Ortho Coverage
     and the Subscriber Age Limit? Yes/No from the ortho age.
   * Pre-Molars Covered? from D1351's limitation; the composite downgrade
@@ -119,8 +119,8 @@ del nofam["maximum_and_deductible"]["family_regular_deductible"]
 _, F2, _, _ = fill(nofam)
 check("…no family deductible listed: the family answers are left blank",
       [k for k in F2 if k.startswith("insuranceDetails.familyDeductibleApplies")], [])
-check("ORTHO USED AMOUNT 0, though the ortho maximum is blank",
-      (F["benefitsInfo.orthoUsedAmount"]["value"], "benefitsInfo.orthoMaximumAmount" in F), ("0", False))
+check("ORTHO USED AMOUNT 0, and the ortho maximum the table doesn't list 0 (user 12/28)",
+      (F["benefitsInfo.orthoUsedAmount"]["value"], F["benefitsInfo.orthoMaximumAmount"]["value"]), ("0", "0"))
 
 print("── ORTHODONTICS ──")
 check("Is Orthodontics a Covered Benefit? Yes from has_ortho (this adult's D8080 is not listed)",

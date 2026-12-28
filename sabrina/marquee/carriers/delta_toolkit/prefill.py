@@ -7,6 +7,7 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....smile_delta_rules import shared_perio_frequency
 from ....toolkit_no_age import cells as _no_age_stated
 
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
@@ -254,6 +255,8 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _fluoride_no_age_limit(values)
     out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
     out += _fill_report_1216(raw, values)
+    from ...prefill import _frequency
+    out += shared_perio_frequency(raw, values, _frequency)      # Pearl Street's rule, here since 12/28
     return out
 
 

@@ -150,8 +150,8 @@ check("ortho deductible / met 0: no deductible lists Orthodontics, ortho codes '
       (F.get("benefitsInfo.orthoDedAmount"), F.get("benefitsInfo.orthoDedMetAmount")), ("0", "0"))
 od = dd_export()
 od["tabs"]["overview"]["deductibles"][0]["treatment_types"].append("Orthodontics")
-check("…a deductible listing Orthodontics: not 0",
-      fields(build_prefill(od, "")).get("benefitsInfo.orthoDedAmount"), None)
+check("…a general deductible that also lists Orthodontics: 0 too, as Smile's (user 12/28; blank before)",
+      fields(build_prefill(od, "")).get("benefitsInfo.orthoDedAmount"), "0")
 check("D2930/D2931 row: 1X24Months, 80%, age 16 (D2930's)",
       (G.get(("D2930", "frequency")), G.get(("D2930", "percentage")), G.get(("D2930", "ageLimit"))),
       ("1X24Months", "80%", "16"))

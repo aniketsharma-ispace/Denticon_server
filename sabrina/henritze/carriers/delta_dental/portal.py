@@ -333,7 +333,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return None     # Henritze: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/28)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -343,7 +343,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Henritze: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/28)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
@@ -366,6 +366,12 @@ def _portal_prev_in_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
     financials = ml.get("financials") or {}
     annual = financials.get("annual_max") or {}
+    # Marker 2 on D1110's card ("Amount does not apply to maximum") answers it
+    # first: marker → No, none → Yes (Smile's 12/12 rule, here since 12/28).
+    # Only for a plan with a yearly maximum; one without is No (Fill Form).
+    marker = ((portal_raw or {}).get("_dd_meta") or {}).get("prev_in_max_marker")
+    if marker in ("Yes", "No") and isinstance(annual, dict) and not _blank(annual.get("total")):
+        return marker
     # The scraper records the Annual card's category line — "for Diagnostic,
     # Preventive, Restorative, …" — as `description`; older builds used
     # `applies_to`, so both are accepted.

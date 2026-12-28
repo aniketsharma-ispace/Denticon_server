@@ -145,6 +145,8 @@ check("12/24: questions and Covered cells only where the website states them",
                            ("D0210", "Yes"), ("D0230", "Yes"), ("D4381", "No")],
        "delta_dental_ri": [("BOT-CDQ-001", "Seat"), ("CDQ1804", "Yes"), ("CDQ1805", "Yes"),
                            ("CDQ1806", "Yes"), ("CDQ1807", "Yes")],
+       # Composites paid with no amalgam wording: not downgraded (user 12/28).
+       "delta_mo": [("CDQ1804", "No"), ("CDQ1805", "No"), ("CDQ1806", "No"), ("CDQ1807", "No")],
        "delta_toolkit": [("D4910", "Yes")],
        "guardian": [("D0230", "Yes"), ("D4381", "No")],
        "metlife": [("D0210", "Yes"), ("D4910", "Yes")],

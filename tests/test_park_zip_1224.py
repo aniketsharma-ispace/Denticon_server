@@ -134,10 +134,11 @@ kept = RP._to_park([], [], [{"question": "OrthoPaymentTiming", "value": "Quarter
                              "label": "Ortho Payment Timing"}])
 check("_to_park keeps Ortho Payment Timing (the old no-options field branch no longer drops it)",
       [q["value"] for q in kept[2] if q["question"] == "OrthoPaymentTiming"], ["Quarterly"])
-check("the shared exports: DD RI Crowns Pay On Seat + D2391 Yes, UCCI D2391 No + timing, MetLife timing",
+check("the shared exports: DD RI Crowns Pay On Seat + D2391 Yes, DD MO D2391 No (12/28), UCCI D2391 No + timing, MetLife timing",
       {c: {k: v for k, v in q.items() if k in Q.values()} for c, (f, g, q) in RESULTS.items()
        if any(k in Q.values() for k in q)},
       {"delta_dental_ri": {"CrownsPayOn": "Seat", "D2391CompositeFillingsdowngradedtoAmalgam": "Yes"},
+       "delta_mo": {"D2391CompositeFillingsdowngradedtoAmalgam": "No"},
        "metlife": {"OrthoPaymentTiming": "Quarterly"},
        "ucci": {"OrthoPaymentTiming": "One Time", "D2391CompositeFillingsdowngradedtoAmalgam": "No"}})
 check("D1351 Sealants · History: a grid cell of D1351 (Cigna / MetLife / UCCI NH)",

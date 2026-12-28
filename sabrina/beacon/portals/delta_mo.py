@@ -366,9 +366,11 @@ def _normalize_dd_mo_portal(raw):
 
     # A plan with orthodontics whose table has no orthodontic maximum or
     # deductible for this member has none: 0 (11/10, team rule, Mahesh).
-    # Jefferson (12/07): that is Smile's team rule; a maximum the table does
-    # not list stays not stated (as Star). Ortho coverage: No is still 0 below.
-    if False and not ortho_ded_stated:
+    # Left not stated here until the user's 12/28 "0 like Smile".
+    zero_used = {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
+    if not str(ortho_max.get('total') or '').strip():
+        ortho_max = dict(zero_used)
+    if not ortho_ded_stated:
         ortho_ded_stated, ortho_ded = True, {'total': '$0.00', 'met': '$0.00', 'remaining': '$0.00',
                                              'used': '$0.00'}
 
@@ -634,11 +636,14 @@ def _apply_dd_mo_output_rules(data, normalized):
     # downgraded where D2740 states any limitation, and not where it states
     # none. A code the plan does not cover (Christine White's preventive-only
     # plan) has nothing to downgrade, so the question is left unanswered.
-    # Jefferson (12/07): only what a limitation states. Smile's team readings
-    # (no sentence → No; only the amalgam paid → Yes; any D2740 limitation →
-    # crowns downgraded) are Smile's own, as Star left them out.
-    if _covered('D2391') is True and re.search(r'covered\s+as\s+(?:an\s+)?amalgam', _limitation('D2391'),
-                                              re.IGNORECASE):
+    # The composite answer is Smile's since 12/28 (user). "Any D2740 limitation →
+    # crowns downgraded" stays Smile's own.
+    if _covered('D2391') is True:
+        data['posterior_composite_downgrade'] = (
+            'Yes' if re.search(r'covered\s+as\s+(?:an\s+)?amalgam', _limitation('D2391'), re.IGNORECASE)
+            else 'No')
+    elif _covered('D2391') is False and _covered('D2160') is True:
+        # Only the amalgam is paid: a composite is paid as one.
         data['posterior_composite_downgrade'] = 'Yes'
 
     meta = normalized.get('_mo_meta') or {}
@@ -659,8 +664,8 @@ def _apply_dd_mo_output_rules(data, normalized):
 
     ortho_ded = meta.get('ortho_deductible') or {}
     if ortho_ded.get('total'):
-        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='')       # Beacon: blank, not 0.00
-        data['ortho_ded_paid'] = _dollar(ortho_ded.get('used'), default='')
+        data['ortho_ded'] = _dollar(ortho_ded.get('total'), default='0.00')   # as Smile's (user 12/28)
+        data['ortho_ded_paid'] = _dollar(ortho_ded.get('used'), default='0.00')
 
     # A plan without orthodontic coverage has no orthodontic maximum or
     # deductible in any network.

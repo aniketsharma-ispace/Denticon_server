@@ -166,7 +166,7 @@ class PortalReading(unittest.TestCase):
 
 
 class SmileTeamRulesStayOut(unittest.TestCase):
-    """Smile Partners' 11/10–11/12 team decisions are not Star's."""
+    """Smile Partners' 11/10–11/12 team decisions are not Star's, except the ones the user has ported since."""
 
     def setUp(self):
         self.raw = _older_export()
@@ -185,8 +185,9 @@ class SmileTeamRulesStayOut(unittest.TestCase):
         self.assertEqual(self.norm["carrier_information"]["address"], "")
         self.assertEqual(smile_normalize(self.raw)["carrier_information"]["payer_id"], "43090")
 
-    def test_missing_ortho_maximum_is_not_zero(self):
-        self.assertNotIn(self.bd.get("ortho_max"), ("0.00", "$0.00"))
+    def test_missing_ortho_maximum_is_zero(self):
+        # Smile's 11/10 team rule, Star's too since 12/28 (user).
+        self.assertIn(self.bd.get("ortho_max"), ("0.00", "$0.00"))
 
     def test_no_four_quads_from_the_description(self):
         self.assertNotEqual(self.bd.get("d4341_number_of_quads"), "4")

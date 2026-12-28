@@ -365,11 +365,13 @@ def _normalize_dd_mo_portal(raw):
     # 11/10 rule still holds for such a plan is OPEN; the picked network's
     # figures are compared.
 
-    # Smile Partners reads a missing orthodontic maximum or deductible as $0
-    # (11/10, team rule); for Star it stays not stated. An orthodontic
+    # A missing orthodontic maximum is $0, as Smile's (11/10 team rule; Star
+    # since 12/28, user). A missing deductible stays not stated. An orthodontic
     # deductible the portal marks SHARED is the plan's ordinary deductible,
     # which Star's sheet records as the orthodontic one (as on Delta Dental's
     # own site: rules._mo_general_ortho_deductible).
+    if not str(ortho_max.get('total') or '').strip():
+        ortho_max = dict(zero)
     ortho_ded_record = accumulators.get('individual_orthodontic_deductible')
     ortho_ded_shared = (isinstance(ortho_ded_record, dict)
                         and str(ortho_ded_record.get('amount') or '').strip().upper() == 'SHARED')

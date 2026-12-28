@@ -957,6 +957,8 @@ def _extract(portal_raw, denticon_raw):
 
     # ── FIX #1: Family deductible ──────────────────────────────────────────
     is_toolkit = bool(portal_raw.get('_toolkit'))
+    # DD INS, DD MO and the Toolkit; not DD NJ or DD RI, which name themselves.
+    smile_delta = portal_raw.get('_source_insurer') in ('delta dental', 'delta dental mo')
     toolkit_meta = portal_raw.get('_toolkit_meta') if isinstance(portal_raw.get('_toolkit_meta'), dict) else {}
     family_ded_val = _family_deductible_v2(
         fam_total_raw   = _g(dfam, 'total', default=''),
@@ -1089,10 +1091,17 @@ def _extract(portal_raw, denticon_raw):
 
         'dep_age_limit': _extract_dependent_age_limit(provisions),
         # The portal gives no ortho deductible here → blank (Smile wrote 0.00),
-        # except MetLife, which fills 0.00 as Smile's (user 12/17: every MetLife
-        # rule as Smile Partners).
-        'ortho_ded': '0.00' if is_metlife else '',
-        'ortho_ded_paid': '0.00' if is_metlife else '',
+        # except MetLife (user 12/17) and DD INS, DD MO and the Toolkit (user
+        # 12/28), which fill 0.00 as Smile's. A Toolkit export that can't show
+        # one stays blank, as on Smile.
+        'ortho_ded': (
+            '0.00' if is_metlife or (smile_delta and not (
+                is_toolkit and not toolkit_meta.get('ortho_deductible_available'))) else ''
+        ),
+        'ortho_ded_paid': (
+            '0.00' if is_metlife or (smile_delta and not (
+                is_toolkit and not toolkit_meta.get('ortho_deductible_paid_available'))) else ''
+        ),
         'ortho_max':      _dollar(_g(orth, 'total')),
         'ortho_max_paid': _dollar(_g(orth, 'used')),
 
