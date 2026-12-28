@@ -391,9 +391,11 @@ def _waiting_period(raw: dict) -> str | None:
 
 
 def _deductible_applies(raw: dict, category_term: str) -> str | None:
-    plan_value = _value(_plan(raw), f"deductible_applies_to_{category_term}")
-    if not _blank(plan_value) and str(plan_value).strip().lower() != "varies":
-        return str(plan_value)
+    plan = _plan(raw)
+    plan_key = f"deductible_applies_to_{category_term}"
+    if plan_key in plan:
+        return str(plan.get(plan_key) or "N/A")
+    plan_value = _value(plan, plan_key)
     categories = ddri_export(raw).get("benefit_categories") or []
     answers = set()
     for category in categories:

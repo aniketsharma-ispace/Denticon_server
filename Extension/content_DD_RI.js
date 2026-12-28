@@ -1318,25 +1318,6 @@ function collectBenefitCategories() {
 }
 
 function collectPlanLevelBenefitAnswers(benefitCategories) {
-  const deductibleAnswer = (categoryHint) => {
-    const services = (benefitCategories || [])
-      .flatMap((category) => {
-        const categoryMatches =
-          normalizeText(category.category).includes(categoryHint);
-        return (category.services || []).filter(
-          (service) =>
-            categoryMatches ||
-            (categoryHint === "preventive" &&
-              /space maintainer/i.test(String(service.procedure || ""))),
-        );
-      });
-    if (!services.length) return "N/A";
-    const answers = new Set(
-      services.map((service) => service.deductible_applies || "N/A"),
-    );
-    return answers.size === 1 ? answers.values().next().value : "Varies";
-  };
-
   const services = (benefitCategories || []).flatMap(
     (category) => category.services || [],
   );
@@ -1351,8 +1332,6 @@ function collectPlanLevelBenefitAnswers(benefitCategories) {
     waitingPeriods.every((value) => value && value !== "n a");
 
   return {
-    deductible_applies_to_preventive: deductibleAnswer("preventive"),
-    deductible_applies_to_diagnostic: deductibleAnswer("diagnostic"),
     waiting_period: hasWaitingPeriod
       ? "Yes"
       : allWaitingPeriodsKnown
@@ -1374,13 +1353,9 @@ function populatePlanDeductibleAnswersFromProcedures(plan, procedures) {
   };
 
   const diagnosticAnswer = answerForCodes(["D0120"]);
-  if (diagnosticAnswer !== "N/A") {
-    plan.deductible_applies_to_diagnostic = diagnosticAnswer;
-  }
+  plan.deductible_applies_to_diagnostic = diagnosticAnswer;
   const preventiveAnswer = answerForCodes(["D1110", "D1206"]);
-  if (preventiveAnswer !== "N/A") {
-    plan.deductible_applies_to_preventive = preventiveAnswer;
-  }
+  plan.deductible_applies_to_preventive = preventiveAnswer;
 }
 
 function populateOrthodonticDeductibles(plan, financials) {
