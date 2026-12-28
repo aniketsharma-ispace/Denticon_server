@@ -5,8 +5,8 @@ blanks Eastern, Marquee, Pearl Street, Willis and Affinity now fill as Smile
 (NH, Age 0, "No Frequency"), and Smile's six team rules.
 
 The engine's rules (NH, Age 0, $0 deductible met, 0% → NC) are on for the three
-Delta carriers only. Waiting-period rows for Endo / Ortho / Perio / O.S are not
-ported (on hold). Synthetic exports, no customer data.
+Delta carriers only. Waiting-period rows for Endo / Ortho / Perio / O.S came on
+12/28 (tests/test_smile_rules_port_1228.py). Synthetic exports, no customer data.
 
 Run:  python -m pytest -q tests/test_smile_dd_port_1216.py
 """

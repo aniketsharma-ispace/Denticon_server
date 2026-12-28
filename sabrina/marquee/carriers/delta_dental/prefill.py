@@ -9,6 +9,8 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
+from ....smile_delta_rules import EXTRA_WAITING_CODES
+
 
 def scrape_network(portal_raw: dict) -> str | None:
     """
@@ -315,7 +317,7 @@ def _months_between(begins, ends) -> int | None:
 def waiting_periods(view: dict) -> list[dict]:
     """
     The Waiting Periods tab: each row's dates and the services it covers. A
-    Basic / Major row is given when its representative code is listed, even if
+    Basic / Major / Endo / Ortho / Perio / O.S row is given when its representative code is listed, even if
     the waiting period has already ended (user decision, 11/26: the plan's
     waiting period is recorded, not only one still running).
     """
@@ -324,7 +326,7 @@ def waiting_periods(view: dict) -> list[dict]:
     raw = view.get("_raw_export") or {}
     tab = (raw.get("tabs") or {}).get("waiting_periods") or {}
     out = []
-    for applies_to, codes in _WAITING_CODES:
+    for applies_to, codes in tuple(_WAITING_CODES) + EXTRA_WAITING_CODES:
         for row in tab.get("rows") or []:
             months = _months_between(row.get("waiting_period_begins"), row.get("waiting_period_ends"))
             if not months:

@@ -108,6 +108,7 @@ check("C questions only where the website states them (12/23); no Covered cell",
        "delta_dental_nj": [("DoesMissingtoothClauseapply?", "No"), ("IsD2740Downgraded", "No")],
        "delta_dental_ri": [("CrownsPayOn", "Seat Date"), ("D2391Downgrade", "Yes"),
                            ("DoesMissingtoothClauseapply?", "No")],
+       "delta_mo": [("D2391Downgrade", "None")],       # no amalgam wording: not downgraded (user 12/28)
        "delta_toolkit": [("IsD2740Downgraded", "No"), ("PreventativeIncludedinYearlymax?", "Yes")],
        "guardian": [("DoesMissingtoothClauseapply?", "No")],
        "metlife": [("D1351:Teethcovered", "Permanent Molars"), ("OrthoPaymenttiming", "Quarterly"),

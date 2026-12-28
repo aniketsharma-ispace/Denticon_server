@@ -332,6 +332,23 @@ def _all_source_limitations(raw: dict[str, Any]) -> list[str]:
     return out
 
 
+def _general_deductible_row(maximums: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The plan's general deductible row. Its category is usually "General"; some
+    plans name it "General including Orthodontic", which is the same deductible
+    (Smile's 12/04 rule, here since 12/28). An exact "General" wins.
+    """
+    deductibles = [r for r in maximums if isinstance(r, dict)
+                   and str(r.get("type", "")).strip().lower() == "deductible"]
+    for r in deductibles:
+        if str(r.get("category", "")).strip().lower() == "general":
+            return r
+    for r in deductibles:
+        if re.match(r"general\b", str(r.get("category", "")).strip().lower()):
+            return r
+    return {}
+
+
 def _phrase_applies(code: str, sentence: str) -> bool:
     """Whether a limitation sentence explicitly governs the exact CDT code."""
     text = sentence.lower()
@@ -1675,8 +1692,7 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
         if str(r.get("type", "")).lower() == "maximum"
         and str(r.get("category", "")).lower() == "orthodontic"
     ), {})
-    general_ded = next((r for r in maximums if str(r.get("type", "")).lower() == "deductible" and
-                        str(r.get("category", "")).lower() == "general"), {})
+    general_ded = _general_deductible_row(maximums)
 
     annual = general_max.get("individual") or {}
     ortho_individual = ortho_max.get("individual") or {}
@@ -1828,12 +1844,17 @@ def _normalize_delta_toolkit_portal(raw: dict[str, Any], network: str | None = N
             individual_amount = None
         if individual_amount is not None:
             family_total = round(individual_amount * 3, 2)
+            # What is met toward the individual deductible is met toward the
+            # family one too (Smile's 12/24 rule, here since 12/28); a family
+            # amount used that the export states is kept.
+            ded_family = dict(ded_family)
+            if _is_zero(ded_family.get("used")) and ded_individual.get("used") is not None:
+                ded_family["used"] = ded_individual["used"]
             family_used = ded_family.get("used")
             try:
                 used_amount = float(family_used) if family_used is not None else None
             except (TypeError, ValueError):
                 used_amount = None
-            ded_family = dict(ded_family)
             ded_family["amount"] = family_total
             if used_amount is not None:
                 ded_family["remaining"] = max(round(family_total - used_amount, 2), 0.0)

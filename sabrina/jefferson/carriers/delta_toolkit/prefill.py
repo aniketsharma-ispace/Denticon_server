@@ -7,6 +7,7 @@ Change the Toolkit here; other carriers have their own carriers/<carrier>/prefil
 
 import re
 
+from ....smile_delta_rules import no_tooth_replacement, shared_perio_frequency
 from ....toolkit_no_age import cells as _no_age_stated
 
 # Out-of-network names the Toolkit uses: "Nonparticipating Dentist", and on
@@ -219,6 +220,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # the standard 2 (tracker 12/17).
     from ...prefill import tracker_1217
     out += tracker_1217({**values, "_toolkit_stated_quads": values.get("d4341__quads")})
+    from ...prefill import GRID_QUESTIONS
+    # Smile's 12/21 rule, here since 12/28: No where the plan pays for no tooth
+    # replacement.
+    if no_tooth_replacement(view, values):
+        out.append({"question": GRID_QUESTIONS["missing_tooth"], "value": "No", "level": "plan",
+                    "source": "no tooth replacement covered", "label": "Does Missing Tooth Clause Apply?"})
+    from ...prefill import _frequency
+    out += shared_perio_frequency(raw, values, _frequency)      # Pearl Street's rule, here since 12/28
     return out
 
 

@@ -1189,6 +1189,18 @@ def _apply_dd_output_rules(data, normalized):
         data['ded_prev'] = 'No'
         data['ded_diag'] = 'No'
 
+    # A plan listing an individual deductible but no family one: the family
+    # deductible is three times the individual, and whatever has been used
+    # against the individual is used against the family too (Smile's 11/05
+    # rule, here since 12/28). A family deductible the website states keeps
+    # its own amount used.
+    individual = str((financials.get('deductible_ind') or {}).get('total') or '').strip()
+    family = str((financials.get('deductible_fam') or {}).get('total') or '').strip()
+    if (individual and individual.upper() not in ('N/A', 'NA') and _dd_amount(individual) > 0
+            and (not family or family.upper() in ('N/A', 'NA'))):
+        data['family_ded'] = f"{_dd_amount(individual) * 3:,.2f}"
+        data['family_ded_paid'] = data.get('indiv_ded_paid') or '0.00'
+
     # A plan may hold a deductible for orthodontics alone, separate from the
     # one the general work draws on. Where there is none the shared default of
     # zero already says so.

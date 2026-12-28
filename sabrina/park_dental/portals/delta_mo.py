@@ -638,11 +638,14 @@ def _apply_dd_mo_output_rules(data, normalized):
     # downgraded where D2740 states any limitation, and not where it states
     # none. A code the plan does not cover (Christine White's preventive-only
     # plan) has nothing to downgrade, so the question is left unanswered.
-    # Jefferson (12/07): only what a limitation states. Smile's team readings
-    # (no sentence → No; only the amalgam paid → Yes; any D2740 limitation →
-    # crowns downgraded) are Smile's own, as Star left them out.
-    if _covered('D2391') is True and re.search(r'covered\s+as\s+(?:an\s+)?amalgam', _limitation('D2391'),
-                                              re.IGNORECASE):
+    # The composite answer is Smile's since 12/28 (user). "Any D2740 limitation →
+    # crowns downgraded" stays Smile's own.
+    if _covered('D2391') is True:
+        data['posterior_composite_downgrade'] = (
+            'Yes' if re.search(r'covered\s+as\s+(?:an\s+)?amalgam', _limitation('D2391'), re.IGNORECASE)
+            else 'No')
+    elif _covered('D2391') is False and _covered('D2160') is True:
+        # Only the amalgam is paid: a composite is paid as one.
         data['posterior_composite_downgrade'] = 'Yes'
 
     meta = normalized.get('_mo_meta') or {}

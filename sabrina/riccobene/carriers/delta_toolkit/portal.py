@@ -208,14 +208,16 @@ def _network_pays(value) -> bool:
 def _portal_yearly_max_paid(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     Amount applied to the yearly max. Portals report the REMAINING balance, so
-    paid-to-date = total − remaining.
+    paid-to-date = total − remaining. The Toolkit writes "no annual maximum" as
+    99,999,999.99 and still states what was used and what remains, so that reads
+    the same way (Smile's 12/23 rule, here since 12/28).
     """
     total = _num_money(bd.get("yearly_max"))
     remaining = _num_money(bd.get("yearly_rem"))
     if total is None or remaining is None:
         return None
-    if total >= _UNLIMITED_MAX:      # unlimited max → "used" is not derivable
-        return None
+    if total >= _UNLIMITED_MAX and remaining < _UNLIMITED_MAX:
+        return None                  # not on one scale: "used" is not derivable
     return f"{max(total - remaining, 0.0):.2f}"
 
 
@@ -322,7 +324,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """
     other = _lifetime_belongs_elsewhere(portal_raw)
     if other:
-        return None     # Riccobene: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/28)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max")
@@ -332,7 +334,7 @@ def _portal_ortho_max(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 def _portal_ortho_used(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
     """Ortho amount used, under the same guards as the maximum."""
     if _lifetime_belongs_elsewhere(portal_raw):
-        return None     # Riccobene: no ortho maximum stated → blank (Smile: 0.00)
+        return "0.00"    # no ortho maximum stated → 0.00 as Smile's (user 12/28)
     if _ortho_is_covered(portal_raw) is False:
         return "0.00"
     value = bd.get("ortho_max_paid")
