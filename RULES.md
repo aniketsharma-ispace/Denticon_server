@@ -1771,3 +1771,27 @@ User 12/28, from a list of what Smile's three Delta prefills do that the others 
 - **Ortho amounts not stated are 0** (audit too): deductible, met, maximum and used on DD INS, DD MO and the Toolkit for Riccobene, Pearl Street, Henritze, Plum and Beacon; the DD MO maximum and used for Star and Jefferson. A DD INS deductible that merely lists Orthodontics gives 0 too, as Smile's (Riccobene left it blank). Star's DD INS ortho deductible stays blank and its DD MO SHARED rule stays.
 - **Not chosen, unchanged:** DD INS full service history, SRP Quads defaults, Seat default, DD MO payer ID and address, D6057 / D6058.
 - **Saved scrapes** (34 DD INS, 23 DD MO, 29 Toolkit, 35 of other carriers; master against this change): no new errors, Smile and the other carriers identical. Per client at most: ortho amounts blank → 0 on 33 / 19 / 25, D4910 on 8 Toolkit, composites on 6 DD MO, waiting rows on 4 DD INS, D0210 / D0330 history NH on 4 Toolkit, Star's DD INS family met on 3, Missing Tooth on 2, Diagnostic, Yearly Max Used and Star's general deductible on 1 each.
+
+# Affinity (ClientID 7) and Riccobene (ClientID 17): the 12/28 "coverage less than 80" reports [12/28]
+
+**Affinity, every carrier: the ortho tab's "Dependent Age Limit?" (CDQD774) goes out by its name only.**
+- **Why:** its row label "Dependent Age Limit?*" matched GENERAL BREAKDOWN's "Dependent Age Limit" row (BOT-CDQ-005), because the panel drops the "?". It is sent first, so its NAL landed in the General Breakdown cell, and the plan's own age (26) was then "kept as entered" (DD RI Emma Suneby, DD MO Caroline Ho). The ortho cell stayed blank.
+- **Now:** CDQD774 has no `form_labels`. It fills where its name is on the page (the ortho tab) or stays blank. BOT-CDQ-005 keeps its label and gets the plan's age. Values are unchanged.
+- No other client sends this pair.
+
+**Affinity DD MO: the crown / bridge downgrade rows.**
+- "Is D2752/D2740 is downgraded for posterior teeth?" and "Is D6752/6740 and D6242/D6245 is downgraded to posterior teeth?" (Covered column) read **No** when every one of the row's codes the website lists has a % above 0 and no `other_limitations` wording.
+- Any wording on any of them, no code listed, no %, or a code the plan doesn't cover (0%) → blank (the BPO reads it). This is Smile's DD MO reading without its "any D2740 limitation → Yes", which Ronith's 12/28 port also left out.
+- **Why:** DD MO has no downgrade field, so the engine's reading never answered. DD MO prints a downgrade in `other_limitations` when there is one (D2391 "Covered as amalgam on molars." on 22 of 44 stored scrapes). It has never printed anything on these codes.
+- In Affinity's `carriers/delta_mo/prefill.py` (`_downgrade_rows_1228`); other carriers and clients are unchanged.
+
+**Riccobene: the 12/28 form.**
+- **"Calender/Fiscal":** a Calendar plan also sends `option_fallback` "Calender". The Cigna report's dropdown had no "Calendar" option, while UCCI's "Fiscal" landed. The value itself is unchanged.
+- **"IS IT A PPO/INDEMNITY/HMO PLAN?":** Plan Type is also looked for by that label (`field_labels`, after "PLAN TYPE"). The DD INS / DD NJ reports had it blank while the server sent PPO.
+- **Open:** all four Riccobene fills say SPECIALITIES "title not found on the page; no tabs found on this form", and the plan amounts were read-only. The page is not the breakdown form the panel knows. Needs the page itself (saved HTML or its section titles + input names) before anything else changes. "HMO PLAN CODE" is new, and nothing reads it.
+
+**Stored scrapes (2,082, master against this change):** no new errors.
+- Affinity: CDQD774 loses its label on every carrier (values unchanged); both downgrade rows read No on 43 of 44 DD MO scrapes (the 44th lists none of the codes).
+- Riccobene: only the two hints are added; values are unchanged.
+
+**Tests:** `tests/test_affinity_1228.py` (12 fail on master), `tests/test_riccobene_1228.py` (2 fail on master); `tests/test_affinity_1216.py` exempts CDQD774 from "every cell carries a label".
