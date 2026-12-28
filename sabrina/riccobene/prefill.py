@@ -72,7 +72,9 @@ _NOT_ON_FORM_FIELDS = {
 
 FIELD_LABELS: dict[str, list[str]] = {
     "insuranceDetails.planHasOonBenefits":          ["DOES THE PLAN HAS OON COVERAGE?*", "*PLAN HAS OON COVERAGE*"],
-    "insuranceDetails.planType":                    ["PLAN TYPE"],
+    # "IS IT A PPO/INDEMNITY/HMO PLAN?" on the 12/28 form (DD INS / DD NJ
+    # reports: blank while the server sent PPO).
+    "insuranceDetails.planType":                    ["PLAN TYPE", "IS IT A PPO/INDEMNITY/HMO PLAN?*"],
     "insuranceDetails.familyDeductibleAppliesPrev": ["FAMILY PREVENTATIVE?*", "FAMILY PREVENTIVE?*"],
     "insuranceDetails.familyDeductibleAppliesDiag": ["FAMILY DIAGNOSTIC?*"],
     # INS PLAN NAME (DD MO / Toolkit fill reports, 12/15); the name is Jefferson's guess.
@@ -876,6 +878,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     for f in fields:
         if f["name"] in FIELD_LABELS:
             f.setdefault("field_labels", FIELD_LABELS[f["name"]])
+    # 12/28 Cigna fill report: "Calender/Fiscal" had no "Calendar" option
+    # while UCCI's "Fiscal" landed; the form spells it as its label does.
+    for f in fields:
+        if f["name"] == "insuranceDetails.calendarorfiscal" and f.get("value") == "Calendar":
+            f.setdefault("option_fallback", "Calender")
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
