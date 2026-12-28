@@ -108,8 +108,12 @@ for carrier, (export, network) in EXPORTS.items():
            sorted({q["question"] for q in r["questions"]} - QUESTIONS),
            sorted({x["name"] for x in r["fields"]} & RP._NOT_ON_FORM_FIELDS)),
           ([], [], []))
+    # CDQD774 (the ortho tab's "Dependent Age Limit?") is found by its name
+    # only since 12/28: its label matched GENERAL BREAKDOWN's Dependent Age
+    # Limit row (tests/test_affinity_1228.py).
     check(f"{carrier}: every cell and question carries the form label to find it by",
-          [x.get("code") or x.get("question") for x in r["grid"] + r["questions"] if not x.get("form_labels")], [])
+          [x.get("code") or x.get("question") for x in r["grid"] + r["questions"]
+           if not x.get("form_labels") and x.get("code") != "CDQD774"], [])
 
 cells = {c: {(g["code"], g["column"]) for g in r["grid"]} for c, r in results.items()}
 # 12/23 (user): C questions and Covered cells fill from what the website

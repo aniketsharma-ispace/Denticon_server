@@ -1753,3 +1753,27 @@ User 12/24 ("add the guard for every client"), from Dentologie's 12/24 DD RI fil
 - **Fill Form only:** the client audits and DCA FORMAT D read the export as it is (the scraper still must not derive values).
 - **Stored scrapes:** the 28 DD RI scrapes on every client, master against this change: no new errors; only the 6 failed scrapes change, on every client.
 - **Test:** `tests/test_ddri_failed_lookups_1224.py` (synthetic; 120 checks, 60 fail on master).
+
+# Affinity (ClientID 7) and Riccobene (ClientID 17): the 12/28 "coverage less than 80" reports [12/28]
+
+**Affinity, every carrier: the ortho tab's "Dependent Age Limit?" (CDQD774) goes out by its name only.**
+- **Why:** its row label "Dependent Age Limit?*" matched GENERAL BREAKDOWN's "Dependent Age Limit" row (BOT-CDQ-005), because the panel drops the "?". It is sent first, so its NAL landed in the General Breakdown cell, and the plan's own age (26) was then "kept as entered" (DD RI Emma Suneby, DD MO Caroline Ho). The ortho cell stayed blank.
+- **Now:** CDQD774 has no `form_labels`. It fills where its name is on the page (the ortho tab) or stays blank. BOT-CDQ-005 keeps its label and gets the plan's age. Values are unchanged.
+- No other client sends this pair.
+
+**Affinity DD MO: the crown / bridge downgrade rows.**
+- "Is D2752/D2740 is downgraded for posterior teeth?" and "Is D6752/6740 and D6242/D6245 is downgraded to posterior teeth?" (Covered column) read **No** when every one of the row's codes the website lists has a % above 0 and no `other_limitations` wording.
+- Any wording on any of them, no code listed, no %, or a code the plan doesn't cover (0%) → blank (the BPO reads it). This is Smile's DD MO reading without its "any D2740 limitation → Yes", which Ronith's 12/28 port also left out.
+- **Why:** DD MO has no downgrade field, so the engine's reading never answered. DD MO prints a downgrade in `other_limitations` when there is one (D2391 "Covered as amalgam on molars." on 22 of 44 stored scrapes). It has never printed anything on these codes.
+- In Affinity's `carriers/delta_mo/prefill.py` (`_downgrade_rows_1228`); other carriers and clients are unchanged.
+
+**Riccobene: the 12/28 form.**
+- **"Calender/Fiscal":** a Calendar plan also sends `option_fallback` "Calender". The Cigna report's dropdown had no "Calendar" option, while UCCI's "Fiscal" landed. The value itself is unchanged.
+- **"IS IT A PPO/INDEMNITY/HMO PLAN?":** Plan Type is also looked for by that label (`field_labels`, after "PLAN TYPE"). The DD INS / DD NJ reports had it blank while the server sent PPO.
+- **Open:** all four Riccobene fills say SPECIALITIES "title not found on the page; no tabs found on this form", and the plan amounts were read-only. The page is not the breakdown form the panel knows. Needs the page itself (saved HTML or its section titles + input names) before anything else changes. "HMO PLAN CODE" is new, and nothing reads it.
+
+**Stored scrapes (2,082, master against this change):** no new errors.
+- Affinity: CDQD774 loses its label on every carrier (values unchanged); both downgrade rows read No on 43 of 44 DD MO scrapes (the 44th lists none of the codes).
+- Riccobene: only the two hints are added; values are unchanged.
+
+**Tests:** `tests/test_affinity_1228.py` (12 fail on master), `tests/test_riccobene_1228.py` (2 fail on master); `tests/test_affinity_1216.py` exempts CDQD774 from "every cell carries a label".

@@ -239,3 +239,66 @@ def form_only(view: dict, values: dict) -> list[dict]:
     except Exception:          # a 12/23 reading must never sink the others
         pass
     return out
+
+
+# ── 12/28: crown / bridge downgrade rows (Affinity DD MO report, Caroline Ho) ──
+# "Is D2752/D2740 is downgraded for posterior teeth?" and "Is D6752/6740 and
+# D6242/D6245 is downgraded to posterior teeth?" were left blank: DD MO has no
+# downgrade field, so the engine's reading (_downgrade_answer) never answers.
+# DD MO prints a downgrade in the code's other_limitations when there is one
+# (D2391 "Covered as amalgam on molars." on 22 of 44 stored scrapes) and has
+# never printed anything on these codes. So: every one of the row's codes the
+# website lists has a % above 0 and no limitation wording → No. Any wording on
+# any of them, none listed, or one the plan doesn't cover (0%: nothing to
+# downgrade, as Smile's DD MO reading) → blank (the BPO reads it).
+
+_CROWN_CODES = ("D2740", "D2752")
+_BRIDGE_CODES = ("D6740", "D6752", "D6242", "D6245")
+_PCT_COLUMNS = ("benefit_pct", "ppo_pct", "premier_pct", "oon_pct")
+
+
+def _downgrade_no(rows: dict, codes: tuple) -> str | None:
+    listed = [rows[c] for c in codes if c in rows]
+    if not listed:
+        return None
+    for row in listed:
+        if str(row.get("other_limitations") or "").strip():
+            return None
+        pct = next((row.get(col) for col in _PCT_COLUMNS if row.get(col) not in (None, "")), None)
+        m = re.search(r"\d+(?:\.\d+)?", str(pct if pct is not None else ""))
+        if not m or float(m.group()) <= 0:
+            return None
+    return "No"
+
+
+def _downgrade_rows_1228(values: dict) -> list[dict]:
+    from ...prefill import BRIDGE_DOWNGRADE_ROW, CROWN_DOWNGRADE_ROW
+    raw = values.get("_raw") or {}
+    levels = raw.get("coverage_levels") or (raw.get("portal_data") or {}).get("coverage_levels") or []
+    rows = {}
+    for row in levels:
+        if isinstance(row, dict) and row.get("listed") and row.get("code"):
+            rows.setdefault(str(row["code"]).strip().upper(), row)
+    out = []
+    for row_code, codes, label in (
+            (CROWN_DOWNGRADE_ROW, _CROWN_CODES, "Is D2752/D2740 is downgraded for posterior teeth?"),
+            (BRIDGE_DOWNGRADE_ROW, _BRIDGE_CODES,
+             "Is D6752/6740 and D6242/D6245 is downgraded to posterior teeth?")):
+        answer = _downgrade_no(rows, codes)
+        if answer:
+            out.append({"code": row_code, "column": "covered", "value": answer, "level": "plan",
+                        "source": "coverage_levels " + " / ".join(codes) + " (listed, no limitation wording)",
+                        "label": label})
+    return out
+
+
+_form_only_1223 = form_only
+
+
+def form_only(view: dict, values: dict) -> list[dict]:
+    out = list(_form_only_1223(view, values) or [])
+    try:
+        out += _downgrade_rows_1228(values)
+    except Exception:          # a 12/28 reading must never sink the others
+        pass
+    return out

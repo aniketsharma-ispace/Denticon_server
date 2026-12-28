@@ -960,6 +960,14 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
         questions = [q for q in questions if not (q["question"] in COVERED_BENEFIT_QUESTIONS
                                                   and q.get("value") == "No"
                                                   and str(q.get("source") or "").startswith("coverage "))]
+    # 12/28 (Affinity DD RI / DD MO reports): CDQD774, the ortho tab's
+    # "Dependent Age Limit?", is found by its name only. By its label it matched
+    # GENERAL BREAKDOWN's "Dependent Age Limit" row (BOT-CDQ-005; the panel drops
+    # the "?"), so its NAL landed there and the plan's 26 was then "kept as
+    # entered". Without a label it fills on the ortho tab, or stays blank.
+    for item in grid:
+        if item.get("code") == "CDQD774":
+            item["form_labels"] = []
     for item in grid + questions:
         item.setdefault("form_labels", _form_labels(item))
         # Sabrina may name a row by its label rather than its code ("Xray_Bitewings").
