@@ -79,8 +79,6 @@ _NJ_NETWORK_CLASS_BY_CODE = {
     'D2160': 'Amalgam',
     'D2391': 'Amalgam',
     'D2740': 'Dental Crowns',
-    'D2950': 'Dental Crowns',
-    'D2980': 'Dental Crowns',
     'D3310': 'Endodontics',
     'D4260': 'Surgical Perio',
     'D4341': 'Root Plane/Scale',
@@ -90,11 +88,16 @@ _NJ_NETWORK_CLASS_BY_CODE = {
     'D6010': 'Implants',
     'D6057': 'Implants',
     'D6058': 'Implants',
-    'D6750': 'Fixed Partial Dentures',
     'D7140': 'Simple Extractions',
-    'D7210': 'Amalgam',
     'D9243': 'IV Sedation',
     'D9944': 'Occlusal Guard',
+}
+
+# The client's benefit-class table has no fixed class for these codes. Resolve
+# them by matching their PPO code lookup percentage to the All Networks table.
+_NJ_NETWORK_CLASS_INFERRED_CODES = {
+    'D0220', 'D1510', 'D2950', 'D2980', 'D4346', 'D4381', 'D5899',
+    'D6750', 'D7210', 'D9110', 'D9230', 'D5995', 'D9310',
 }
 
 # Benefit classes on the Eligible Benefits table, including procedure mappings
@@ -110,6 +113,8 @@ _NJ_ELIGIBLE_CLASS_BY_CODE = {
     'D0150': 'Comprehensive and Periodic Exams',
     'D0180': 'Comprehensive and Periodic Exams',
     'D0274': 'Bitewing X-Rays',
+    'D2950': 'Dental Crowns',
+    'D6750': 'Fixed Partial Dentures',
     'D9310': 'Consultations',
 }
 _NJ_PREVENTIVE_CODES = {
@@ -327,13 +332,15 @@ def _nj_missing_tooth_clause(*notes):
 
 
 def _nj_selected_network_levels(raw):
-    """Resolve selected-network percentages from the mapped All Networks rows."""
+    """Resolve selected-network percentages from All Networks and code lookups."""
     network = str(raw.get('selected_network') or '').strip().lower().replace(' ', '_')
     if network not in {'ppo', 'premier', 'out_of_network'}:
         return {}
     rows = raw.get('eligible_benefits_all_networks') or []
     levels = {}
     for code, benefit_class in _NJ_NETWORK_CLASS_BY_CODE.items():
+        if code in _NJ_NETWORK_CLASS_INFERRED_CODES:
+            continue
         row = next(
             (item for item in rows
              if isinstance(item, dict)
@@ -347,6 +354,34 @@ def _nj_selected_network_levels(raw):
         level = _nj_pct(value)
         if level:
             levels[code] = level
+
+    lookup = {
+        str(row.get('code') or '').upper().strip(): row
+        for row in (raw.get('procedure_lookup') or [])
+        if isinstance(row, dict) and row.get('code')
+    }
+    for code in _NJ_NETWORK_CLASS_INFERRED_CODES:
+        procedure = lookup.get(code)
+        if not procedure:
+            continue
+        ppo_level = _nj_pct(procedure.get('plan_pays_default_network'))
+        if not ppo_level and network == 'ppo':
+            ppo_level = _nj_pct(procedure.get('plan_pays'))
+        if not ppo_level:
+            continue
+        if network == 'ppo':
+            levels[code] = ppo_level
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            networks = row.get('networks') or {}
+            if _nj_pct(networks.get('ppo')) != ppo_level:
+                continue
+            level = _nj_pct(networks.get(network))
+            if level:
+                levels[code] = level
+            break
     return levels
 
 
@@ -417,7 +452,7 @@ def _nj_frequency(text):
     """
     raw = re.sub(r'\s+', ' ', str(text or '')).strip()
     if not raw or raw.upper() == 'N/A':
-        return ''
+        return 'No Frequency'
     low = raw.lower()
     if re.search(r'\b(?:frequency\s*:\s*)?no\s+frequency\b', low):
         return 'No Frequency'
@@ -516,7 +551,12 @@ def _nj_ortho_age(text):
         return ''
     if re.search(r'no\s+age\s+limit|\bnone\b', raw, re.IGNORECASE):
         return '99'
-    if re.search(r'\bage\s+\d{1,3}\s+and\s+(?:over|older)\b', raw, re.IGNORECASE):
+    if re.search(
+        r'\b(?:age\s+)?(?:limit\w*\s*:?\s*)?'
+        r'\d{1,3}\s*(?:years?\s*)?(?:and|or)\s+(?:over|older|up|above)\b',
+        raw,
+        re.IGNORECASE,
+    ):
         return '99'
     m = re.search(r'(\d{1,3})', raw)
     return m.group(1) if m else ''
@@ -878,7 +918,8 @@ def _normalize_dd_nj_portal(raw):
                 ):
                     frequency_limit = 'No Frequency'
                     break
-        if selected_network in {'ppo', 'premier', 'out_of_network'} and code in _NJ_NETWORK_CLASS_BY_CODE:
+        if selected_network in {'ppo', 'premier', 'out_of_network'} and (
+                code in _NJ_NETWORK_CLASS_BY_CODE or code in _NJ_NETWORK_CLASS_INFERRED_CODES):
             # Never silently compare another network's procedure lookup value
             # when the selected network's All Networks value was not captured.
             level = selected_network_levels.get(code, '')

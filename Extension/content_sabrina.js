@@ -653,7 +653,7 @@
                                 .map(f => f.name));
     const needed = new Set(Object.entries(PLAN_AMOUNT_FOR)
                                  .filter(([used]) => visit.has(used)).map(([, plan]) => plan));
-    return fields.filter(f => f.level !== "appointment" && needed.has(f.name) && blankOnForm(f.name));
+    return fields.filter(f => f.level !== "appointment" && needed.has(f.name) && blankOnForm(f));
   }
   // </existing-plan-amounts>
 
@@ -689,7 +689,10 @@
     // Existing plan: the plan amounts a filled used / met amount needs, where
     // the form has them blank (12/09), before the amounts that need them.
     const planAmounts = existing
-      ? existingPlanAmounts(prefill.fields || [], n => { const el = byName(n); return !!el && isEmpty(el); })
+      ? existingPlanAmounts(prefill.fields || [], f => {
+          const el = fieldEl(f);
+          return !!el && isEmpty(el);
+        })
       : [];
     // Dropdowns first: changing one can reset the amounts after it.
     [...planAmounts, ...(prefill.fields || []).filter(wanted)]

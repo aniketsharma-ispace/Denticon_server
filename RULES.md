@@ -1376,7 +1376,8 @@ Zip "EASTERN DENTAL PREFILL UNFILLED FIELDS" (Aetna, Cigna, DD INS, DD MO, DD NJ
   - Toolkit: INS PLAN NAME from Client Benefit Information's product.
   - UCCI: Expiration Date is the end date of `coverage_effective`; "- Present" gives none.
   - DD RI: Frequency NC on a NOT COVERED code (D1352).
-  - DD NJ: with PPO picked and the All Networks table unread, the procedure lookup's own value is the PPO one (`plan_pays_default_network`; D2160 90% → Basic 90, D2740 60% → Major 60). Premier and out of network still need the table. A Not Covered code's Age Limit is 0, as on the other Delta carriers.
+  - DD NJ: for codes whose benefit-class mapping is NA, compare the code lookup's PPO percentage (`plan_pays_default_network`) with the PPO column in All Networks; use the first matching row's selected-network percentage. With PPO selected, the code's own PPO percentage is used directly. Premier / OON with no match stays blank. Fixed class mappings continue to use their named class. A Not Covered code's Age Limit is 0, as on the other Delta carriers.
+  - DD NJ ortho: lower-bound-only orthodontic ages such as "3 and over" map to 99; an explicit "Not A Covered Benefit" orthodontics row fills Ortho Maximum and Ortho Used Amount with 0.
   - MetLife: BASIC / MAJOR 0 when the class % wasn't read and D2160 / D2740 is at 0% / Not Covered (Jefferson reads it the same way; Smile leaves it blank).
 - **Not changed:**
   - Cigna (Nicholas Wood) is a DHMO plan: the website gives no coinsurance % for any code (all "N/A") and no deductible or maximum, so there is nothing to fill and a re-scrape won't change it. D4381's "1 Consecutive Years" (no count; "0 of 8" used) occurs once in 1,077 stored Cigna scrapes, so it is left to the BPO.

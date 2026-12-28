@@ -75,6 +75,11 @@ FORM_FIELDS: dict[str, tuple[str, str]] = {
     "ortho_ded_paid":  ("benefitsInfo.orthoDedMetAmount",                   "appointment"),
 }
 
+FORM_FIELD_LABELS: dict[str, tuple[str, ...]] = {
+    "indiv_ded": ("Individual Deductible($)",),
+    "family_ded": ("Family Deductible($)",),
+}
+
 # The yes/no questions inside the benefits grid (`<GUID>_<question>_covered`).
 GRID_QUESTIONS: dict[str, str] = {
     "missing_tooth":                 "DoesMissingToothClauseApply?",
@@ -544,8 +549,12 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             name, level = FORM_FIELDS[key]
             value = _form_value(key, field["kind"], None, raw)
             if value is not None:
-                fields.append({"name": name, "value": value, "level": level,
-                               "source": key, "label": field["label"]})
+                output = {"name": name, "value": value, "level": level,
+                          "source": key, "label": field["label"]}
+                field_labels = FORM_FIELD_LABELS.get(key)
+                if field_labels:
+                    output["field_labels"] = list(field_labels)
+                fields.append(output)
             continue
 
         if key in GRID_QUESTIONS:
