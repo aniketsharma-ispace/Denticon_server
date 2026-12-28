@@ -301,7 +301,10 @@ def _apply_ddri_output_rules(data: dict, normalized: dict) -> dict:
                         ("posterior_composite_downgrade", "posterior_composite_downgrade"),
                         ("porcelain_posterior_downgrade", "porcelain_posterior_downgrade")):
         answer = _yes_no(plan.get(source))
-        if key == "ded_prev" and answer is None:
+        if key in {"ded_prev", "ded_diag"} and source in plan:
+            data.pop(key, None)
+        # Older exports lack this code-search field; an explicit N/A stays authoritative.
+        if key == "ded_prev" and answer is None and source not in plan:
             preventive_answers = {
                 _yes_no(service.get("deductible_applies"))
                 for category in raw.get("benefit_categories") or []

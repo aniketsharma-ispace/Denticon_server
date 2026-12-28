@@ -148,9 +148,13 @@ class DefaultsStayOut(unittest.TestCase):
         self.assertIsNone(_question(self.result, "SRPQuadsperday?"))
         self.assertNotEqual(self.bd.get("prev_in_max"), "Yes")
 
-    def test_ddri_prefill_d4346_dropdown_values_and_preventive_deductible_from_category(self):
+    def test_ddri_prefill_uses_code_search_preventive_answer_and_d4346_percentage(self):
         raw = _export()
-        raw["plan_details"]["deductible_applies_to_preventive"] = "N/A"
+        raw["plan_details"]["deductible_applies_to_preventive"] = "Yes"
+        next(
+            row for row in raw["benefit_coverage"]["procedures"]
+            if row["procedure_code"] == "D1110"
+        )["deductible_applies"] = "Yes"
         raw["benefit_categories"].append({
             "category": "PREVENTIVE",
             "services": [{
@@ -174,7 +178,7 @@ class DefaultsStayOut(unittest.TestCase):
 
         self.assertEqual(
             _field(result, "insuranceDetails.individualDeductibleAppliesPrev"),
-            "No",
+            "Yes",
         )
         percentage = next(
             g for g in result["grid"]
@@ -189,6 +193,20 @@ class DefaultsStayOut(unittest.TestCase):
         )
         self.assertEqual(quads["value"], "--Select--")
         self.assertEqual(quads["level"], "plan")
+
+    def test_explicit_code_search_na_does_not_use_preventive_category(self):
+        raw = _export()
+        raw["plan_details"]["deductible_applies_to_preventive"] = "N/A"
+        raw["benefit_categories"].append({
+            "category": "PREVENTIVE",
+            "services": [{"procedure": "Cleaning", "deductible_applies": "Yes"}],
+        })
+
+        result = star_prefill(raw, "In")
+
+        self.assertIsNone(
+            _field(result, "insuranceDetails.individualDeductibleAppliesPrev"),
+        )
 
     def test_no_ortho_deductible_zero_without_a_listed_one(self):
         self.assertIsNone(_field(self.result, "benefitsInfo.orthoDedAmount"))

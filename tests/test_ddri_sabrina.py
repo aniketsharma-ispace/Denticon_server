@@ -180,11 +180,11 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             "N/A",
         )
 
-    def test_preventive_deductible_uses_service_indicator_when_plan_value_is_na(self):
+    def test_code_search_na_does_not_fall_back_to_benefit_categories(self):
         portal = _portal()
         portal["plan_details"]["deductible_applies_to_preventive"] = "N/A"
 
-        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "No")
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "N/A")
 
     def test_code_search_deductible_answers_override_category_answers(self):
         portal = _portal()
@@ -195,6 +195,14 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
 
         self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
         self.assertEqual(portal_value({"portal": "ded_diag"}, portal), "Yes")
+
+    def test_jefferson_code_search_na_does_not_fall_back_to_categories(self):
+        from sabrina.jefferson.carriers.delta_dental_ri.portal import portal_value as jefferson_portal_value
+
+        portal = _portal()
+        portal["plan_details"]["deductible_applies_to_diagnostic"] = "N/A"
+
+        self.assertEqual(jefferson_portal_value({"portal": "ded_diag"}, portal), "N/A")
 
     def test_preventive_deductible_is_yes_when_any_service_says_yes(self):
         portal = _portal()
@@ -967,13 +975,9 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
         # "Frequency not available" for a frequency the portal does not state (12/01).
         self.assertEqual(self._cell(result, "D2160", "frequency"), "Frequency not available")
 
-    def test_fill_form_uses_yes_when_any_preventive_service_says_yes(self):
+    def test_fill_form_uses_code_search_preventive_answer(self):
         portal = _portal()
-        portal["plan_details"]["deductible_applies_to_preventive"] = "Varies"
-        portal["benefit_categories"][0]["services"].append({
-            "procedure": "Additional preventive service",
-            "deductible_applies": "Yes",
-        })
+        portal["plan_details"]["deductible_applies_to_preventive"] = "Yes"
 
         result = self._prefill(portal)
 
