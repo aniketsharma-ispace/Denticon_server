@@ -94,6 +94,73 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(grid[("D2980", "percentage")], "60%")
         self.assertEqual(grid[("D2980", "frequency")], "1X7Year")
 
+    def test_unavailable_frequency_maps_to_no_frequency(self):
+        for frequency in ("N/A", ""):
+            with self.subTest(frequency=frequency):
+                portal = _export()
+                portal["procedure_lookup"] = [{
+                    "code": "D2980",
+                    "plan_pays": "60%",
+                    "frequency": frequency,
+                }]
+
+                grid = {
+                    (field["code"], field["column"]): field["value"]
+                    for field in build_prefill(portal, "In")["grid"]
+                }
+
+                self.assertEqual(grid[("D2980", "frequency")], "No Frequency")
+
+    def test_na_class_codes_match_ppo_value_to_first_all_network_row(self):
+        all_networks = [
+            {"benefit_class": "First Matching Class",
+             "networks": {"ppo": "50%", "premier": "40%", "out_of_network": "30%"}},
+            {"benefit_class": "Second Matching Class",
+             "networks": {"ppo": "50% - allowed amount", "premier": "80%", "out_of_network": "70%"}},
+        ]
+        for code in ("D2950", "D2980", "D7210"):
+            with self.subTest(code=code):
+                portal = _export()
+                portal["selected_network"] = "premier"
+                portal["procedure_lookup"] = [{
+                    "code": code,
+                    "coverage_type": "Covered",
+                    "plan_pays": "",
+                    "plan_pays_default_network": "50%",
+                    "selected_network": "premier",
+                    "network_data_missing": True,
+                }]
+                portal["eligible_benefits_all_networks"] = all_networks
+
+                grid = {
+                    (field["code"], field["column"]): field["value"]
+                    for field in build_prefill(portal, "In")["grid"]
+                }
+
+                self.assertEqual(grid[(code, "percentage")], "40%")
+
+    def test_na_class_code_without_matching_ppo_value_stays_blank(self):
+        portal = _export()
+        portal["selected_network"] = "premier"
+        portal["procedure_lookup"] = [{
+            "code": "D2950",
+            "coverage_type": "Covered",
+            "plan_pays": "",
+            "plan_pays_default_network": "60%",
+            "network_data_missing": True,
+        }]
+        portal["eligible_benefits_all_networks"] = [{
+            "benefit_class": "Dentures and Partials",
+            "networks": {"ppo": "50%", "premier": "50%"},
+        }]
+
+        grid = {
+            (field["code"], field["column"]): field["value"]
+            for field in build_prefill(portal, "In")["grid"]
+        }
+
+        self.assertNotIn(("D2950", "percentage"), grid)
+
     def test_zero_individual_deductible_fills_family_used_as_zero_when_unlisted(self):
         portal = _export()
         portal["patient_info"]["individual_deductible"] = "$0.00 per year"
@@ -132,6 +199,7 @@ class DeltaDentalNjTests(unittest.TestCase):
 
         result = build_prefill(portal, "In")
         fields = {field["name"]: field["value"] for field in result["fields"]}
+        fields_by_name = {field["name"]: field for field in result["fields"]}
 
         self.assertEqual(fields["benefitsInfo.effectiveDate"], "01/01/2026")
         self.assertEqual(fields["insuranceDetails.planType"], "PPO")
@@ -142,6 +210,10 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(fields["insuranceDetails.coordinationOfBenefits"], "Standard")
         self.assertEqual(fields["insuranceDetails.individualDeductible"], "100")
         self.assertEqual(fields["insuranceDetails.familyDeductible"], "300")
+        self.assertEqual(fields_by_name["insuranceDetails.individualDeductible"]["field_labels"],
+                         ["Individual Deductible($)"])
+        self.assertEqual(fields_by_name["insuranceDetails.familyDeductible"]["field_labels"],
+                         ["Family Deductible($)"])
         self.assertEqual(fields["insuranceDetails.yearlyMaxAmount"], "2000")
         self.assertEqual(fields["benefitsInfo.individualMetAmount"], "50")
         self.assertEqual(fields["benefitsInfo.familyMetAmount"], "50")
@@ -276,18 +348,38 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(grid[("D4910", "percentage")], "70%")
 
     def test_ortho_age_two_and_over_maps_to_no_upper_age_limit(self):
+        for wording in ("Age limit: Age 2 and Over", "Age limit: 3 and over",
+                        "Age limit: 2 years and older", "Age limit: 4 or over"):
+            with self.subTest(wording=wording):
+                portal = _export()
+                portal["eligible_benefits"] = [{
+                    "rows": [{
+                        "benefit_class": "Orthodontics",
+                        "plan_pays": "50%",
+                        "services_and_usage": wording,
+                    }],
+                }]
+
+                values = portal_values(portal, "In")[1]
+
+                self.assertEqual(values["ortho_coverage__age"], "99")
+
+    def test_explicit_ortho_not_covered_fills_zero_max_and_used(self):
         portal = _export()
+        portal["patient_info"]["orthodontic_maximum"] = ""
         portal["eligible_benefits"] = [{
             "rows": [{
                 "benefit_class": "Orthodontics",
-                "plan_pays": "50%",
-                "services_and_usage": "Age limit: Age 2 and Over",
+                "plan_pays": "N/A",
+                "services_and_usage": "Not A Covered Benefit",
             }],
         }]
 
-        values = portal_values(portal, "In")[1]
+        result = build_prefill(portal, "In")
+        fields = {field["name"]: field["value"] for field in result["fields"]}
 
-        self.assertEqual(values["ortho_coverage__age"], "99")
+        self.assertEqual(fields["benefitsInfo.orthoMaximumAmount"], "0")
+        self.assertEqual(fields["benefitsInfo.orthoUsedAmount"], "0")
 
     def test_dependent_only_not_covered_codes_are_left_blank(self):
         portal = _export()
@@ -311,8 +403,26 @@ class DeltaDentalNjTests(unittest.TestCase):
             row["procedure_code"]: row
             for row in _normalize_dd_nj_portal(portal)["benefit_coverage"]["procedures"]
         }
-        self.assertEqual(procedures["D7210"]["benefit_level"], "80%")
-        self.assertEqual(procedures["D2980"]["benefit_level"], "50%")
+        self.assertEqual(procedures["D7210"]["benefit_level"], "20%")
+        self.assertEqual(procedures["D2980"]["benefit_level"], "40%")
+
+    def test_na_class_code_uses_ppo_lookup_percentage_when_ppo_selected(self):
+        portal = _export()
+        portal["procedure_lookup"] = [{
+            "code": "D2950",
+            "coverage_type": "Covered",
+            "plan_pays": "",
+            "plan_pays_default_network": "50%",
+            "network_data_missing": True,
+        }]
+        portal["eligible_benefits_all_networks"] = []
+
+        procedures = {
+            row["procedure_code"]: row
+            for row in _normalize_dd_nj_portal(portal)["benefit_coverage"]["procedures"]
+        }
+
+        self.assertEqual(procedures["D2950"]["benefit_level"], "50%")
 
     def test_explicit_relationship_is_preserved_and_mapped_to_relation_to_insured(self):
         portal = _export()
@@ -498,7 +608,8 @@ class DeltaDentalNjTests(unittest.TestCase):
              "treatment_history": "11/17/2026; 05/13/2026; Related; D0120 - 11/17/2026; D0120 - 05/13/2026"},
             {"code": "D0330", "plan_pays": "100%", "coverage_type": "Covered",
              "treatment_history": "11/17/2026 - -; Related; D0330 - - - 11/17/2026"},
-            {"code": "D7210", "plan_pays": "80%", "coverage_type": "Covered", "benefit_class": "Oral Surgery"},
+            {"code": "D7210", "plan_pays": "", "plan_pays_default_network": "80%",
+             "network_data_missing": True, "coverage_type": "Covered", "benefit_class": "Oral Surgery"},
         ]
         portal["eligible_benefits_all_networks"] = [
             {"benefit_class": "Amalgam", "networks": {"ppo": "80%", "premier": "80%"}},
@@ -539,8 +650,8 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(rows["dependent_age_limit"]["portal"], "26")
 
     def test_d7210_pays_its_lookup_level_not_the_surgical_extractions_class(self):
-        # Real export: D7210's lookup says 80% (the sheet too); the "Oral
-        # Surgery/Surgical Extractions" row says 50% and is not D7210's class.
+        # The PPO lookup's 80% identifies the first matching All Networks row;
+        # the later Oral Surgery/Surgical Extractions 50% row does not match.
         procedures = {
             row["procedure_code"]: row
             for row in _normalize_dd_nj_portal(self._dated_export())["benefit_coverage"]["procedures"]

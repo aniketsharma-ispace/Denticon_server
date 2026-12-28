@@ -232,7 +232,8 @@ def _portal_cob(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
 
 def _ortho_is_covered(portal_raw: dict) -> bool | None:
     """Whether the portal states orthodontics is covered at all."""
-    ml = (portal_raw or {}).get("metlife_data") or portal_raw or {}
+    portal_raw = portal_raw or {}
+    ml = portal_raw.get("metlife_data") or portal_raw
     for row in (ml.get("covered_services") or []):
         if not isinstance(row, dict):
             continue
@@ -246,6 +247,25 @@ def _ortho_is_covered(portal_raw: dict) -> bool | None:
         if percents:
             return max(percents) > 0
         return "not covered" not in cells
+
+    raw_export = portal_raw.get("_raw_export")
+    if not isinstance(raw_export, dict):
+        raw_export = portal_raw
+    for section in raw_export.get("eligible_benefits") or []:
+        if not isinstance(section, dict):
+            continue
+        for row in section.get("rows") or []:
+            if not isinstance(row, dict):
+                continue
+            category = str(row.get("benefit_class", "")).upper()
+            if "ORTHODONT" not in category:
+                continue
+            details = " ".join(
+                str(row.get(key, "")) for key in ("plan_pays", "services_and_usage")
+            )
+            if re.search(r"\bnot\s+(?:a\s+)?covered\s+benefit\b|\bnot\s+covered\b",
+                         details, re.IGNORECASE):
+                return False
     return None
 
 

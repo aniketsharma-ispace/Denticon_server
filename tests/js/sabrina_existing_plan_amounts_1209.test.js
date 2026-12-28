@@ -24,7 +24,8 @@ function load() {
 const FIELDS = [
     { name: "insuranceDetails.yearlyMaxAmount", value: "3000", level: "plan" },
     { name: "benefitsInfo.yearlyMaxUsed", value: "128.80", level: "appointment" },
-    { name: "insuranceDetails.individualDeductible", value: "0", level: "plan" },
+    { name: "insuranceDetails.individualDeductible", value: "0", level: "plan",
+      field_labels: ["Individual Deductible($)"] },
     { name: "benefitsInfo.individualMetAmount", value: "0", level: "appointment" },
     { name: "insuranceDetails.familyDeductible", value: "150", level: "plan" },
     { name: "benefitsInfo.familyMetAmount", value: "75", level: "appointment" },
@@ -41,7 +42,7 @@ test("plan amounts the form has blank are filled with the used amounts", () => {
 
 test("a plan amount already on the form stays", () => {
     const pick = load();
-    assert.deepStrictEqual(names(pick(FIELDS, n => n !== "insuranceDetails.yearlyMaxAmount")), [
+    assert.deepStrictEqual(names(pick(FIELDS, f => f.name !== "insuranceDetails.yearlyMaxAmount")), [
         "insuranceDetails.individualDeductible", "insuranceDetails.familyDeductible"]);
 });
 
@@ -50,4 +51,14 @@ test("no used amount sent: its plan amount is not filled; other plan fields neve
     const only = FIELDS.filter(f => f.name !== "benefitsInfo.familyMetAmount");
     assert.deepStrictEqual(names(pick(only, () => true)), [
         "insuranceDetails.yearlyMaxAmount", "insuranceDetails.individualDeductible"]);
+});
+
+test("blank checks receive the whole plan field for label-based lookup", () => {
+    const pick = load();
+    const checked = [];
+    pick(FIELDS, f => {
+        checked.push(f);
+        return f.field_labels && f.field_labels.includes("Individual Deductible($)");
+    });
+    assert.equal(checked.some(f => f.name === "insuranceDetails.individualDeductible"), true);
 });
