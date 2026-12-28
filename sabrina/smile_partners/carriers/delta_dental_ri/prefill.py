@@ -213,8 +213,10 @@ def adjust_grid(grid: list[dict]) -> list[dict]:
                 "source": "d4346",
                 "label": "D4346 Gingival Inflammation",
             })
+        elif column == "frequency":
+            row["value"] = "Frequency not available"
+            row["level"] = "plan"
         else:
-            row["value"] = "NA" if column == "percentage" else "Frequency not available"
             row["level"] = "plan"
     return grid
 

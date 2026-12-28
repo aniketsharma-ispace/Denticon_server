@@ -388,7 +388,7 @@ def _deductible_applies(raw: dict, category_term: str) -> str | None:
 
 def _procedure_percentage(raw: dict, codes: tuple[str, ...]) -> str | None:
     for code in codes:
-        if code.upper() in {"D4346", "D9243"}:
+        if code.upper() == "D9243":
             service = _benefit_service(raw, code)
             table_percentage = _value(service, "covered_at")
             if table_percentage:

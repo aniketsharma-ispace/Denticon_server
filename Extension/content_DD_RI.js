@@ -231,6 +231,8 @@ const PROCEDURE_CODES = [
   "D7953",
 ];
 
+const PLAN_DEDUCTIBLE_LOOKUP_CODES = ["D0120", "D1110", "D1206"];
+
 // Exact portal benefit labels whose scope clearly covers these CDT codes.
 // Codes without a verified mapping intentionally do not inherit a frequency.
 const BENEFIT_SERVICES_BY_CODE = {
@@ -1359,6 +1361,28 @@ function collectPlanLevelBenefitAnswers(benefitCategories) {
   };
 }
 
+function populatePlanDeductibleAnswersFromProcedures(plan, procedures) {
+  const answerForCodes = (codes) => {
+    const answers = new Set(
+      (procedures || [])
+        .filter((procedure) => codes.includes(procedure.procedure_code))
+        .map((procedure) => clean(procedure.deductible_applies).toLowerCase())
+        .filter((answer) => answer === "yes" || answer === "no"),
+    );
+    if (answers.size === 1) return [...answers][0].toUpperCase();
+    return answers.size > 1 ? "Varies" : "N/A";
+  };
+
+  const diagnosticAnswer = answerForCodes(["D0120"]);
+  if (diagnosticAnswer !== "N/A") {
+    plan.deductible_applies_to_diagnostic = diagnosticAnswer;
+  }
+  const preventiveAnswer = answerForCodes(["D1110", "D1206"]);
+  if (preventiveAnswer !== "N/A") {
+    plan.deductible_applies_to_preventive = preventiveAnswer;
+  }
+}
+
 function populateOrthodonticDeductibles(plan, financials) {
   const entry = (financials.deductibles || []).find((item) =>
     /orthodontic/i.test(item.category || ""),
@@ -1705,7 +1729,6 @@ async function collectProcedures(requestedCodes = null) {
       }
 
       if (data && code === "D4346") {
-        data.coverage_percentage = "N/A";
         data.frequency = "N/A";
         data.frequency_details = "N/A";
       }
@@ -1899,16 +1922,20 @@ function resetCacheTimeout() {
   }, 60000); // 60 seconds
 }
 
-// The saved client's codes, sent by the popup with START_CRAWL (12/09): only
-// those are looked up (each code is its own request, so a code the portal does
-// not know fails on its own). No codes sent ("Other client (all codes)", no
-// saved client): every code in PROCEDURE_CODES.
+// The saved client's codes, sent by the popup with START_CRAWL (12/09), plus
+// the codes needed for plan-level deductible answers are looked up. Each code
+// is its own request, so a code the portal does not know fails on its own.
+// No codes sent ("Other client (all codes)", no saved client): every code in
+// PROCEDURE_CODES.
 function clientCrawlCodes(request) {
   const client = request?.client || null;
   const codes = [...new Set((request?.clientCodes || [])
     .map((code) => String(code).trim().toUpperCase())
     .filter((code) => /^D\d{4}$/.test(code)))];
   if (!codes.length) return { client, codes: null };
+  for (const code of PLAN_DEDUCTIBLE_LOOKUP_CODES) {
+    if (!codes.includes(code)) codes.push(code);
+  }
   console.log(`[DD_RI] ${client?.name || "Saved client"}: looking up ${codes.length} codes`);
   return { client, codes };
 }
@@ -1978,6 +2005,10 @@ async function startCrawl(request = null) {
     const picked = clientCrawlCodes(request);
     auditData.scraped_for_client = picked.client;   // the client saved in the popup
     auditData.benefit_coverage = { procedures: await collectProcedures(picked.codes) };
+    populatePlanDeductibleAnswersFromProcedures(
+      auditData.plan_details,
+      auditData.benefit_coverage.procedures,
+    );
     auditData.plan_details.posterior_composite_downgrade =
       auditData.benefit_coverage.procedures.some(
         (procedure) =>

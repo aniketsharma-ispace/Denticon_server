@@ -180,7 +180,7 @@ class DefaultsStayOut(unittest.TestCase):
             g for g in result["grid"]
             if g["code"] == "D4346" and g["column"] == "percentage"
         )
-        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["value"], "100%")
         self.assertEqual(percentage["level"], "plan")
         self.assertEqual(_cell(result, "D4346", "frequency"), "Frequency not available")
         quads = next(
