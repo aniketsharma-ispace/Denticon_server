@@ -503,6 +503,7 @@ Source: "Sharing frequencies & Histories- Smile Partners.xlsx" (Saisanath, 12/02
 - **DD MO** (`portals/delta_mo.py` `_MO_SHARED_HISTORY`):
   - D0120 ↔ D0150, D0210 ↔ D0330 and D1110 ↔ D4910 share both ways.
   - **[12/04, Smile; every client since 12/16]** D1120 joins D1110 / D4910 (three ways), D1206 ↔ D1208 share, and D0272 → D0274. See the 12/04 and 12/16 sections.
+  - **[12/28, Smile]** D4342 → D4341, one way, is back. See the last section.
   - Every other code keeps its own dates. Dropped: D1206 ↔ D1208, D4342 → D4341, the one-way D4910 → D1110, and pairs read from limitation wording ("also applies to", "shared with", "combined with"). Star had only the limitation-wording pairs; it now has the sheet's three.
   - The Fill Form's own D1110 / D4910 history step is gone, because the audit now shares them.
 - **DD INS** (`portals/delta_dental.py` `_DD_SHEET_HISTORY_FROM`):
@@ -1771,3 +1772,11 @@ User 12/28, from a list of what Smile's three Delta prefills do that the others 
 - **Ortho amounts not stated are 0** (audit too): deductible, met, maximum and used on DD INS, DD MO and the Toolkit for Riccobene, Pearl Street, Henritze, Plum and Beacon; the DD MO maximum and used for Star and Jefferson. A DD INS deductible that merely lists Orthodontics gives 0 too, as Smile's (Riccobene left it blank). Star's DD INS ortho deductible stays blank and its DD MO SHARED rule stays.
 - **Not chosen, unchanged:** DD INS full service history, SRP Quads defaults, Seat default, DD MO payer ID and address, D6057 / D6058.
 - **Saved scrapes** (34 DD INS, 23 DD MO, 29 Toolkit, 35 of other carriers; master against this change): no new errors, Smile and the other carriers identical. Per client at most: ortho amounts blank → 0 on 33 / 19 / 25, D4910 on 8 Toolkit, composites on 6 DD MO, waiting rows on 4 DD INS, D0210 / D0330 history NH on 4 Toolkit, Star's DD INS family met on 3, Missing Tooth on 2, Diagnostic, Yearly Max Used and Star's general deductible on 1 each.
+
+# Smile DD MO: D4341's History takes D4342's dates [12/28]
+
+Source: Web Extension Tracker, Smile DDMO row 14 (a currently eligible patient with SRP in all four quadrants, all filed as D4342). User decision 12/28, Smile only. Tests: `tests/test_smile_ddmo_1228_srp_history.py`.
+
+- **Rule:** D4341's History is its own dates plus D4342's, newest first, one way (`_MO_HISTORY_FROM` in `sabrina/smile_partners/portals/delta_mo.py`). The form has one SRP row, D4341, and the team records those visits there. It was the 11/10 team rule; the 12/02 Sharing Histories sheet had dropped it.
+- **Audit and Fill Form** both follow it. NH still means nothing inside D4341's frequency window. The fill used to put NH over the team's dates on "Fill as Existing plan".
+- **Star, Jefferson and the other clients** keep D4341's own dates only.
