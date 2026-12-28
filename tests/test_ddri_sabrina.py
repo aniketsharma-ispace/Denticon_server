@@ -150,13 +150,13 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         self.assertEqual(portal_value({"portal": "indiv_ded_paid"}, portal), "20.00")
         self.assertEqual(portal_value({"portal": "posterior_composite_downgrade"}, portal), "Yes")
         self.assertEqual(portal_value({"portal": ("code", "D9230")}, portal), "0%")
-        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
+        self.assertIsNone(portal_value({"portal": ("code", "D4346")}, portal))
         self.assertEqual(
             portal_value({"portal": ("codefield", "frequency_limit", "D0120")}, portal),
             "2X1Year",
         )
 
-    def test_ddri_prefill_leaves_d4341_quads_blank_and_d4346_unmapped(self):
+    def test_ddri_prefill_uses_d4346_code_search_not_generic_category(self):
         portal = _portal()
         portal["plan_details"]["d4341_quadrants"] = "2"
         portal["benefit_coverage"]["procedures"].append({
@@ -172,7 +172,7 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         })
 
         self.assertIsNone(portal_value({"portal": "_d4341_quads"}, portal))
-        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
+        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "100%")
         self.assertEqual(
             portal_value({
                 "portal": ("codefield", "frequency_limit", "D4346"),
@@ -185,6 +185,16 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
         portal["plan_details"]["deductible_applies_to_preventive"] = "N/A"
 
         self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "No")
+
+    def test_code_search_deductible_answers_override_category_answers(self):
+        portal = _portal()
+        portal["plan_details"].update(
+            deductible_applies_to_preventive="Yes",
+            deductible_applies_to_diagnostic="Yes",
+        )
+
+        self.assertEqual(portal_value({"portal": "ded_prev"}, portal), "Yes")
+        self.assertEqual(portal_value({"portal": "ded_diag"}, portal), "Yes")
 
     def test_preventive_deductible_is_yes_when_any_service_says_yes(self):
         portal = _portal()
@@ -494,7 +504,7 @@ class DeltaDentalRiSabrinaTests(unittest.TestCase):
             portal_value({"portal": ("code", "D9243", "D9223", "D9222")}, portal),
             "80%",
         )
-        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "N/A")
+        self.assertEqual(portal_value({"portal": ("code", "D4346")}, portal), "100%")
         self.assertEqual(
             portal_value({"portal": ("codefield", "history", "D0330")}, portal),
             "09/10/2026",
@@ -984,7 +994,6 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
             "category": "OTHER SERVICES",
             "services": [{
                 "procedure": "Gingivectomies",
-                "covered_at": "80%",
                 "frequency_limitations": "Once per site every 36 months",
             }],
         })
@@ -995,19 +1004,26 @@ class DdriSabrinaPrefillTests(unittest.TestCase):
             g for g in result["grid"]
             if g["code"] == "D4346" and g["column"] == "percentage"
         )
-        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["value"], "100%")
         self.assertEqual(percentage["level"], "plan")
         self.assertEqual(self._cell(result, "D4346", "frequency"), "Frequency not available")
 
-    def test_jefferson_prefill_marks_ddri_percentage_for_existing_fill(self):
+    def test_jefferson_prefill_preserves_ddri_code_search_percentage(self):
         from sabrina.jefferson.prefill import build_prefill
 
-        result = build_prefill(_portal(), "In")
+        portal = _portal()
+        portal["benefit_coverage"]["procedures"].append({
+            "procedure_code": "D4346",
+            "coverage_status": "COVERED",
+            "coverage_percentage": "100%",
+            "frequency": "N/A",
+        })
+        result = build_prefill(portal, "In")
         percentage = next(
             g for g in result["grid"]
             if g["code"] == "D4346" and g["column"] == "percentage"
         )
-        self.assertEqual(percentage["value"], "NA")
+        self.assertEqual(percentage["value"], "100%")
         self.assertEqual(percentage["level"], "plan")
         self.assertEqual(
             self._cell(result, "D4346", "frequency"),

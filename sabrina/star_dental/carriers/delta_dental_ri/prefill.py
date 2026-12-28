@@ -185,16 +185,27 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _frequency_not_available(view, values)
     out += _lookup_unavailable(view, values)
     out += _zero_amounts(values)
-    # Existing-plan fills overwrite these cells only when they are appointment-level.
-    out.extend({
+    d4346_percentage = str(values.get("d4346") or "").strip().casefold()
+    if d4346_percentage in {"", "n/a", "na"}:
+        out.append({
+            "code": "D4346",
+            "column": "percentage",
+            "value": "NA",
+            "level": "plan",
+            "source": "d4346",
+            "label": "D4346 Gingival Inflammation",
+            "replace": True,
+        })
+    # Existing-plan fills overwrite frequency only when they are appointment-level.
+    out.append({
         "code": "D4346",
-        "column": column,
-        "value": "NA" if column == "percentage" else "Frequency not available",
+        "column": "frequency",
+        "value": "Frequency not available",
         "level": "plan",
         "source": "d4346",
         "label": "D4346 Gingival Inflammation",
         "replace": True,
-    } for column in ("percentage", "frequency"))
+    })
     out.append({
         "code": "D4341",
         "column": "quads",
