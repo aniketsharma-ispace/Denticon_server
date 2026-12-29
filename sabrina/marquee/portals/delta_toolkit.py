@@ -88,6 +88,8 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # 12/10) is D4910's own limit.
     "D4910": ("periodontal prophylaxes", "periodontal maintenance", "periodontal cleanings"),
     "D5110": ("full and partial dentures", "dentures"),
+    # The form's Partials row is D5120 (12/29, as Pearl Street since 12/16).
+    "D5120": ("full and partial dentures", "dentures"),
     "D5212": ("full and partial dentures", "partial dentures"),
     "D5213": ("full and partial dentures", "partial dentures"),
     # "Fixed and removable prosthetic procedures are benefits once per
@@ -95,6 +97,8 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
     "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    # The form's Bridges row is D6240 (12/29, as Star and Affinity).
+    "D6240": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own

@@ -79,6 +79,9 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     "D2331": ("amalgam and composite resin restorations",),
     "D2391": ("amalgam and composite resin restorations",),
     "D2740": ("cast restorations", "crowns", "onlays"),
+    # Onlay and crown rows of this form (12/29, as Star's D2642 / D2750).
+    "D2642": ("cast restorations", "onlays"),
+    "D2751": ("cast restorations", "crowns"),
     "D2950": ("cast restorations", "cores", "substructures"),
     "D4355": ("full mouth debridement",),
     # Plans word it either way: "Root planing and scaling is payable …" or
@@ -105,6 +108,8 @@ _FREQUENCY_PHRASES: dict[str, tuple[str, ...]] = {
     # D6750 read No Frequency; user: D6750 and D6245, Smile, Star, Jefferson).
     "D6750": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6245": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
+    # The form's Bridges row is D6250 (12/29, as Jefferson and Dentologie).
+    "D6250": ("bridgework", "fixed and removable prosthetic", "fixed prosthetic"),
     "D6010": ("implants",),
     # "Implants and/or the restorations are payable once per tooth per
     # five-year period" is D6010's. D6057 / D6058 have no frequency of their own

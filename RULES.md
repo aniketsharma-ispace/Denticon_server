@@ -1774,7 +1774,7 @@ User 12/28, from a list of what Smile's three Delta prefills do that the others 
 - **Toolkit, "General including Orthodontic"** (audit too; Star): is the general deductible. The other clients already did this.
 - **DD MO, composites downgraded** (audit too; the 12): D2391 covered → Yes with "covered as amalgam", else No; D2391 not covered while D2160 is → Yes. Star already had it, and Jefferson's Fill Form its own No. Not ported: "any D2740 limitation → crowns downgraded".
 - **Ortho amounts not stated are 0** (audit too): deductible, met, maximum and used on DD INS, DD MO and the Toolkit for Riccobene, Pearl Street, Henritze, Plum and Beacon; the DD MO maximum and used for Star and Jefferson. A DD INS deductible that merely lists Orthodontics gives 0 too, as Smile's (Riccobene left it blank). Star's DD INS ortho deductible stays blank when unstated; an out-of-network-only amount gives 0 for PPO/Premier instead of carrying the out-of-network amount over. Star's DD MO SHARED rule stays.
-- **Not chosen, unchanged:** DD INS full service history, SRP Quads defaults, Seat default, DD MO payer ID and address, D6057 / D6058.
+- **Not chosen, unchanged:** DD INS full service history (Marquee and Pearl Street have it since 12/29), SRP Quads defaults, Seat default, DD MO payer ID and address, D6057 / D6058.
 - **Saved scrapes** (34 DD INS, 23 DD MO, 29 Toolkit, 35 of other carriers; master against this change): no new errors, Smile and the other carriers identical. Per client at most: ortho amounts blank → 0 on 33 / 19 / 25, D4910 on 8 Toolkit, composites on 6 DD MO, waiting rows on 4 DD INS, D0210 / D0330 history NH on 4 Toolkit, Star's DD INS family met on 3, Missing Tooth on 2, Diagnostic, Yearly Max Used and Star's general deductible on 1 each.
 
 # Affinity (ClientID 7) and Riccobene (ClientID 17): the 12/28 "coverage less than 80" reports [12/28]
@@ -1816,3 +1816,16 @@ Source: Web Extension Tracker, Smile DDMO row 14 (a currently eligible patient w
 - **Unchanged:** a page with one input per cell (every other client's fill so far), plain fields (found by their full name), label lookups (visible cells only already), row copies across tabs (Jefferson).
 - **Needs an extension build.** The page itself was not seen: if the next Park Place fill is still blank, the saved page is needed.
 - **Test:** `tests/js/sabrina_visible_cell_1229.test.js` (`node --test tests/js`).
+
+# Marquee (ClientID 12) and Pearl Street (ClientID 16): the Smile and Star DD INS, DD MO and Toolkit rules they lacked [12/29]
+
+User 12/29, before both clients go to production. The other clients are unchanged. Shared code: `sabrina/smile_delta_rules.py` (`every_service_date`, `adult_ortho_no_age_limit`); the rest is in each client's own reader. Test: `tests/test_marquee_pearl_1229.py` (synthetic).
+
+- **DD INS, History** (Fill Form): every service date on the website, newest first, whether or not it still counts against the code's frequency (Smile's 12/23 rule; replaces 12/28's "not chosen" for these two). NH only where the website has no date. The audit keeps its window.
+- **DD INS, Subscriber Age Limit** (Fill Form): NAL where D8090 is covered and its age limits read "None" (Star's 12/17 reading). An age limit, or D8090 Not Covered: blank.
+- **DD INS, ortho deductible** (audit too): one listed for other networks only is 0 for the searched network (Star's 12/29 rule).
+- **DD MO, Subscriber Age Limit** (Fill Form): NAL where the plan has ortho and the member details read "No age limit.". "Dependents through age 18.": blank.
+- **DD MO, D4341's History** (audit too): takes D4342's dates, one way (Smile's 12/28 rule, until now Smile only).
+- **Pearl Street's four SRP quadrant rows:** left blank, no longer NH, where the two History rules above give D4341 a date. The website doesn't say which quadrant.
+- **Toolkit, Frequency** (audit too), read from the website's own sentence instead of "Frequency not available": the bridgework sentence for Marquee's D6240 and Pearl Street's D6250; the cast restorations sentence for Pearl Street's D2642 and D2751; the dentures sentence for Marquee's D5120 (Pearl Street's since 12/16). D6057 / D6058 keep Smile's 12/03 rule.
+- **Saved scrapes** (33 DD INS, 26 DD MO, 43 Toolkit; master against this change): no errors, Smile and Star identical, and both clients' DD INS History now equals Smile's on every shared code. Every change is a blank, an NH or a "Frequency not available" replaced by what the website states, more dates, or a quadrant NH left blank.

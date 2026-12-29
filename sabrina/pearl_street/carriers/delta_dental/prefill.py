@@ -9,7 +9,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
-from ....smile_delta_rules import EXTRA_WAITING_CODES
+from ....smile_delta_rules import EXTRA_WAITING_CODES, adult_ortho_no_age_limit, every_service_date
 
 
 def scrape_network(portal_raw: dict) -> str | None:
@@ -270,6 +270,14 @@ def _no_annual_maximum_fields(raw: dict, values: dict) -> list[dict]:
     return out
 
 
+def _full_history(view: dict) -> list[dict]:
+    """Every service date on the website (Smile's 12/23 rule, here since 12/29)."""
+    from importlib import import_module
+    from ...prefill import _date, _grid_target
+    from .rules import _dd_procedure
+    return every_service_date(view, import_module(f"{__package__}.spec")._SPEC, _grid_target, _date, _dd_procedure)
+
+
 def form_only(view: dict, values: dict) -> list[dict]:
     """
     Plan Type and Calendar/Fiscal Year (11/26: both blank on every DDINS new
@@ -289,6 +297,10 @@ def form_only(view: dict, values: dict) -> list[dict]:
                     "label": "Calendar/Fiscal Year"})
     out += _findings_1203(raw, values)
     out += _frequency_not_available(values)
+    if _ortho_covered(values) and adult_ortho_no_age_limit(raw):        # Star's reading, 12/29
+        from ...prefill import subscriber_age_cell
+        out += subscriber_age_cell("99", "benefits_search (D8090 age limits None)")
+    out += _full_history(view)
     return out
 
 

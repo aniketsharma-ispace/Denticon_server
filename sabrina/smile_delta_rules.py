@@ -17,6 +17,51 @@ EXTRA_WAITING_CODES = (
 )
 
 
+# ── DD INS: History, Subscriber Age Limit (Marquee and Pearl Street, 12/29) ──
+_SERVICE_DATE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
+
+
+def every_service_date(view: dict, spec: list, grid_target, to_date, procedure) -> list[dict]:
+    """
+    History is every service date the website has, newest first, even one that
+    no longer counts against the code's frequency (Smile 12/23, Ops). The
+    audit's reading drops those dates, so they are read here from the
+    translated export; a code with no date is not returned and stays NH.
+    `grid_target`, `to_date` and `procedure` are the client's own readers.
+    """
+    by_key = {f["key"]: f for f in spec}
+    out = []
+    for field in spec:
+        target = grid_target(field, by_key)
+        if not target or target[1] != "history":
+            continue
+        # ("codefield", "late_date_of_service", code, …): the first code stated.
+        procs = (procedure(view, str(code).upper()) for code in field["portal"][2:])
+        proc = next((p for p in procs if p), None) or {}
+        found = {to_date(d) for d in _SERVICE_DATE.findall(str(proc.get("late_date_of_service") or ""))}
+        dates = sorted((d for d in found if d), key=lambda d: (d[6:], d[:5]), reverse=True)   # MM/DD/YYYY
+        if dates:
+            out.append({"code": target[0], "column": "history", "value": ", ".join(dates),
+                        "level": "appointment", "source": field["key"], "label": field["label"],
+                        "replace": True})
+    return out
+
+
+def adult_ortho_no_age_limit(raw: dict) -> bool:
+    """
+    Whether the website covers adult ortho (D8090) and gives it age limits
+    "None", as Star reads its Subscriber Age Limit (12/17).
+    """
+    for entry in (raw.get("tabs") or {}).get("benefits_search") or []:
+        if not isinstance(entry, dict) or str(entry.get("code") or "").upper().strip() != "D8090":
+            continue
+        level = re.match(r"\s*(\d+(?:\.\d+)?)\s*%", str(entry.get("benefit_level") or ""))
+        ages = [str(r.get("age_limits") or "").strip().lower()
+                for r in entry.get("rows") or [] if isinstance(r, dict)]
+        return bool(level) and float(level.group(1)) > 0 and bool(ages) and all(a == "none" for a in ages)
+    return False
+
+
 # ── DD Toolkit ───────────────────────────────────────────────────────────────
 # What replaces a missing tooth: complete and partial dentures, implants, pontics.
 _TOOTH_REPLACEMENT = frozenset({

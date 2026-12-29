@@ -71,6 +71,8 @@ _MO_SHARED_HISTORY = (
 # (code, the codes whose dates it also takes) — one way only.
 _MO_HISTORY_FROM = (
     ('D0274', ('D0272',)),
+    # Smile's 12/28 rule, here since 12/29 (user): the form has one SRP row.
+    ('D4341', ('D4342',)),
 )
 
 

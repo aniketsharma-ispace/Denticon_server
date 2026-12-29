@@ -181,4 +181,9 @@ def form_only(view: dict, values: dict) -> list[dict]:
         if timing:
             out.append({"question": "OrthoPaymentTiming", "value": timing, "level": "plan",
                         "source": "member_details.ortho_pay_cycle", "label": "Ortho Payment Timing"})
+        # Subscriber Age Limit — "No age limit." takes in the subscriber (Star's
+        # reading, 12/29); "Dependents through age 18." gives the subscriber none.
+        if re.search(r"\bno\s+age\s+limit", str(member.get("ortho_age") or ""), re.I):
+            from ...prefill import subscriber_age_cell
+            out += subscriber_age_cell("99", "member_details.ortho_age")
     return out
