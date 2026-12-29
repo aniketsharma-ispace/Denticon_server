@@ -1805,3 +1805,11 @@ Source: Web Extension Tracker, Smile DDMO row 14 (a currently eligible patient w
 - **Rule:** D4341's History is its own dates plus D4342's, newest first, one way (`_MO_HISTORY_FROM` in `sabrina/smile_partners/portals/delta_mo.py`). The form has one SRP row, D4341, and the team records those visits there. It was the 11/10 team rule; the 12/02 Sharing Histories sheet had dropped it.
 - **Audit and Fill Form** both follow it. NH still means nothing inside D4341's frequency window. The fill used to put NH over the team's dates on "Fill as Existing plan".
 - **Star, Jefferson and the other clients** keep D4341's own dates only.
+
+# Sabrina panel: a grid cell's or question's visible input is filled, every client [12/29]
+
+- **Why:** Park Place's 12/29 Cigna and Aetna fills were 48.6% and 47.3%, down from 78.5% and 72.7% on 12/24. Every grid cell and question the server sent was logged "filled" (Cigna: 101 filled + 10 not accepted = all 111 sent), yet the rows on screen stayed blank. The server's output for those cells was the same as on 12/24, and the panel had not changed for them. The panel took the first input on the page whose name ends in `_<code>_<column>` (or `_<question>_covered`), and Park Place's form now has a copy of those inputs the BPO does not see.
+- **Now:** among the inputs ending in that name, the first visible one is filled; the first one only when none is visible. The order of names is kept (the code before its aliases), and the panel's own inputs are never picked (`firstByEnding` in `Extension/content_sabrina.js`, between `<first-by-ending>` markers).
+- **Unchanged:** a page with one input per cell (every other client's fill so far), plain fields (found by their full name), label lookups (visible cells only already), row copies across tabs (Jefferson).
+- **Needs an extension build.** The page itself was not seen: if the next Park Place fill is still blank, the saved page is needed.
+- **Test:** `tests/js/sabrina_visible_cell_1229.test.js` (`node --test tests/js`).
