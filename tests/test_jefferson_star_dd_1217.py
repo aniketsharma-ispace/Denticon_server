@@ -95,12 +95,16 @@ def test_jefferson_shared_rows(raw):
     if raw is INS:
         assert ("D4341", "quads") not in got
         assert ("D4341", "ageLimit") not in got
-        assert ("D2391", "percentage") not in got
-        assert ("D2391", "frequency") not in got
     else:
         assert got[("D4341", "quads")] == "2"
         assert got[("D4341", "ageLimit")] == "99"
         assert (got[("D2391", "percentage")], got[("D2391", "frequency")]) == ("80%", "1X24Months")
+
+
+def test_jefferson_ins_fills_posterior_composite_percentage_and_frequency():
+    raw = ins(("D2391", "80%", "Benefit is limited to once per surface, per tooth within a 24 month period"))
+    got = out(jefferson, raw)
+    assert (got[("D2391", "percentage")], got[("D2391", "frequency")]) == ("80%", "1X24Months")
 
 
 @pytest.mark.parametrize("raw", [
@@ -228,6 +232,28 @@ def test_star_ins_fills_explicit_ortho_deductible():
     got = out(star, raw)
     assert got["benefitsInfo.orthoDedAmount"] == "100"
     assert got["benefitsInfo.orthoDedMetAmount"] == "25"
+
+
+@pytest.mark.parametrize(("network", "expected"), [
+    ("Delta Dental PPO Dentist", "0"),
+    ("Delta Dental Premier Dentist", "0"),
+    ("Non-Delta Dental Dentist (Benefits based on contract allowance)", "100"),
+])
+def test_star_ins_ortho_deductible_is_selected_for_the_searched_network(network, expected):
+    raw = copy.deepcopy(INS)
+    raw["tabs"]["benefits_search_network"] = network
+    raw["tabs"]["overview"]["deductibles"].append({
+        "type": "Lifetime Individual Deductible",
+        "treatment_types": ["Orthodontics", "Oral & Maxillofacial Surgery"],
+        "networks": ["Non-Delta Dental Dentist (Benefits based on contract allowance)"],
+        "amount": "$100.00",
+        "used": "$25.00",
+        "remaining": "$75.00",
+    })
+
+    got = out(star, raw)
+    assert got["benefitsInfo.orthoDedAmount"] == expected
+    assert got["benefitsInfo.orthoDedMetAmount"] == ("25" if expected == "100" else "0")
 
 
 def test_star_ins_family_deductible_is_always_three_times_individual():

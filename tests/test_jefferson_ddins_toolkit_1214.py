@@ -183,8 +183,13 @@ check("D9932–D9935 Not Covered: 0 / NC / Covered No",
       [[G.get((c, k)) for k in ("percentage", "frequency", "covered")] for c in ("D9932", "D9933", "D9934", "D9935")],
       [["0", "NC", "No"]] * 4)
 check("Inlay D2520 % 0, Frequency NC", [G.get(("D2520", "percentage")), G.get(("D2520", "frequency"))], ["0", "NC"])
-# Tracker 12/21 (user): Jefferson DD INS leaves D2391–D2394 blank.
-check("D2391 row blank", [G.get(("D2391", c)) for c in ("percentage", "history")], [None, None])
+# N/A / not displayed uses the amalgam percentage; history is unavailable.
+check("D2391 N/A uses the amalgam percentage and unavailable history",
+      [G.get(("D2391", c)) for c in ("percentage", "history")], ["80%", "NH"])
+_, _, G_WITH_D2391, _ = fill(ins_with(
+    "D2391", "80%", "Benefit is limited to once per surface, per tooth within a 24 month period"))
+check("stated D2391 benefit fills 80% and 1X24Months",
+      [G_WITH_D2391.get(("D2391", c)) for c in ("percentage", "frequency")], ["80%", "1X24Months"])
 check("INS PLAN NAME left blank (tracker 12/17)", F.get("insuranceDetails.planName"), None)
 check("FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? = the individual answers (No / No)",
       [F.get("insuranceDetails.familyDeductibleAppliesPrev"), F.get("insuranceDetails.familyDeductibleAppliesDiag")],

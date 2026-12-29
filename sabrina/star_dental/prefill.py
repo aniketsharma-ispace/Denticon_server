@@ -810,14 +810,15 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             waiting = wp_reader(values.get("_view") or {})
         except Exception:          # never sink the fill
             waiting = []
-    if waiting:
+    if carrier == "delta_dental":
+        # Star DD INS leaves the waiting-period answer and all three detail cells blank.
+        waiting = []
+        fields = [f for f in fields if f["name"] != "insuranceDetails.waitingPeriodFlag"]
+    elif waiting:
         # Rows only make sense under "Is there a waiting period = Yes".
         fields = [f for f in fields if f["name"] != "insuranceDetails.waitingPeriodFlag"]
         fields.append({"name": "insuranceDetails.waitingPeriodFlag", "value": "Yes", "level": "plan",
                        "source": "waiting_periods", "label": "Is there a waiting period"})
-    if carrier == "delta_dental":
-        # Star Dental DD INS: this dropdown is left blank for the user.
-        fields = [f for f in fields if f["name"] != "insuranceDetails.waitingPeriodFlag"]
 
     checks = {k: values[k] for k in _CHECK_KEYS if k in values}
     hints = {label: values[k] for k, label in _HINT_KEYS.items() if k in values}

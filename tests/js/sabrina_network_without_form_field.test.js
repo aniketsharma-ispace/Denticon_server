@@ -37,6 +37,20 @@ test("only Riccobene may proceed without a Sabrina network field, and only if it
     assert.strictEqual(insuranceNetworkGate("17", true, false).ok, false);
     assert.strictEqual(insuranceNetworkGate("11", false, false).ok, false);
     assert.strictEqual(insuranceNetworkGate("11", false, true).ok, true);
+    assert.match(insuranceNetworkGate("11", false, false).message, /Check the Client setting/);
+    assert.doesNotMatch(insuranceNetworkGate("11", false, false).message, /pick IN OR OON/i);
+});
+
+test("the selected Settings client is used when the page has no client ID", () => {
+    const { effectiveClientId, insuranceDetailsProbe, insuranceNetworkGate } = loadNetworkHelpers();
+    const groupName = { name: "insuranceDetails.groupName" };
+    const id = effectiveClientId("", "", "riccobene");
+
+    assert.strictEqual(id, "17");
+    assert.strictEqual(insuranceDetailsProbe(id, null, groupName), groupName);
+    assert.strictEqual(insuranceNetworkGate(id, false, false).ok, true);
+    assert.strictEqual(effectiveClientId("11", "", "riccobene"), "11");
+    assert.strictEqual(effectiveClientId("", "other", "riccobene"), "");
 });
 
 test("a missing network on a fieldless Riccobene form instructs the user to recrawl", () => {

@@ -788,7 +788,11 @@ def _normalize_dd_portal(raw):
         ortho = [r for r in deductibles
                  if isinstance(r, dict) and _dd_ortho_deductible_record(r)]
         individual = [r for r in ortho if 'individual' in str(r.get('type', '')).lower()]
-        either = _dd_for_network(individual or ortho, network)
+        records = individual or ortho
+        if (_dd_network_kind(network) and any(r.get('networks') for r in records)
+                and not _dd_names_network(records, network)):
+            return {'total': '$0.00', 'used': '$0.00', 'remaining': '$0.00'}
+        either = _dd_for_network(records, network)
         return _as_amounts(either[0]) if either else {}
 
     # ── category coverage, in and out of network ───────────────────────────

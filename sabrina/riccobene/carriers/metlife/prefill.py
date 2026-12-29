@@ -16,6 +16,13 @@ from __future__ import annotations
 
 import re
 
+
+def scrape_network(portal_raw: dict) -> str | None:
+    """Use MetLife's selected provider network when Riccobene has no network field."""
+    from .rules import _metlife_provider_network
+    return _metlife_provider_network(portal_raw)
+
+
 # "1 TIME IN 60 MONTHS", "2 TIMES IN 1 CALENDAR YEAR", "1 TIME IN 5 FISCAL YEARS"
 _LIMIT_RE = re.compile(
     r"^\s*(?:(\d+)|(once|twice|one|two|three|four))\s*(?:times?)?\s*(?:in|per|every)\s*(\d*)\s*"

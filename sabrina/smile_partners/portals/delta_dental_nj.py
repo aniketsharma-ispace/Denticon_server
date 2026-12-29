@@ -444,7 +444,8 @@ def _nj_frequency(text):
     "1 per 24 months"                -> 1X24Months
     "1 per Lifetime"                 -> 1XLifetime
     "1 per date of service"          -> 1X1Day
-    nothing printed / "No limit"     -> No Frequency
+    nothing printed / N/A            -> Frequency not available
+    explicit no-frequency / no-limit or as-needed wording -> No Frequency
     not payable                      -> NC
 
     A wording the pattern does not know is passed through as stated rather than
@@ -452,7 +453,7 @@ def _nj_frequency(text):
     """
     raw = re.sub(r'\s+', ' ', str(text or '')).strip()
     if not raw or raw.upper() == 'N/A':
-        return 'No Frequency'
+        return 'Frequency not available'
     low = raw.lower()
     if re.search(r'\b(?:frequency\s*:\s*)?no\s+frequency\b', low):
         return 'No Frequency'
@@ -909,7 +910,7 @@ def _normalize_dd_nj_portal(raw):
         variations = [str(v) for v in (row.get('variations') or []) if _nj_text(v)]
         frequency_text = _nj_text(row.get('frequency'))
         frequency_limit = _nj_frequency(frequency_text)
-        if not frequency_limit:
+        if not frequency_text or frequency_text.upper() == 'N/A':
             for variation in variations:
                 if re.search(
                     r'\bwhenever\s+necessary\b|\bas\s+often\s+as\s+necessary\b',

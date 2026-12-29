@@ -75,6 +75,34 @@ _src = open(os.path.join(HERE, "test_jefferson_prefill_1207.py"), encoding="utf-
 _ns = {"os": os, "HERE": HERE, "sys": sys, "import_module": import_module}
 exec(_src[_src.index("_src = open("):_src.index("# Names other clients' forms")], _ns)
 EXPORTS = _ns["EXPORTS"]
+metlife_export = dict(EXPORTS["metlife"][0])
+metlife_prefill = import_module("sabrina.riccobene.carriers.metlife.prefill")
+
+
+def metlife_network(status, changed=False):
+    export = dict(metlife_export)
+    export["benefit_coverage"] = {
+        "source": "MetLife Portal",
+        "provider_network_status": status,
+        "provider_changed_during_crawl": changed,
+        "procedures": [],
+    }
+    return RP.scrape_network(export)
+
+
+check("MetLife provider network lets Riccobene fill without a form network field",
+      [metlife_network("IN"), metlife_network("OUT"), metlife_network("IN", changed=True)],
+      ["In", "Out", None])
+networked_metlife = dict(metlife_export)
+networked_metlife["benefit_coverage"] = {
+    "source": "MetLife Portal",
+    "provider_network_status": "IN",
+    "provider_changed_during_crawl": False,
+    "procedures": [],
+}
+networked_prefill = build_prefill(networked_metlife, "")
+check("MetLife's provider status supplies the no-field prefill network",
+      (networked_prefill["network"], networked_prefill["network_from_scrape"]), ("In", True))
 QUESTIONS = set(RP.GRID_QUESTIONS.values()) | set(RP.COVERED_BENEFIT_QUESTIONS)
 results = {}
 for carrier, (export, network) in EXPORTS.items():

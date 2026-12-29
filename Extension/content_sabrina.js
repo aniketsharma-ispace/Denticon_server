@@ -66,6 +66,17 @@
                          "21": "Henritze Dental Group",
                          "15": "Beacon Dental",
                          "10": "Plum Dental" };
+  const CLIENT_IDS_BY_SETTING = {
+    smile_partners: "26", star_dental: "19", jefferson: "11", riccobene: "17",
+    eastern: "23", pearl_street: "16", marquee: "12", willis: "24",
+    affinity: "7", chord: "20", park_dental: "27", dentologie: "18",
+    henritze: "21", beacon: "15", plum: "10",
+  };
+  function effectiveClientId(pageId, seenBy, setting) {
+    if (pageId) return pageId;
+    if (seenBy === "other") return "";
+    return CLIENT_IDS_BY_SETTING[setting] || "";
+  }
   // Neither the address nor a field says (Star Dental's UAT form, 11/30: filled
   // by Smile's rules from Settings): each form is known by its own benefit rows.
   // Star's grid has these rows and none of Smile's below, and the other way
@@ -213,13 +224,13 @@
   }
   function insuranceNetworkGate(clientId, sectionFailed, hasNetworkField) {
     if (sectionFailed) {
-      const instruction = String(clientId || "") === "17"
+      const instruction = String(clientId || "") === "17" || !hasNetworkField
         ? "Open it and click Fill again."
         : "Open it, pick IN OR OON, and click Fill again.";
       return { ok: false, message: `Could not open INSURANCE DETAILS. ${instruction}` };
     }
     if (!hasNetworkField && String(clientId || "") !== "17") {
-      return { ok: false, message: "Could not open INSURANCE DETAILS. Open it, pick IN OR OON, and click Fill again." };
+      return { ok: false, message: "This form has no IN OR OON field. Check the Client setting and re-scrape the portal with the network selected." };
     }
     return { ok: true, message: "" };
   }
@@ -236,6 +247,7 @@
       insuranceDetailsProbe,
       insuranceNetworkGate,
       missingNetworkChoiceMessage,
+      effectiveClientId,
     });
     return;
   }
@@ -1165,6 +1177,10 @@
 
   // The client whose rules fill this form: the page's ClientID, else Settings.
   let settingsClient = "";
+  function activeClientId() {
+    const pageId = sabrinaClientId();
+    return effectiveClientId(pageId, clientSeenBy, settingsClient);
+  }
   function showClient() {
     if (!ui) return;
     const id = sabrinaClientId();
@@ -1473,7 +1489,7 @@
     if (!onFillForm()) return say("Open a patient's Fill Form first.", "warn");
     setButtons(false);
     say("Opening the form's sections…");
-    const sectionClientId = sabrinaClientId();
+    const sectionClientId = activeClientId();
     const sections = await openSections(sectionClientId);
     // SPECIALITIES not drawn yet (page still loading): wait for its title and
     // try once more before anything else reads the form.
@@ -1483,7 +1499,7 @@
       if (!again.failed.includes("SPECIALITIES")) sections.failed = sections.failed.filter(t => t !== "SPECIALITIES");
     }
     setButtons(true);
-    const clientId = sabrinaClientId();
+    const clientId = activeClientId();
     showClient();
     if (!clientId && clientSeenBy === "other") return say(OTHER_CLIENT_FORM(), "warn");
     const networkField = byName("insuranceDetails.network");
@@ -1849,7 +1865,7 @@
     if (!picked) {
       if (scrapeNetwork) networkLabel = scrapeNetwork;
       else if (networkField) networkLabel = "not picked";
-      else networkLabel = sabrinaClientId() === "17" ? "not on this form" : "section closed";
+      else networkLabel = activeClientId() === "17" ? "not on this form" : "section closed";
     }
     ui.$("network").textContent = networkLabel;
     ui.$("patient").textContent = pageVal("demographic.memberId") || ui.$("patient").textContent || "—";

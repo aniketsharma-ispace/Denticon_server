@@ -94,7 +94,7 @@ class DeltaDentalNjTests(unittest.TestCase):
         self.assertEqual(grid[("D2980", "percentage")], "60%")
         self.assertEqual(grid[("D2980", "frequency")], "1X7Year")
 
-    def test_unavailable_frequency_maps_to_no_frequency(self):
+    def test_blank_or_na_frequency_maps_to_frequency_not_available(self):
         for frequency in ("N/A", ""):
             with self.subTest(frequency=frequency):
                 portal = _export()
@@ -109,7 +109,26 @@ class DeltaDentalNjTests(unittest.TestCase):
                     for field in build_prefill(portal, "In")["grid"]
                 }
 
-                self.assertEqual(grid[("D2980", "frequency")], "No Frequency")
+                self.assertEqual(grid[("D2980", "frequency")], "Frequency not available")
+
+    def test_as_needed_frequency_maps_to_no_frequency(self):
+        for phrase in ("Whenever necessary", "As often as necessary"):
+            for use_variation in (False, True):
+                with self.subTest(phrase=phrase, use_variation=use_variation):
+                    portal = _export()
+                    portal["procedure_lookup"] = [{
+                        "code": "D2980",
+                        "plan_pays": "60%",
+                        "frequency": "" if use_variation else phrase,
+                        "variations": [phrase] if use_variation else [],
+                    }]
+
+                    grid = {
+                        (field["code"], field["column"]): field["value"]
+                        for field in build_prefill(portal, "In")["grid"]
+                    }
+
+                    self.assertEqual(grid[("D2980", "frequency")], "No Frequency")
 
     def test_na_class_codes_match_ppo_value_to_first_all_network_row(self):
         all_networks = [

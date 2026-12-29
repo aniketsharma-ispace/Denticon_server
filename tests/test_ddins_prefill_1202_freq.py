@@ -102,19 +102,26 @@ def test_star_dd_ins_tracker_standard_defaults():
     assert "SRPQuadsperday?" not in questions
 
 
-# Waiting periods: Smile's DD INS reader ported to Star (12/02). A Basic row
-# (D2160 listed) from 12/01/2025 to 05/31/2026 is 6 Months, even when ended.
+# DD INS waiting periods: Jefferson fills a stated wait. Star leaves the answer
+# and all three detail cells blank.
 @CLIENTS
 def test_waiting_period_rows(mod):
     raw = _export([_proc("D2160", "80%", NO_LIMIT), _proc("D2740", "50%", NO_LIMIT)])
-    raw["tabs"]["waiting_periods"] = {"rows": [{
-        "waiting_period_begins": "12/01/2025", "waiting_period_ends": "05/31/2026",
-        "treatments_and_procedures": [{"treatment_type": "Restorative D2140, D2160, D2161", "procedure_codes": ""}]}]}
+    raw["tabs"]["waiting_periods"] = {"rows": [
+        {"waiting_period_begins": "12/01/2025", "waiting_period_ends": "05/31/2026",
+         "treatments_and_procedures": [{"treatment_type": "Restorative D2140, D2160, D2161",
+                                        "procedure_codes": ""}]},
+        {"waiting_period_begins": "01/01/2026", "waiting_period_ends": "12/31/2026",
+         "treatments_and_procedures": [{"treatment_type": "Major D2740", "procedure_codes": ""}]},
+    ]}
     p = mod.build_prefill(raw, "In")
-    assert [(w["applies_to"], w["period"], w["unit"]) for w in p["waiting_periods"]] == [("Basic", "6", "Months")]
     if mod is star:
+        assert p["waiting_periods"] == []
         assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == []
+        assert "Waiting period details (Period / Applies To)" in p["left_for_user"]
     else:
+        assert [(w["applies_to"], w["period"], w["unit"]) for w in p["waiting_periods"]] == [
+            ("Basic", "6", "Months"), ("Major", "12", "Months")]
         assert [f["value"] for f in p["fields"] if f["name"] == "insuranceDetails.waitingPeriodFlag"] == ["Yes"]
 
 

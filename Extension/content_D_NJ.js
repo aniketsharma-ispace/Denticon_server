@@ -1,6 +1,9 @@
 // content_D_NJ.js - Delta Dental NJ (deltadentalnj.com Provider Portal) Scraper
 
 const clean = (s) => (s || "").trim().replace(/\s+/g, ' ');
+const isFrequencyLine = (text) =>
+    /\bper\b|time limits|remaining|whenever\s+necessary|as\s+often\s+as\s+necessary/i.test(clean(text)) &&
+    !/plan pays|allowed amount|deductible/i.test(clean(text));
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const waitUntil = async (predicate, timeoutMs, intervalMs = 25) => {
     const deadline = Date.now() + timeoutMs;
@@ -989,8 +992,7 @@ const plan_pays = planPaysMatch ? clean(planPaysMatch[1]) : "N/A";
     // Spans inside the frequency div
 const freqDiv = Array.from(cols[1].querySelectorAll('div')).find(d =>
     isVisible(d) &&
-    /\bper\b|time limits|remaining/i.test(d.innerText) &&
-    !/plan pays|allowed amount|deductible/i.test(d.innerText)
+    isFrequencyLine(d.innerText)
 );
 const frequency = freqDiv ? clean(freqDiv.innerText) : "N/A";
 

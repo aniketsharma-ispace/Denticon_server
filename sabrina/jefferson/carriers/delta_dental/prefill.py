@@ -293,14 +293,13 @@ def form_only(view: dict, values: dict) -> list[dict]:
 
 
 def bpo_blanks(fields: list, grid: list, questions: list, values: dict):
-    """Jefferson DD INS tracker blanks (12/21, App 442126)."""
+    """Jefferson DD INS tracker blanks for SRP and D6010 (12/21, App 442126)."""
     dropped = []
-    blank_codes = {"D2391", "D2392", "D2393", "D2394"}
     out_grid = []
     for item in grid:
         code = str(item.get("code") or "").upper()
         column = str(item.get("column") or "")
-        if code in blank_codes or (code == "D6010" and column == "ageLimit") or (
+        if (code == "D6010" and column == "ageLimit") or (
                 code == "D4341" and column in ("quads", "ageLimit")):
             dropped.append({"item": f"{code} {column}", "value": item.get("value"),
                             "why": "left blank (Jefferson DD INS tracker 12/21)"})
