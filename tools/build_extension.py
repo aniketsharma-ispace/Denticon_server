@@ -6,7 +6,7 @@ Firefox uses. For Firefox you upload the resulting zip to AMO
 (addons.mozilla.org) as an "unlisted" add-on to get a Mozilla-signed .xpi.
 
 Usage:
-    python build_extension.py            # builds dist/InsuranceAuditorPro-<version>.zip
+    python build_extension.py            # builds dist/DentalBenefitsAssistant-<version>.zip
     python build_extension.py --out foo.zip
 """
 
@@ -167,7 +167,7 @@ def main() -> None:
         "--out",
         type=Path,
         default=None,
-        help="Output zip path (default: dist/InsuranceAuditorPro-<version>.zip)",
+        help="Output zip path (default: dist/DentalBenefitsAssistant-<version>.zip)",
     )
     parser.add_argument(
         "--verify",
@@ -193,7 +193,7 @@ def main() -> None:
         print("NOTE: restored missing/outdated browser_specific_settings in manifest.json")
 
     version = manifest["version"]
-    out_path = args.out or (DIST_DIR / f"InsuranceAuditorPro-{version}.zip")
+    out_path = args.out or (DIST_DIR / f"DentalBenefitsAssistant-{version}.zip")
     build(manifest, out_path)
     write_updates_json(manifest, out_path.parent / "updates.json")
 

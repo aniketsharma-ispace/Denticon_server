@@ -1,5 +1,5 @@
 // ============================================================================
-// Sabrina Fill Form — "Fill from portal" panel (Insurance Auditor Pro)
+// Sabrina Fill Form — "Fill from portal" panel (Dental Benefits Assistant)
 //
 // On Sabrina's Fill Form this adds a small panel. The user picks IN OR OON
 // when the form has that field; single-network scrapes can supply it instead.
@@ -1057,7 +1057,7 @@
         .acts .go:disabled { background: #f2f4f7; color: #98a2b3; border-color: #d0d5dd; }
       </style>
       <div class="box">
-        <div class="head" id="head"><b>Insurance Auditor · Fill from portal</b><span id="caret">▾</span></div>
+        <div class="head" id="head"><b>Dental Benefits Assistant<small style="display:block;font-weight:400;font-size:11px;opacity:.85">Fill from portal</small></b><span id="caret">▾</span></div>
         <div class="body">
           <div class="row"><span class="muted">Client</span><span id="client">—</span></div>
           <div class="row"><span class="muted">Patient</span><span id="patient">—</span></div>

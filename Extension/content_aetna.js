@@ -440,7 +440,7 @@ function _askNetworkChoice() {
         "background:#fff;border:2px solid #1f6fb2;border-radius:8px;padding:14px 16px;" +
         "box-shadow:0 4px 16px rgba(0,0,0,.25);font:14px Arial,sans-serif;color:#222;max-width:300px";
     box.innerHTML =
-        '<div style="font-weight:bold;margin-bottom:6px">Insurance Auditor</div>' +
+        '<div style="font-weight:bold;margin-bottom:6px">Dental Benefits Assistant</div>' +
         '<div style="margin-bottom:10px">Is this office <b>In</b> or <b>Out</b> of network for this patient?</div>' +
         '<button data-net="In" style="margin-right:8px;padding:6px 14px;cursor:pointer">In Network</button>' +
         '<button data-net="Out" style="padding:6px 14px;cursor:pointer">Out of Network</button>' +
@@ -521,7 +521,7 @@ function _mergeBatchPayload(held, page) {
 function _stopBatchCrawl(state, reason) {
     console.warn("[Aetna] Crawl stopped: " + reason);
     _clearCrawlState();
-    try { window.alert("Insurance Auditor: Aetna crawl stopped. " + reason + ". Please run it again."); } catch (e) {}
+    try { window.alert("Dental Benefits Assistant: Aetna crawl stopped. " + reason + ". Please run it again."); } catch (e) {}
 }
 
 async function continueAetnaCrawl() {

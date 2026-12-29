@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
-    "name": "Insurance Auditor Pro",
-    "version": "1.107",
+    "name": "Dental Benefits Assistant",
+    "version": "1.108",
     "permissions": [
         "storage",
         "activeTab",

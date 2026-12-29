@@ -67,15 +67,15 @@ automatic rollout - see Auto-update above.
    ```
    python tools/build_extension.py
    ```
-   Produces `dist/InsuranceAuditorPro-<version>.zip`.
+   Produces `dist/DentalBenefitsAssistant-<version>.zip`.
 3. Sign the zip on AMO (see below) and download the signed `.xpi`.
-4. **Rename** the signed file to `InsuranceAuditorPro-<version>.xpi`. AMO hands
+4. **Rename** the signed file to `DentalBenefitsAssistant-<version>.xpi`. AMO hands
    you a hash-named file, and with nothing auto-updating, the version in the
    filename is how an office knows which build it has.
 5. **Verify before sending it out** - this catches handing round a stale or wrong
    file, which has happened more than once:
    ```
-   python tools/build_extension.py --verify dist/InsuranceAuditorPro-<version>.xpi
+   python tools/build_extension.py --verify dist/DentalBenefitsAssistant-<version>.xpi
    ```
    It must print `RESULT: PASS`. If it FAILs (wrong version / not signed), you
    grabbed the wrong file - fix it before sending.
@@ -92,13 +92,13 @@ Web flow (what we used, no tooling needed):
 
 1. https://addons.mozilla.org/developers/ -> **Submit a New Add-on**.
 2. Distribution: choose **"On your own"** (unlisted / self-distribution).
-3. Upload `dist/InsuranceAuditorPro-<version>.zip`.
+3. Upload `dist/DentalBenefitsAssistant-<version>.zip`.
 4. Validation runs. **Warnings are fine** (e.g. "Unsafe assignment to innerHTML",
    permission warnings). Only a red **Error** blocks signing.
 5. Compatibility: check **Firefox** only (not Firefox for Android).
 6. Source code: answer **No** (scripts are hand-written, not minified/bundled).
 7. Submit. Unlisted add-ons are auto-signed within a few minutes.
-8. Download the signed `.xpi`: **My Add-ons -> Insurance Auditor Pro ->
+8. Download the signed `.xpi`: **My Add-ons -> Dental Benefits Assistant (formerly Insurance Auditor Pro) ->
    Manage Status & Versions -> version -> the `...-<version>.xpi` file link.**
 
 CLI alternative (needs Node + web-ext and an AMO API key/secret from
@@ -120,7 +120,7 @@ Give the office the `.xpi` file, plus these steps:
 2. Drag the `.xpi` file onto the Firefox window
    *(or: menu -> Add-ons and themes -> gear icon -> Install Add-on From File...)*.
 3. When Firefox asks, click **Add**, then **Okay**.
-4. The "Insurance Auditor Pro" icon appears in the toolbar. Pin it if needed:
+4. The "Dental Benefits Assistant" icon appears in the toolbar. Pin it if needed:
    click the puzzle-piece icon -> gear next to the extension -> Pin to Toolbar.
 
 The extension is signed, so it stays installed across Firefox restarts.
