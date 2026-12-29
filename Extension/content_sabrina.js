@@ -25,13 +25,22 @@
   const QUESTION_ALIASES = {
     "ArePosteriorCrownsDowngraded?": ["PosteriorCrownsDowngradedTo"],
   };
+  // <first-by-ending>
+  // Several inputs may end in the same name: the visible one is filled, the
+  // first one only when none is visible. Park Place's form (12/29 Cigna and
+  // Aetna fill reports): every grid cell and question was "filled" (101 + 10
+  // not accepted = all 111 sent), yet the rows on screen stayed blank, where
+  // on 12/24 they had filled: the first match was a copy the BPO does not
+  // see. The name order (code first, then its aliases) is kept.
   const firstByEnding = endings => {
     for (const end of endings) {
-      const el = document.querySelector(`[name$="${CSS.escape(end)}" i]`);
-      if (el) return el;
+      const all = [...document.querySelectorAll(`[name$="${CSS.escape(end)}" i]`)]
+        .filter(el => !el.closest("#iap-sabrina-panel"));
+      if (all.length) return all.find(el => el.getClientRects().length > 0) || all[0];
     }
     return null;
   };
+  // </first-by-ending>
   // `more`: other names the server sends for this client's form (Star Dental's
   // "Diagnostic: XraysBitewings" row for D0274), tried last.
   const gridEl = (code, col, more = []) =>
