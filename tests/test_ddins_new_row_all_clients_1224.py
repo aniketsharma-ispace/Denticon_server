@@ -85,7 +85,9 @@ def test_the_fill_form_gets_the_shared_date(client, code):
         [_new_layout("D0120", ["08/24/2026, 08/08/2025"], "D0120, D0150"),
          _new_layout("D0330", ["08/24/2026"], "D0210, D0330"),
          _new_layout("D1110", ["08/24/2026"], "D1110, D4910")]))
-    assert h[code] == "08/24/2026"      # 08/08/2025 is outside the window: only Smile fills it
+    # 08/08/2025 is outside the window: Smile fills it, and Marquee and Pearl Street since 12/29.
+    every_date = client in ("marquee", "pearl_street")
+    assert h[code] == ("08/24/2026, 08/08/2025" if every_date else "08/24/2026")
 
 
 @pytest.mark.parametrize("client", ["smile_partners", *SHARED])
