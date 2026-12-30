@@ -9,7 +9,7 @@ import re
 
 from .common import (_blank_present_end_date, _display_plan_type, _dollar,
                      _effective_date_month, _format_history_dates,
-                     _triple_individual_deductible, clean)
+                     clean)
 
 
 def _cigna_molars_only_sealants(procs):
@@ -923,20 +923,15 @@ def _apply_cigna_output_rules(data, normalized):
     # Family deductible (business rules for Cigna):
     #   - Family card on the portal -> its own total and used amount, as
     #     stated. The individual's used amount is never copied onto it.
-    #   - No family card -> the family used amount is the individual used
-    #     amount, and the family total depends on the account:
-    #       * INDIVIDUAL account (account name contains "Individual", e.g.
-    #         "GA INDIVIDUAL 2"): the individual deductible total.
-    #       * Any other account: 3 x the individual deductible total.
-    individual_account = 'INDIVIDUAL' in str(meta.get('account_name', '')).upper()
+    #   - No family card -> the family total is 0 (Pearl Street, user 12/30:
+    #     whatever the website shows, no Individual Ded x 3 or INDIVIDUAL-
+    #     account copy) and the family used amount is the individual used
+    #     amount.
     if meta.get('family_deductible_present'):
         family_ded = data.get('family_ded', '')
         family_ded_paid = data.get('family_ded_paid', '')
     else:
-        family_ded = (
-            data.get('indiv_ded', '') if individual_account
-            else _triple_individual_deductible(data.get('indiv_ded'))
-        )
+        family_ded = '0'
         family_ded_paid = data.get('indiv_ded_paid', '')
 
     data.update({

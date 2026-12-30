@@ -279,12 +279,15 @@ def _cigna_ortho_deductible(portal_raw: dict) -> str | None:
     raw = _cigna_export(portal_raw)
     if not raw:
         return None
+    # Pearl Street (user 12/30): "Need to update from website, if not
+    # available on web update 0" — no ortho-only deductible on the website,
+    # or no deductible data at all, fills 0.
     records = (raw.get("financials") or {}).get("deductible_records")
     if not isinstance(records, list):
-        return None                 # no deductible data at all → not stated
+        return "0"                  # no deductible data at all → 0
 
     from ...portals.cigna import _cigna_ortho_deductible_record
     network = (raw.get("plan_details") or {}).get("network") or {}
     if _cigna_ortho_deductible_record(records, network):
         return None                 # a real ortho deductible exists; bd has it
-    return None                     # Pearl Street: none listed → blank (Smile: 0.00)
+    return "0"                      # none listed on the website → 0

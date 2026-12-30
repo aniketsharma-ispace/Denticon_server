@@ -9,6 +9,11 @@ Pearl Street Dental Partners (ClientID 16), Cigna (user 12/30):
   2. "D4341 Perio Scaling LL / LR / UL / UR - Do not update NH in history.
      This field should be blank": the four SRP quadrant History rows
      (Sabrina039-042) are not sent on Cigna. Other carriers still fill NH.
+  3. ORTHODONTICS DED AMOUNT $ / ORTHO DED MET AMOUNT: from the website (an
+     ortho-only deductible record); none listed -> 0.
+  4. PRE-AUTHORIZE OVER $: the website's amount (notes.predetermination_amount).
+  5. Family Deductible: whatever the website shows; no Individual Ded x 3
+     (or INDIVIDUAL-account copy); no family deductible listed -> 0.
 
 Synthetic exports only. Run: python tests/test_pearl_cigna_1230.py
 """
@@ -112,6 +117,58 @@ check("the four quadrant History rows not sent (no NH)",
 check("other carriers keep the rule: NH on the four rows when D4341's History is NH",
       [x["value"] for x in _srp_quadrants([{"code": "D4341", "column": "history", "value": "NH"}])],
       ["NH", "NH", "NH", "NH"])
+
+print("── 3-5. ORTHO DED / PRE-AUTHORIZE OVER / FAMILY DEDUCTIBLE (Cigna) ──")
+
+
+def ded(desc, amount, met, covers, classes, class_desc):
+    return {"desc": desc, "amount": amount, "met": met, "covers": covers,
+            "classCode": classes, "classDesc": class_desc, **NET}
+
+
+IND = ded("Individual Calendar Year Deductible", "$50.00", "$20.00", "IND", "2,3,9",
+          "Basic Restorative,Major Restorative,Implants")
+FAM = ded("Family Calendar Year Deductible", "$175.00", "$20.00", "FAM", "2,3,9",
+          "Basic Restorative,Major Restorative,Implants")
+ORTHO = ded("Individual Lifetime Deductible", "$100.00", "$40.00", "IND", "4", "Orthodontics")
+
+
+def fields(records, notes=None, account="ACME"):
+    payload = export([])
+    payload["financials"]["deductible_records"] = records
+    payload["plan_details"]["account_name"] = account
+    payload["notes"] = notes or {}
+    return {f["name"]: f["value"] for f in pearl(payload, "In")["fields"]}
+
+
+f = fields([IND, FAM])
+check("no ortho-only deductible on the website → Ortho Ded Amount 0",
+      f.get("benefitsInfo.orthoDedAmount"), "0")
+check("no ortho-only deductible on the website → Ortho Ded Met Amount 0",
+      f.get("benefitsInfo.orthoDedMetAmount"), "0")
+check("family deductible on the website → its amount (175, not 3 x 50)",
+      f.get("insuranceDetails.familyDeductible"), "175")
+f = fields([IND, FAM, ORTHO])
+check("ortho-only deductible on the website → its amount / met (100 / 40)",
+      [f.get("benefitsInfo.orthoDedAmount"), f.get("benefitsInfo.orthoDedMetAmount")], ["100", "40"])
+f = fields([])
+check("no deductible records at all → Ortho Ded / Met 0",
+      [f.get("benefitsInfo.orthoDedAmount"), f.get("benefitsInfo.orthoDedMetAmount")], ["0", "0"])
+f = fields([IND])
+check("no family deductible on the website → 0 (no Individual Ded x 3)",
+      f.get("insuranceDetails.familyDeductible"), "0")
+f = fields([IND], account="GA INDIVIDUAL 2")
+check("INDIVIDUAL account, no family deductible → 0 (no individual copy)",
+      f.get("insuranceDetails.familyDeductible"), "0")
+f = fields([IND, FAM], notes={"predetermination_amount": "200"})
+check("Pre-Authorize Over = the website's amount (200)",
+      f.get("insuranceDetails.preAuthRequiredAmount"), "200")
+f = fields([IND, FAM], notes={"predetermination_amount": "$250.00"})
+check("Pre-Authorize Over '$250.00' → 250.00",
+      f.get("insuranceDetails.preAuthRequiredAmount"), "250.00")
+f = fields([IND, FAM])
+check("no amount on the website → Pre-Authorize Over not sent",
+      f.get("insuranceDetails.preAuthRequiredAmount"), None)
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")
