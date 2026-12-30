@@ -82,7 +82,8 @@
   // Star's grid has these rows and none of Smile's below, and the other way
   // round. Seen once SPECIALITIES is open (Fill opens it before asking).
   const FORM_ROWS = {
-    "19": ["D0230", "D0240", "D1120", "D0367", "D2331", "D2140", "D5511", "D5650",
+    // D0367 left this list 12/30: Smile's form has that row too now.
+    "19": ["D0230", "D0240", "D1120", "D2331", "D2140", "D5511", "D5650",
            "D9222", "D9239", "D9612", "D9946"],
     "26": ["D1510", "D2160", "D2980", "D5899", "D5995", "D6750"],
   };

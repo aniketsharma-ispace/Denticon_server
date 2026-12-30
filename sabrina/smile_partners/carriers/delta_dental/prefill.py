@@ -91,7 +91,8 @@ def _covered(value) -> bool:
 
 def _frequency_not_available(values: dict) -> list[dict]:
     from importlib import import_module
-    spec = list(import_module(f"{__package__}.spec")._SPEC) + list(globals().get("FORM_ONLY_SPEC") or [])
+    from ...prefill import FORM_ONLY_SPEC
+    spec = list(import_module(f"{__package__}.spec")._SPEC) + FORM_ONLY_SPEC
     by_key = {f["key"]: f for f in spec}
     out = []
     for field in spec:
@@ -146,10 +147,11 @@ def _website_shows_no_frequency(raw: dict, entry: dict) -> bool:
 
 def _hidden_frequencies(raw: dict, values: dict) -> list[dict]:
     from importlib import import_module
+    from ...prefill import FORM_ONLY_SPEC
     entries = {str(e.get("code") or "").upper(): e
                for e in (raw.get("tabs") or {}).get("benefits_search") or [] if isinstance(e, dict)}
     out = []
-    for field in import_module(f"{__package__}.spec")._SPEC:
+    for field in list(import_module(f"{__package__}.spec")._SPEC) + FORM_ONLY_SPEC:
         key, src = field["key"], field.get("portal")
         if not (isinstance(src, tuple) and len(src) > 1 and src[0] == "code"):
             continue

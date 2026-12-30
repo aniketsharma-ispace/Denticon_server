@@ -96,7 +96,7 @@ test("NJ crawl uses exactly the selected client's codes", () => {
     const selectedCodes = selectNjProcedureCodes(smilePartners, smilePartners.codes);
     const allCodes = getAllNjProcedureCodes();
 
-    assert.strictEqual(smilePartners.codes.length, 45);
+    assert.strictEqual(smilePartners.codes.length, 48);
     assert.deepStrictEqual(
         JSON.parse(JSON.stringify(selectedCodes)),
         JSON.parse(JSON.stringify(smilePartners.codes))

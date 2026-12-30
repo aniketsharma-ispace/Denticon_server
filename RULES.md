@@ -1829,3 +1829,12 @@ User 12/29, before both clients go to production. The other clients are unchange
 - **Pearl Street's four SRP quadrant rows:** left blank, no longer NH, where the two History rules above give D4341 a date. The website doesn't say which quadrant.
 - **Toolkit, Frequency** (audit too), read from the website's own sentence instead of "Frequency not available": the bridgework sentence for Marquee's D6240 and Pearl Street's D6250; the cast restorations sentence for Pearl Street's D2642 and D2751; the dentures sentence for Marquee's D5120 (Pearl Street's since 12/16). D6057 / D6058 keep Smile's 12/03 rule.
 - **Saved scrapes** (33 DD INS, 26 DD MO, 43 Toolkit; master against this change): no errors, Smile and Star identical, and both clients' DD INS History now equals Smile's on every shared code. Every change is a blank, an NH or a "Frequency not available" replaced by what the website states, more dates, or a quadrant NH left blank.
+
+# Smile Partners (ClientID 26): Fill Form rows D0367, D4212 and D7953 [12/30]
+
+User 12/30: the three codes were added to Smile's Fill Form. Every carrier Smile fills. Tests: `tests/test_smile_new_rows_1230.py`, `tests/js/smile_new_rows_1230.test.js`.
+
+- **Fill:** % and Frequency, each from its own code only; no other code stands in (`FORM_ONLY_SPEC` in `sabrina/smile_partners/prefill.py`). Not Covered fills 0 and NC, as on the other rows. A scrape made before this change has no D4212, and may lack the other two: the row stays blank. The audit does not read these rows.
+- **Not filled:** Age Limit and History on these rows. The live form was not seen.
+- **Scrape (extension 1.109):** the three codes are on Smile's list (`tools/client_pdf_codes.json`, `client_codes.js`); D4212 is new to the Aetna, Cigna and Toolkit lists. Guardian searches D0367 and D4212 in its CDT code box, for every client, as D5899. The other payers take the client's list as it is.
+- **Panel:** D0367 no longer marks a form as Star's (`FORM_ROWS`, `content_sabrina.js`): with it on Smile's form, a page naming no client would not have been recognized as Smile's.

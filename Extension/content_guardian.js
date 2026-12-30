@@ -23,7 +23,7 @@
  * Guardian answers only three searches per page load (HTTP 403 on the
  * fourth, since late Nov 2026), so the crawl reloads the page itself and
  * searches the next three, up to three reloads (CDT_RESUME_KEY).
- * CDT_EXTRA_SEARCH_CODES (D5899, D5995, D6057, D6058) are searched the same
+ * CDT_EXTRA_SEARCH_CODES (D5899, D5995, D6057, D6058, D0367, D4212) are searched the same
  * way after them, but keep their main-page record when no row comes back.
  *
  * ARCHITECTURE (dual-world, same as content_dd_toolkit.js):
@@ -63,7 +63,9 @@
     const BATCH_6 = ["D9944", "D0364", "D0431", "D2391", "D2962", "D4249", "D5860", "D9430", "D9239"];
     // Codes the Smile Partners Sabrina sheet prints that the list above lacks
     // (the same additions content_DD_INS.js and content_cigna.js carry).
-    const BATCH_7 = ["D1208", "D1516", "D2160", "D2980", "D5212", "D5899", "D5995", "D6057", "D6058"];
+    const BATCH_7 = ["D1208", "D1516", "D2160", "D2980", "D5212", "D5899", "D5995", "D6057", "D6058",
+        // Rows added to Smile Partners' Fill Form (12/30); D7953 is in BATCH_3.
+        "D0367", "D4212"];
     const CODE_BATCHES = [BATCH_1, BATCH_2, BATCH_3, BATCH_4, BATCH_5, BATCH_6, BATCH_7];
     const ALL_CODES = CODE_BATCHES.flat();
 
@@ -75,7 +77,7 @@
     // these, so Guardian's own answer is asked for too. Unlike the codes
     // above they keep their main-page record until a search answers with a
     // row (Implants rows do state D6057/D6058 on some plans).
-    const CDT_EXTRA_SEARCH_CODES = Object.freeze(["D5899", "D5995", "D6057", "D6058"]);
+    const CDT_EXTRA_SEARCH_CODES = Object.freeze(["D5899", "D5995", "D6057", "D6058", "D0367", "D4212"]);
     const CDT_ALL_SEARCH_CODES = Object.freeze([...CDT_SEARCH_CODES, ...CDT_EXTRA_SEARCH_CODES]);
     const CDT_SEARCH_LOOKUP = "Guardian CDT code search";
 
