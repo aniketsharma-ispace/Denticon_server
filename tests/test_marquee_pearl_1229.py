@@ -175,9 +175,9 @@ def test_mo_subscriber_age_otherwise_stays_blank(client, member):
 
 
 # ── DD Toolkit: Frequency from the website's own sentences ───────────────────
+# Pearl Street's D2642 row stays blank since 12/30 (test_pearl_toolkit_1230.py).
 FREQUENCIES = [("marquee", "D6240", "D6240", BRIDGE), ("marquee", "D5120", "D5120", DENTURES),
-               ("pearl_street", "D6250", "D6250", BRIDGE), ("pearl_street", "D2642", "D2642", CAST),
-               ("pearl_street", "D2751", "D2751", CAST)]
+               ("pearl_street", "D6250", "D6250", BRIDGE), ("pearl_street", "D2751", "D2751", CAST)]
 SENTENCES = pytest.mark.parametrize("client, code, row, sentence", FREQUENCIES,
                                     ids=[f"{c}-{code}" for c, code, *_ in FREQUENCIES])
 

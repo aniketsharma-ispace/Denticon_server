@@ -162,8 +162,9 @@ check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no fam
 check("no ORTHO MAXIMUM COVERED amount: only IS ORTHO A COVERED BENEFIT? Yes / No (user 12/22)",
       {c: f["benefitsInfo.orthoMaximumCovered"] for c, (f, q, g) in sent.items()
        if f.get("benefitsInfo.orthoMaximumCovered") not in (None, "Yes", "No")}, {})
-check("no PRE-AUTHORIZE OVER (no carrier states it; Smile's was a fixed table)",
-      {c for c, (f, q, g) in sent.items() if "insuranceDetails.preAuthRequiredAmount" in f}, set())
+check("no PRE-AUTHORIZE OVER (no carrier states it; Smile's was a fixed table), but the Toolkit's 250 (12/30)",
+      {c: f["insuranceDetails.preAuthRequiredAmount"] for c, (f, q, g) in sent.items()
+       if "insuranceDetails.preAuthRequiredAmount" in f}, {"delta_toolkit": "250"})
 
 # ══════════════════════════════════════════════════════════════════════════════
 print("── AUDIT: Pearl Street's schema against an Aetna export ──")

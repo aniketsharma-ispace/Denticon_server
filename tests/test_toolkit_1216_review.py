@@ -38,6 +38,10 @@ BITEWINGS = ("Bitewing x-rays are payable twice per twelve consecutive months ag
 @pytest.mark.parametrize("code", ["D0272", "D0274"])
 @pytest.mark.parametrize("age", [None, 10, 45])
 def test_bitewings_take_the_higher_age_band(dt, code, age):
+    if (dt.__name__, code, age) == ("sabrina.pearl_street.portals.delta_toolkit", "D0274", 10):
+        # Pearl Street's D0274 is the patient's own band's since 12/30.
+        assert _frequency(dt, code, [BITEWINGS], age) == "2X12Months"
+        return
     assert _frequency(dt, code, [BITEWINGS], age) == "1X12Months"
 
 

@@ -1858,3 +1858,13 @@ User 12/30 (Jefferson Sabrina, Prod; a Cigna patient's plan picked on Sabrina an
 - **Family Deductible** (user 12/30: "whatever we see on website. No Individual Dedx3 logic applicable. If family deductible is not available then update 0"): the website's family deductible; no family deductible listed → 0. The individual fallbacks (3 x individual, or the individual amount on an INDIVIDUAL account) are gone. Family Met Amount is unchanged (the individual met when no family card). Code: `pearl_street/portals/cigna.py`.
 - Note: D2930 / D2931 are only looked up by a scrape made for Pearl Street (the 12/30 export was scraped with the extension set to Jefferson, so D2930 was not on it).
 - Test: `tests/test_pearl_cigna_1230.py` (synthetic).
+
+# Pearl Street Dental Partners (ClientID 16), DD Toolkit: tracker rows of App 337852 [12/30]
+
+From Pearl Street's Web Extension Tracker, DD Toolkit tab; the user approved these six on 12/30. Pearl Street's Toolkit only. Test: `tests/test_pearl_toolkit_1230.py` (synthetic).
+
+- **Defaults, whatever the website states:** TIMELY FILING LIMIT 12 Months / 1 Year, PRE-AUTHORIZE OVER:$ 250, $/% Suggested (`insuranceDetails.orthoAmountFlag` on the form). Code: `carriers/delta_toolkit/prefill.py` `_DEFAULTS_1230`.
+- **Is this for Bruxism Only?:** D9944 and D9945 both not covered → No, both covered → Yes. One covered and the other not, or a code not looked up: blank (the tracker doesn't say; not decided). Code: `_tracker_1230`.
+- **D0274 Frequency is the patient's age band's** ("once in any period of 12 consecutive months age 17 and under and once in any period of 24 consecutive months for age 18 and over": 1X12Months at 17, 1X24Months at 18), age on the export date. This replaces the higher-age-band rule (11/11) for this code; age unknown keeps the higher band. Audit too. Code: `portals/delta_toolkit.py` `_PATIENT_BAND_CODES`.
+- **Downgrade questions blank:** Are D2620 / D2630 / D2642 / D2643 Downgraded? (answer, Frequency and %) and Are crowns ( D2740 ) downgraded ? are not sent, reversing 12/22's "fill what the website states" for these five. The Crown D2740 row keeps its Frequency and %. Code: `BLANK_ROWS`, `BLANK_QUESTIONS`.
+- **Not changed, waiting for the reviewer:** "Freq not Available or No Frequency" (11 rows; the fill sends Frequency not available), D0277's frequency, D1354.

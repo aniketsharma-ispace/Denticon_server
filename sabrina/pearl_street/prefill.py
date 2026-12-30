@@ -321,6 +321,8 @@ WEBSITE_QUESTIONS: dict[str, tuple[str, list[str]]] = {
     "posterior_composites": ("Are Composite Fillings Covered on Posterior Teeth?",
                              ["Are Composite Fillings Covered on Posterior Teeth*"]),
     "covered_as_major": ("If Yes Covered as Major?", ["If Yes Covered as Major*"]),
+    # The Toolkit's own answer (12/30); no other carrier sends it.
+    "bruxism_only":     ("Is this for Bruxism Only?", ["Is this for Bruxism Only*"]),
     "adult_ortho":      ("Is D8670 Comprehensive orthodontic treatment of the adult dentition a covered benefit?",
                          ["*D8670*adult*covered benefit*", "*D8090*adult*covered benefit*"]),
 }
@@ -996,6 +998,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             f.setdefault("field_labels", FIELD_LABELS[f["name"]])
 
     fields, grid, questions = _leave_metlife_pearl_fields_blank(carrier, fields, grid, questions)
+    # Rows and questions the carrier leaves blank whatever the website states.
+    blank_rows = getattr(hooks, "BLANK_ROWS", ())
+    blank_questions = {WEBSITE_QUESTION_NAMES[k] for k in getattr(hooks, "BLANK_QUESTIONS", ())}
+    grid = [g for g in grid if g["code"] not in blank_rows]
+    questions = [q for q in questions if q["question"] not in blank_questions]
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")

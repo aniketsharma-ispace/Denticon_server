@@ -653,6 +653,8 @@ def _derive_frequency(
     24 consecutive months age 15 and over."), give the frequency of the band
     with the higher ages, whatever the patient's age [11/11, team rule]
     (Genelle Caldwell's D0274: 1X24Months, not the first sentence's 1X1Year).
+    D0274 takes the patient's own band instead (Pearl Street, user 12/30: "Pt Dob
+    is less than 17 freq should be 1X12Months"); age unknown: the higher ages'.
     """
     # "In addition, unlimited periodontal cleanings are payable per calendar
     # year": D4910 has no limit, "No Frequency" (user 12/10, App 378475; it took
@@ -666,7 +668,10 @@ def _derive_frequency(
 
     banded = _banded_frequencies(code, limitations)
     if len({frequency for _, frequency, _ in banded}) > 1:
-        _band, frequency, sentence = max(banded, key=lambda b: (b[0][1], b[0][0]))
+        own = [b for b in banded if age is not None and b[0][0] <= age <= b[0][1]]
+        if code not in _PATIENT_BAND_CODES or not own:
+            own = banded
+        _band, frequency, sentence = max(own, key=lambda b: (b[0][1], b[0][0]))
         return frequency, sentence, _frequency_scope(sentence)
 
     for limitation in limitations:
@@ -697,6 +702,10 @@ _COMPOSITE_DOWNGRADE_RE = re.compile(
 
 _UNLIMITED_PERIO_RE = re.compile(
     r"\bunlimited\s+periodontal\s+(?:cleanings|prophylax\w*|maintenance)\b", re.IGNORECASE)
+
+
+# Codes whose age-banded frequency is the patient's own band's (12/30).
+_PATIENT_BAND_CODES = {"D0274"}
 
 
 def _banded_frequencies(
