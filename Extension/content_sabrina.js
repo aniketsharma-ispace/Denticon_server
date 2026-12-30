@@ -679,6 +679,21 @@
   }
   // </existing-plan-amounts>
 
+  // <existing-plan-keeps>
+  // "Fill as Existing plan" never disturbs the plan's own benefits (user
+  // 12/30: a plan picked on Sabrina, filled as existing, had its C-questions
+  // and other benefits overwritten to blank). The server's `clear` items
+  // (Bruxism Only, D8090 Age, the Yes/No left blank, ...) are for a new plan
+  // only, and IN OR OON, one of the plan's fields whose change makes Sabrina
+  // reset the benefits after it, is not set from the scrape.
+  // Jefferson's form only (ClientID 11, Prod; user 12/30): other clients as before.
+  const keepsExistingPlan = (clientId, mode) => mode === "existing" && String(clientId || "") === "11";
+  const clearItemsFor = (prefill, mode) =>
+    keepsExistingPlan(prefill && prefill.sabrina_client_id, mode) ? [] : ((prefill && prefill.clear) || []);
+  const setsNetworkFromScrape = (network, field, mode, clientId) =>
+    !network && !!field && !keepsExistingPlan(clientId, mode);
+  // </existing-plan-keeps>
+
   function applyPrefill(prefill, mode) {
     const existing = mode === "existing";
     // existing_only: a cell for "Fill as Existing plan" only, e.g. NH on an
@@ -700,7 +715,8 @@
     labelIndex = null;
     fieldIndex = null;
     keptBlank = new Set();
-    clearList = prefill.clear || [];
+    // Jefferson: new plans only, an existing plan keeps its benefits (user 12/30).
+    clearList = clearItemsFor(prefill, mode);
     const cell = (m) => {
       const el = findCell(m);
       if (!el) offPage.push(Object.assign(m, { at: log.length }));
@@ -745,8 +761,8 @@
                            overwrite: ddriOverride(g) || (existing && g.level === "appointment") }));
     // Questions and cells the server wants empty, whatever the form holds
     // (Jefferson Cigna's Bruxism Only; D8090 Age on every form; user 12/23):
-    // on both "new" and "existing" fills.
-    (prefill.clear || [])
+    // on "new" fills; on Jefferson's existing plans not (user 12/30).
+    clearList
       .forEach(q => cell(q.code
         ? { byName: () => gridEl(q.code, q.column, q.aliases || []),
             byLabel: () => byFormLabel(q.form_labels, q.column),
@@ -1599,7 +1615,9 @@
     let netNote = "";
     if (prefill.network_from_scrape) {
       const nf = byName("insuranceDetails.network");
-      if (!network && nf) {
+      // Not on an existing plan (user 12/30, <existing-plan-keeps>); the
+      // server still uses the portal's network for the visit fields.
+      if (setsNetworkFromScrape(network, nf, mode, prefill.sabrina_client_id)) {
         const v = pickOption(nf, prefill.network);
         if (v !== undefined) {
           setVal(nf, v);

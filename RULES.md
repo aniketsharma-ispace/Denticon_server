@@ -1838,3 +1838,13 @@ User 12/30: the three codes were added to Smile's Fill Form. Every carrier Smile
 - **Not filled:** Age Limit and History on these rows. The live form was not seen.
 - **Scrape (extension 1.109):** the three codes are on Smile's list (`tools/client_pdf_codes.json`, `client_codes.js`); D4212 is new to the Aetna, Cigna and Toolkit lists. Guardian searches D0367 and D4212 in its CDT code box, for every client, as D5899. The other payers take the client's list as it is.
 - **Panel:** D0367 no longer marks a form as Star's (`FORM_ROWS`, `content_sabrina.js`): with it on Smile's form, a page naming no client would not have been recognized as Smile's.
+
+# Sabrina Fill Form: Jefferson, "Fill as Existing plan" keeps the plan's benefits [12/30]
+
+User 12/30 (Jefferson Sabrina, Prod; a Cigna patient's plan picked on Sabrina and filled as existing; then "this is for jefferson sabrina prod"): "already filled plan benefits (C-questions) are overwritten to blank. Do not disturb existing benefits."
+
+- **The `clear` items are for a new plan only.** The server's list of fields to empty whatever they hold (Jefferson Cigna's Bruxism Only and D7960 %, D8090 Age on every form, the speciality / ortho Yes/No left blank) was also applied on "Fill as Existing plan", so the plan's saved answers were emptied. An existing plan now keeps them; a new plan is still emptied as before.
+- **IN OR OON is not set from the scrape on an existing plan.** It is one of the plan's fields, and changing it makes Sabrina reset the benefits after it. The server still uses the portal's network for the visit fields.
+- **Jefferson's form only** (ClientID 11, every carrier). Other clients' existing plans as before.
+- Unchanged: "Fill as Existing plan" fills visit fields only, and a plan amount only where the form has it blank (12/09).
+- Code: `Extension/content_sabrina.js` `<existing-plan-keeps>` (`keepsExistingPlan`, `clearItemsFor`, `setsNetworkFromScrape`); extension 1.110. Test: `tests/js/sabrina_existing_plan_keeps_1230.test.js`.
