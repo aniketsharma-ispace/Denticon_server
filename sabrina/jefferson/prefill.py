@@ -1836,4 +1836,10 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     out = _build_prefill_before_ddri_guard(_without_ddri_lookups(portal_raw, holder), network)
     out["left_for_user"] = [DDRI_LOOKUPS_FAILED, *(out.get("left_for_user") or [])]
     out["ddri_lookups_failed"] = True
+    # D4346's "NA" is the DD RI rule for a code the website gave no % for;
+    # with every lookup failed the website said nothing, so it stays blank
+    # (BPO appointment 398369, 12/28: "NA" where the website says 100%).
+    out["grid"] = [x for x in out.get("grid") or []
+                   if not (x.get("code") == "D4346" and x.get("column") == "percentage"
+                           and x.get("value") == "NA")]
     return out
