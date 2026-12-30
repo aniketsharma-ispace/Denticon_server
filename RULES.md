@@ -1848,3 +1848,10 @@ User 12/30 (Jefferson Sabrina, Prod; a Cigna patient's plan picked on Sabrina an
 - **Jefferson's form only** (ClientID 11, every carrier). Other clients' existing plans as before.
 - Unchanged: "Fill as Existing plan" fills visit fields only, and a plan amount only where the form has it blank (12/09).
 - Code: `Extension/content_sabrina.js` `<existing-plan-keeps>` (`keepsExistingPlan`, `clearItemsFor`, `setsNetworkFromScrape`); extension 1.110. Test: `tests/js/sabrina_existing_plan_keeps_1230.test.js`.
+
+# Pearl Street Dental Partners (ClientID 16), Cigna: Age Limit 99 for a covered code; SRP quadrant History blank [12/30]
+
+- **Age Limit 99 when a covered code states no age** (user 12/30: "Did not update age of D2991, D2930. If age is not available for a covered code, update 99"). Every code row with an Age Limit cell: D1206, D1208, D1351, D1510, D2751, D2930/D2931, D2991, D9230. Covered = the row's Percentage above 0. A stated age is kept ("Exclude after age 13" → 13); a Not Covered row and a code not looked up stay blank. Cigna only. Code: `pearl_street/prefill.py` `_covered_ages_99`.
+- **D4341 Perio Scaling LL / LR / UL / UR History blank** (user 12/30: "Do not update NH in history. This field should be blank"). The four rows (Sabrina039-042) are not sent on Cigna; D4341's own History is still NH / its dates. Other carriers keep NH (12/16 fill reports). Code: `pearl_street/prefill.py` (`_srp_quadrants` skipped for Cigna).
+- Note: D2930 / D2931 are only looked up by a scrape made for Pearl Street (the 12/30 export was scraped with the extension set to Jefferson, so D2930 was not on it).
+- Test: `tests/test_pearl_cigna_1230.py` (synthetic).
