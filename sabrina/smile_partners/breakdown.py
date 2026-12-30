@@ -592,6 +592,27 @@ def _toolkit_code_pct(procs, code):
     return f"{float(m.group(1)):g}%" if m else ''
 
 
+def _metlife_class_not_covered(procs, services, codes, *category_hints):
+    """
+    '0%' when MetLife states a class Not Covered: its category ("RESTORATIVE:
+    Not Covered") or every one of its codes the search returned ("*NOT
+    COVERED"). A preventive-only plan's Basic took Diagnostic's 100% and its
+    Major went blank (BPO 12/30, appointment 397701: "As per website there is
+    no Basic and Major coverage, however Extension updated basic as 100% and
+    major left blank").
+    """
+    for hint in category_hints:
+        for svc in services or []:
+            if (hint in str(svc.get('category', '')).upper()
+                    and 'NOT COVERED' in str(svc.get('in_network', '')).upper()):
+                return '0%'
+    stated = [str(p.get('frequency_limit') or '').upper() for p in procs or []
+              if isinstance(p, dict) and str(p.get('procedure_code') or '').upper() in codes]
+    if stated and all('NOT COVERED' in f for f in stated):
+        return '0%'
+    return None
+
+
 def _covered_pct_max(services, *category_hints):
     """Return the highest plan-paid percentage in the first matching category."""
     for hint in category_hints:
@@ -980,11 +1001,13 @@ def _extract(portal_raw, denticon_raw):
             # 377032, 12/21). Most crawls don't search D2140/D2331 at all.
             _procedure_benefit_pct(procs, 'D2160', 'D2140', 'D2331', 'D4341', 'D3310')
             or _covered_pct_max(svcs, 'RESTORATIVE')
+            or _metlife_class_not_covered(procs, svcs, ('D2160', 'D2140', 'D2331', 'D4341', 'D3310'), 'RESTORATIVE')
             or _covered_pct(svcs, 'RESTORATIVE', 'DIAGNOSTIC')
         )
         pct_major = (
             _procedure_benefit_pct(procs, 'D2740', 'D5110', 'D6010')
             or _covered_pct_max(svcs, 'PROSTHODONTICS', 'IMPLANT')
+            or _metlife_class_not_covered(procs, svcs, ('D2740', 'D5110', 'D6010'), 'PROSTHODONTICS')
             or _covered_pct(svcs, 'PROSTHODONTICS', 'IMPLANT')
         )
         metlife_ortho_age = _extract_metlife_ortho_age_limit(provisions)
