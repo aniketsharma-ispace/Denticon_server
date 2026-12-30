@@ -536,6 +536,16 @@ def portal_values(portal_raw: dict, network: str) -> tuple[str, dict, list[dict]
             value = None
         if value is not None and str(value).strip() != "":
             values[field["key"]] = str(value).strip()
+    if key == "metlife":
+        financials = ((raw.get("metlife_data") or {}).get("financials") or {})
+        family_card = financials.get("deductible_fam") or {}
+        family_amount = family_card.get("total") if isinstance(family_card, dict) else None
+        if _money(family_amount or "") is None:
+            values["family_ded"] = "0"
+        else:
+            values["family_ded"] = str(family_amount).strip()
+    elif key == "delta_dental" and _money(values.get("family_ded") or "") is None:
+        values["family_ded"] = "0"
     # A plan percentage read off its code first (the Excel names the code),
     # then off the plan's class.
     for pct_key in ("pct_prev", "pct_basic", "pct_major"):
@@ -953,7 +963,9 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
             else:
                 fields = _apply_field_extras(fields, [item])
 
-    grid += _pair_cells(values, freq_reader, vocab, carrier_cells)
+    pair_cells = _pair_cells(values, freq_reader, vocab, carrier_cells)
+    pair_cells = _blank_unavailable_metlife_pair_frequency(carrier, values, pair_cells)
+    grid += pair_cells
     # Cigna (user 12/30): the four SRP quadrant History rows stay blank, no NH.
     if carrier != "cigna":
         grid += _srp_quadrants(grid)
@@ -964,6 +976,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     fields += _employer_name(fields)
 
     fields, grid, questions = _website_answers(values, fields, grid, questions)
+    questions = _invert_metlife_pearl_posterior_composites(carrier, questions)
     fields, grid, questions, dropped = _to_pearl_street(fields, grid, questions)
     questions, grid = _covered_answers(questions, grid)
     if carrier == "delta_dental":
@@ -981,6 +994,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     for f in fields:
         if f["name"] in FIELD_LABELS:
             f.setdefault("field_labels", FIELD_LABELS[f["name"]])
+
+    fields, grid, questions = _leave_metlife_pearl_fields_blank(carrier, fields, grid, questions)
 
     waiting = []
     wp_reader = _hook(hooks, "waiting_periods")
@@ -1725,6 +1740,65 @@ def _covered_answers(questions: list, grid: list) -> tuple[list, list]:
         item["form_labels"] = labels + [x for x in _form_labels(item) if x not in labels]
         grid.append(item)
     return questions, grid
+
+
+_METLIFE_PEARL_BLANK_QUESTIONS = {
+    _squash("Is this for Bruxism Only?"),
+    WEBSITE_QUESTION_NAMES["exam_d0140_share"],
+    WEBSITE_QUESTION_NAMES["crowns_downgraded"],
+    WEBSITE_QUESTION_NAMES["covered_as_major"],
+    WEBSITE_QUESTION_NAMES["d0210_deductible"],
+}
+_METLIFE_PEARL_BLANK_GRID_ROWS = {"D4341", "D5750/D5751"}
+_METLIFE_PEARL_FREQUENCY_UNAVAILABLE = re.compile(r"\bnot\s+available\b|\bN/?A\b", re.IGNORECASE)
+
+
+def _blank_unavailable_metlife_pair_frequency(carrier: str, values: dict,
+                                             pair_cells: list) -> list:
+    if carrier != "metlife" or not any(
+        _METLIFE_PEARL_FREQUENCY_UNAVAILABLE.search(str(values.get(key) or ""))
+        for key in ("pair_d5730__freq", "pair_d5731__freq")
+    ):
+        return pair_cells
+    return [
+        item for item in pair_cells
+        if not (item.get("code") == "D5730/D5731" and item.get("column") == "frequency")
+    ]
+
+
+def _leave_metlife_pearl_fields_blank(carrier: str, fields: list, grid: list,
+                                      questions: list) -> tuple[list, list, list]:
+    if carrier != "metlife":
+        return fields, grid, questions
+    fields = [
+        item for item in fields
+        if item.get("name") not in {"demographic.relationToInsured", "insuranceDetails.planType"}
+    ]
+    grid = [item for item in grid
+            if not (
+                (item.get("code") == "D0220" and item.get("column") == "covered")
+                or item.get("code") in _METLIFE_PEARL_BLANK_GRID_ROWS
+                or (item.get("code") in SRP_QUADRANT_ROWS and item.get("column") == "history")
+            )]
+    questions = [
+        item for item in questions
+        if item.get("question") not in _METLIFE_PEARL_BLANK_QUESTIONS
+        and _squash(item.get("label") or "") not in _METLIFE_PEARL_BLANK_QUESTIONS
+    ]
+    return fields, grid, questions
+
+
+def _invert_metlife_pearl_posterior_composites(carrier: str, questions: list) -> list:
+    if carrier != "metlife":
+        return questions
+    target = WEBSITE_QUESTION_NAMES["posterior_composites"]
+    for item in questions:
+        if item.get("question") == target:
+            if item.get("value") == "Yes":
+                item["value"] = "No"
+            elif item.get("value") == "No":
+                item["value"] = "Yes"
+    return questions
 
 
 # ── 12/23: DD INS fixed-dollar plans (user 12/23: every client) ─────────────

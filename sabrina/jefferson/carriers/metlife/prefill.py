@@ -81,10 +81,15 @@ _COMBINES_RE = re.compile(r"\bcombines\s+the\s+frequency\s+limitation", re.IGNOR
 
 def _combines_cleaning_perio(portal_raw: dict) -> bool:
     ml = (portal_raw or {}).get("metlife_data") or {}
-    return any(isinstance(p, dict)
-               and "cleanings and periodontal maintenance" in str(p.get("rule", "")).lower()
-               and _COMBINES_RE.search(str(p.get("value", "")))
-               for p in ml.get("provisions") or [])
+    for provision in ml.get("provisions") or []:
+        if not (isinstance(provision, dict)
+                and "cleanings and periodontal maintenance" in str(provision.get("rule", "")).lower()
+                and _COMBINES_RE.search(str(provision.get("value", "")))):
+            continue
+        from .portal import _cleaning_perio_combined_limit
+        limit = _cleaning_perio_combined_limit(portal_raw)
+        return bool(limit and limit > 0)
+    return False
 
 
 def prefill_export(portal_raw: dict) -> dict:
@@ -133,8 +138,12 @@ def prefill_export(portal_raw: dict) -> dict:
         return portal_raw
     age = _patient_age(portal_raw)
     out = [_as_form_reads(p, age) if isinstance(p, dict) else p for p in procs]
+    if _combines_cleaning_perio(portal_raw):
+        out = _share_history(out, ("D1110", "D4910"))
     if _exams_share(out):
         out = _share_history(out, ("D0140", "D0150"))
+    from sabrina.metlife_shared_history import share_explicitly_linked_history
+    out = share_explicitly_linked_history(portal_raw, out)
     out = _ortho_rows_from_plan(portal_raw, out)
     if out == procs:
         return portal_raw

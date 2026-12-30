@@ -412,9 +412,9 @@ GRID_ALIASES["D0140"] = GRID_ALIASES.get("D0140", []) + ["CDQ601"]
 # reports, 12/15: "Is Arestin Covered Same Day as SRPs? · History",
 # "D4910_Shared_Freq_Prophy · History", "Do Partial Dentures share frequency
 # with Dentures? · Percentage" left blank). Each is the cell of the codes the
-# question is about: (question, column, codes). A History cell holds every
-# code's dates, newest first, or NH when the portal answered the first code
-# with no date; a Percentage cell is the first code's.
+# question is about: (question, column, codes). A shared-frequency History cell
+# pools dates only when its answer is Yes; otherwise it uses the first code.
+# Dates are newest first, or NH when no date is available.
 QUESTION_ROW_CELLS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (GRID_QUESTIONS["arestin_same_day_srp"],    "history",    ("D4381",)),
     (GRID_QUESTIONS["prophy_perio_share_freq"], "history",    ("D4910", "D1110")),
@@ -1223,7 +1223,7 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     questions, grid = _covered_answers(questions, grid, _COVERED_BLANK.get(carrier, ()))
     if carrier == "delta_dental":
         questions = _fixed_dollar_covered(questions, portal_raw)
-    grid += _question_row_cells(values, grid)
+    grid += _question_row_cells(values, grid, questions)
     fields, not_sent = _ortho_covered_field(fields, questions)
     # DOES MISSING TOOTH CLAUSE APPLY? is the plain dropdown
     # insuranceDetails.missingTooth (Cigna fill, 12/18: blank when looked
@@ -1683,7 +1683,7 @@ def _date_key(date: str) -> tuple[str, str, str]:
     return date[6:10], date[0:2], date[3:5]
 
 
-def _question_row_cells(values: dict, grid: list) -> list[dict]:
+def _question_row_cells(values: dict, grid: list, questions: list) -> list[dict]:
     """
     The code cells on the question rows (QUESTION_ROW_CELLS), and the PAs
     row's Percentage (PAS_ROW), from the cells the grid already has for those
@@ -1693,6 +1693,7 @@ def _question_row_cells(values: dict, grid: list) -> list[dict]:
     """
     have = {(g["code"], g["column"]): g["value"] for g in grid}
     answered = {g["code"] for g in grid if g["column"] != "history"}
+    question_answers = {q["question"]: q.get("value") for q in questions}
     out = []
 
     def dates_of(code):
@@ -1705,7 +1706,12 @@ def _question_row_cells(values: dict, grid: list) -> list[dict]:
         if (question, column) in have or codes[0] not in answered:
             continue
         if column == "history":
-            dates = sorted({d for code in codes for d in dates_of(code)}, key=_date_key, reverse=True)
+            history_codes = codes
+            if (question == GRID_QUESTIONS["prophy_perio_share_freq"]
+                    and question_answers.get(question) != "Yes"):
+                history_codes = codes[:1]
+            dates = sorted({d for code in history_codes for d in dates_of(code)},
+                           key=_date_key, reverse=True)
             value = ", ".join(dates) if dates else "NH"
         else:
             value = have.get((codes[0], column))

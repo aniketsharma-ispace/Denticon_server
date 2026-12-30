@@ -77,6 +77,38 @@ f, g, q = fill(pearl, with_deductibles([]))
 check("no deductible listed at all: family left blank",
       f.get("insuranceDetails.familyDeductible"), None)
 
+print("── Pearl Street MetLife and DD INS: website family deductible or 0 ──")
+metlife_raw = copy.deepcopy(EXPORTS["metlife"][0])
+metlife_financials = metlife_raw.setdefault("metlife_data", {}).setdefault("financials", {})
+metlife_financials["deductible_ind"] = {"total": "$50.00", "used": "$20.00"}
+metlife_financials.pop("deductible_fam", None)
+f, g, q = fill(pearl, metlife_raw)
+check("MetLife: no website family amount → 0, not 3 × individual",
+      (f.get("insuranceDetails.individualDeductible"), f.get("insuranceDetails.familyDeductible")),
+      ("50", "0"))
+metlife_financials["deductible_fam"] = {"total": "$100.00", "used": "$25.00"}
+f, g, q = fill(pearl, metlife_raw)
+check("MetLife: stated family amount is used as-is",
+      f.get("insuranceDetails.familyDeductible"), "100")
+
+def ddins_with_deductibles(individual, family=None):
+    raw = copy.deepcopy(EXPORTS["delta_dental"][0])
+    rows = [{"type": "Calendar Individual Deductible", "amount": individual,
+             "used": "$20.00", "remaining": "$30.00", "treatment_types": []}]
+    if family is not None:
+        rows.append({"type": "Calendar Family Deductible", "amount": family,
+                     "used": "$25.00", "remaining": "$75.00", "treatment_types": []})
+    raw.setdefault("tabs", {})["overview"] = {"deductibles": rows}
+    return raw
+
+f, g, q = fill(pearl, ddins_with_deductibles("$50.00"))
+check("DD INS: no website family amount → 0, not 3 × individual",
+      (f.get("insuranceDetails.individualDeductible"), f.get("insuranceDetails.familyDeductible")),
+      ("50", "0"))
+f, g, q = fill(pearl, ddins_with_deductibles("$50.00", "$100.00"))
+check("DD INS: stated family amount is used as-is",
+      f.get("insuranceDetails.familyDeductible"), "100")
+
 print("── Unchanged ──")
 check("Guardian with no family figure: still no 3 x individual (DD RI only)",
       fill(pearl, *EXPORTS["guardian"])[0].get("insuranceDetails.familyDeductible") if "guardian" in EXPORTS else None,

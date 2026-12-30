@@ -207,6 +207,8 @@ def prefill_export(portal_raw: dict) -> dict:
         out = _share_history(out, ("D1110", "D4910"))
     if _exams_share(out):
         out = _share_history(out, ("D0140", "D0150"))
+    from sabrina.metlife_shared_history import share_explicitly_linked_history
+    out = share_explicitly_linked_history(portal_raw, out)
     out = _ortho_rows_from_plan(portal_raw, out)
     if out == procs:
         return portal_raw

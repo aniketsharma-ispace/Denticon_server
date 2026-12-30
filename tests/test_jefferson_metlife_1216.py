@@ -357,6 +357,18 @@ check("share: D0140 takes D0150's date", (g.get(("D0140", "history")), g.get(("D
 _f, g, _q = fill(export(extra=dated, d0140_note=NO_SHARE))
 check("do not share: D0140 keeps NH", g.get(("D0140", "history")), "NH")
 
+print("── D4910 Shared Freq Prophy row History follows the combined limit ──")
+for limit, expected in (("4", "09/25/2026"), ("0", "NH")):
+    raw = export(combined=limit)
+    for procedure in raw["benefit_coverage"]["procedures"]:
+        if procedure["procedure_code"] == "D1110":
+            procedure["late_date_of_service"] = "09/25/2026"
+        elif procedure["procedure_code"] == "D4910":
+            procedure["late_date_of_service"] = "—"
+    _f, g, _q = fill(raw)
+    row = GRID_QUESTIONS["prophy_perio_share_freq"]
+    check(f"combined limit {limit}: question-row history", g.get((row, "history")), expected)
+
 print("── Ortho not covered, no ortho rows returned (Smile's reading) ──")
 _f, g, _q = fill(export(ortho_covered=False, ortho_age=None, ortho_rows=False))
 check("D8080 / D8090 not-covered percentages read as 0",
