@@ -305,7 +305,9 @@ const CIGNA_ALL_PROCEDURE_CODES = [
     // Added 12/18: Jefferson's codes that were never searched (they came
     // back empty on the Fill Form); D6069, a row on Jefferson's form.
     "D0171", "D0270", "D0351", "D1526", "D1527", "D5213", "D5214", "D5760", "D5761",
-    "D6066", "D6067", "D6250", "D9933", "D9934", "D9935", "D6069"
+    "D6066", "D6067", "D6250", "D9933", "D9934", "D9935", "D6069",
+    // Smile Partners' Fill Form row added 12/30.
+    "D4212"
 ];
 
 const CIGNA_VALID_CONTEXT_VALUES = {

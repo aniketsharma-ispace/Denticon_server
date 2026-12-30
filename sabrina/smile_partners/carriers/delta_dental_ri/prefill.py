@@ -296,6 +296,7 @@ def _frequency_not_available(view: dict, values: dict) -> list[dict]:
     Each cell replaces the one the spec read for that code ("No Frequency" from
     the audit's reading), so the form gets one frequency per code, not two.
     """
+    from ...prefill import FORM_ONLY_SPEC
     from .spec import _SPEC
 
     raw = view.get("_raw_export") or {}
@@ -308,7 +309,7 @@ def _frequency_not_available(view: dict, values: dict) -> list[dict]:
     }
 
     output = []
-    for field in _SPEC:
+    for field in _SPEC + FORM_ONLY_SPEC:
         if field.get("aspect") != "freq":
             continue
         source = field.get("portal")

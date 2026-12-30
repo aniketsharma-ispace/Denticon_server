@@ -96,6 +96,24 @@ GRID_QUESTIONS: dict[str, str] = {
 # Fill Form keeps in a column of its own.
 _GRID_COLUMN = {"pct": "percentage", "freq": "frequency", "age": "ageLimit", "hist": "history"}
 
+# Rows added to Smile's Fill Form on 12/30 that the Sabrina sheet does not
+# print: filled for every carrier, never audited. Each reads its own code only
+# (no sibling code stands in), % and Frequency.
+_NEW_FORM_ROWS = (
+    ("D0367", "D0367 Cone Beam CT"),
+    ("D4212", "D4212 Gingivectomy for Restorative Access"),
+    ("D7953", "D7953 Ridge Preservation Bone Graft"),
+)
+FORM_ONLY_SPEC: list[dict] = [
+    row for code, label in _NEW_FORM_ROWS for row in (
+        {"key": code.lower(), "label": label, "kind": "pct",
+         "section": "Coverage by CDT Code", "portal": ("code", code)},
+        {"key": f"{code.lower()}__freq", "label": f"{label} · Frequency", "kind": "frequency",
+         "section": "Coverage by CDT Code", "portal": ("codefield", "frequency_limit", code),
+         "derived": True, "row_key": code.lower(), "aspect": "freq"},
+    )
+]
+
 # Read for the extension to check against the page, never filled.
 _CHECK_KEYS = ("member_id", "patient_name", "patient_dob", "subscriber_name", "subscriber_dob")
 
@@ -216,7 +234,7 @@ def portal_values(portal_raw: dict, network: str) -> tuple[str, dict, list[dict]
     if recast:
         portal_raw = recast(portal_raw)
     # Fill Form cells the sheet doesn't print: read the same way, never audited.
-    extra = getattr(hooks, "FORM_ONLY_SPEC", None) or []
+    extra = list(getattr(hooks, "FORM_ONLY_SPEC", None) or []) + FORM_ONLY_SPEC
     spec = list(spec) + [f for f in extra if f["key"] not in {s["key"] for s in spec}]
 
     # The audit's In Network answer, as the sheet would state it.

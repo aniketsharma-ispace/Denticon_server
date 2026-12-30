@@ -109,7 +109,7 @@
     // The source workbook is converted to a bundled, versioned specification at build time.
     // Never assume the browser extension can read an arbitrary workbook from the development machine.
     const TOOLKIT_REQUIREMENTS_SPEC = globalThis.__DELTA_TOOLKIT_REQUIREMENTS_SPEC__ || null;
-    const SUPPLEMENTAL_PROCEDURE_CODES = Object.freeze(["D0431", "D2962", "D5213"]);
+    const SUPPLEMENTAL_PROCEDURE_CODES = Object.freeze(["D0431", "D2962", "D4212", "D5213"]);
     const MANDATORY_PROCEDURE_CODES = Object.freeze(
         Array.isArray(TOOLKIT_REQUIREMENTS_SPEC?.code_universe?.mandatory_codes)
             ? [...new Set(TOOLKIT_REQUIREMENTS_SPEC.code_universe.mandatory_codes.map(code => String(code).toUpperCase()))].sort()

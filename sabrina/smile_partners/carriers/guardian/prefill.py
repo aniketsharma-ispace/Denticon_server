@@ -99,13 +99,13 @@ def _frequency_not_available(values: dict, export: dict) -> list[dict]:
     limitation" (D9110 on some plans). Codes Guardian did not answer at all
     (no percentage: D5899, D6057, a CDT search that failed) stay blank.
     """
-    from ...prefill import _not_covered, _pct_number
+    from ...prefill import FORM_ONLY_SPEC, _not_covered, _pct_number
     from .spec import _SPEC
 
     records = {str(r.get("code") or "").upper(): r
                for r in (export.get("procedure_codes") or []) if isinstance(r, dict)}
     out = []
-    for field in _SPEC:
+    for field in _SPEC + FORM_ONLY_SPEC:
         if field.get("aspect") != "freq":
             continue
         src = field.get("portal")

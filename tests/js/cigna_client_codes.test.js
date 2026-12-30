@@ -63,7 +63,7 @@ test("the dedicated batches still build whole from a client's codes", () => {
 test("no codes sent searches every code", () => {
     const t = load();
     const all = plain(t.cignaCrawlCodes({}).codes);
-    assert.strictEqual(all.length, 239);   // 223 + 16 Jefferson codes (12/18)
+    assert.strictEqual(all.length, 240);   // 223 + 16 Jefferson codes (12/18) + D4212 (Smile 12/30)
     for (const msg of [{ command: "START_CRAWL" }, { command: "START_CRAWL", client: { id: 0, name: "Other client (all codes)" }, clientCodes: [] }]) {
         assert.deepStrictEqual(plain(t.cignaCrawlCodes(msg).codes), all);
     }
