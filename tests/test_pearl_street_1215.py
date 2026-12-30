@@ -152,9 +152,11 @@ check("NH only from the portal's own no-history, but on Delta and MetLife (Smile
 check("MetLife: NH wherever MetLife gives no date (Smile's rule, 12/17)",
       sorted(k[0] for k, v in sent["metlife"][2].items() if k[1] == "history" and v == "NH"),
       ['D0120', 'D0210', 'D1351', 'Sabrina007'])
-check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, Cigna, UCCI, DD RI)",
+# Cigna (user 12/30): no ortho-only deductible on the website fills 0 — see
+# tests/test_pearl_cigna_1230.py.
+check("no 0 / 0.00 amounts the portal didn't give (ortho deductible on Aetna, UCCI, DD RI)",
       {c: f.get("benefitsInfo.orthoDedAmount") for c, (f, q, g) in sent.items()
-       if c in ("aetna", "cigna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
+       if c in ("aetna", "ucci", "delta_dental_ri") and f.get("benefitsInfo.orthoDedAmount")}, {})
 check("no family deductible 3 x individual (DD NJ / Delta / Guardian with no family figure)",
       sent["guardian"][0].get("insuranceDetails.familyDeductible"), None)
 check("no ORTHO MAXIMUM COVERED amount: only IS ORTHO A COVERED BENEFIT? Yes / No (user 12/22)",

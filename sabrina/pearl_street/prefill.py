@@ -291,7 +291,8 @@ CELL_TO_ROW: dict[tuple[str, str], str] = {
 }
 # The four SRP quadrant History rows (Sabrina039-042): NH on each when D4341's
 # History is NH (12/16 DD RI / DD MO / Toolkit / UCCI fill reports). A dated
-# D4341 History names no quadrant, so they are left blank then.
+# D4341 History names no quadrant, so they are left blank then. Cigna: always
+# blank (user 12/30: "D4341 Perio Scaling LL / LR / UL / UR - Do not update NH").
 SRP_QUADRANT_ROWS = ("Sabrina039", "Sabrina040", "Sabrina041", "Sabrina042")
 
 # DOES MISSING TOOTH CLAUSE APPLY? (input from the console list): Aetna's own
@@ -953,7 +954,11 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
                 fields = _apply_field_extras(fields, [item])
 
     grid += _pair_cells(values, freq_reader, vocab, carrier_cells)
-    grid += _srp_quadrants(grid)
+    # Cigna (user 12/30): the four SRP quadrant History rows stay blank, no NH.
+    if carrier != "cigna":
+        grid += _srp_quadrants(grid)
+    if carrier == "cigna":
+        grid += _covered_ages_99(grid)
     fields = _family_mirrors(fields)
     fields += _ortho_amounts(fields, grid, values)
     fields += _employer_name(fields)
@@ -1279,6 +1284,25 @@ def _pair_cells(values: dict, freq_reader=None, vocab=None, carrier_cells=()) ->
             if got and all(v == got[0] for v in got):
                 out.append({"code": row, "column": column, "value": got[0], "level": "plan",
                             "source": " = ".join(sources), "label": f"{FORM_GRID[row][0]} · {column}"})
+    return out
+
+
+# Age Limit 99 for a covered code that states no age (Cigna, user 12/30: "Did
+# not update age of D2991, D2930. If age is not available for a covered code,
+# update 99"). Every code row with an Age Limit cell; covered = its
+# Percentage above 0. A stated age, a Not Covered row (0 / NC) and a code
+# not looked up are left as they are.
+def _covered_ages_99(grid: list[dict]) -> list[dict]:
+    have = {(g["code"], g["column"]) for g in grid}
+    out = []
+    for row, (label, columns) in FORM_GRID.items():
+        if "ageLimit" not in columns or not re.fullmatch(r"D\d{4}", row) or (row, "ageLimit") in have:
+            continue
+        pct = next((g["value"] for g in grid if g["code"] == row and g["column"] == "percentage"), None)
+        m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*%?\s*", str(pct or ""))
+        if m and float(m.group(1)) > 0:
+            out.append({"code": row, "column": "ageLimit", "value": "99", "level": "plan",
+                        "source": f"covered ({pct}), no age stated → 99", "label": f"{label} · Age Limit"})
     return out
 
 

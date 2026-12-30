@@ -111,6 +111,14 @@ def form_only(view: dict, values: dict) -> list[dict]:
             add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
                 "plan", "financials.deductible_records[FAM].classCode", label)
 
+    # PRE-AUTHORIZE OVER $ (user 12/30): the amount the website states
+    # (the export's notes.predetermination_amount, e.g. "200"). None stated
+    # leaves it blank.
+    pre = re.sub(r"[^\d.]", "", str((raw.get("notes") or {}).get("predetermination_amount") or ""))
+    if re.fullmatch(r"\d+(?:\.\d+)?", pre):
+        add("insuranceDetails.preAuthRequiredAmount", pre, "plan",
+            "notes.predetermination_amount", "Pre-Authorize Over")
+
     out += _d1510_not_covered(raw)
     return out
 
