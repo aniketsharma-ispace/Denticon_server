@@ -153,13 +153,56 @@ def _ortho_rows_from_plan(portal_raw: dict, procs: list) -> list:
         for code in _ORTHO_ROW_CODES if code not in have]
 
 
+# Jefferson's 12/16 reading, brought to every client 12/30 (BPO appointments
+# 402321 on 12/22 and 397701 on 12/30: "Miss to update frequency for D0274"):
+#  · "PER 1 PERIOD" ("2 PER 1 PERIOD FOR CHILDREN SEPARATED BY 6 MONTHS, 1 PER
+#    1 PERIOD FOR ADULTS (LIBERAL INTERPRETATION)", D0272 / D0274) is per
+#    benefit period, one year: 2X1Year / 1X1Year. The sentence itself went to
+#    the form, which refused it, so the cell stayed blank.
+#  · A Frequency stated per age band is the patient's band, by the patient's
+#    date of birth as of today (as the audit takes it): a child gets "2 PER 1
+#    CALENDAR YEAR(S) FOR CHILDREN", where every patient got the adults' one.
+#    With no date of birth, the most restrictive band, as before.
+_PERIOD_RE = re.compile(r"\b(per|in|every)\s+(\d+)\s+periods?\b", re.IGNORECASE)
+
+
+def _patient_age(portal_raw: dict) -> int | None:
+    """The patient's age today, from Plan Overview's date of birth."""
+    from .audit import _age_from_dob
+    ml = (portal_raw or {}).get("metlife_data") or {}
+    dob = (ml.get("patient") or {}).get("dob") or ((portal_raw or {}).get("subscriber_info") or {}).get("dob")
+    try:
+        return _age_from_dob(dob)
+    except Exception:          # an unreadable date answers nothing
+        return None
+
+
+def _frequencies_as_form_reads(procs: list, age: int | None) -> list:
+    """Each row's Frequency in the patient's band, a period read as a year."""
+    from .vocabulary import _select_frequency_clause
+    out = []
+    for proc in procs:
+        freq = str(proc.get("frequency_limit") or "") if isinstance(proc, dict) else ""
+        if freq:
+            new = freq
+            if age is not None:
+                clause, why = _select_frequency_clause(new, age)
+                if why.startswith("patient is"):
+                    new = clause
+            new = _PERIOD_RE.sub(lambda m: f"{m.group(1)} {m.group(2)} YEAR", new)
+            if new != freq:
+                proc = dict(proc, frequency_limit=new)
+        out.append(proc)
+    return out
+
+
 def prefill_export(portal_raw: dict) -> dict:
     """The export as the Fill Form reads it (see above); the audit never sees this."""
     bc = (portal_raw or {}).get("benefit_coverage")
     procs = bc.get("procedures") if isinstance(bc, dict) else None
     if not isinstance(procs, list):
         return portal_raw
-    out = procs
+    out = _frequencies_as_form_reads(procs, _patient_age(portal_raw))
     if _cleanings_perio_combined(portal_raw):
         out = _share_history(out, ("D1110", "D4910"))
     if _exams_share(out):

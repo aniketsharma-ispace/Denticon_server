@@ -484,6 +484,11 @@ def _portal_cob(bd: dict, portal_raw: dict, sab_raw=None) -> str | None:
             continue
         if "coordination of benefits" not in str(prov.get("rule", "")).lower():
             continue
+        # "This plan does not coordinate benefits.": no COB on the plan, which
+        # the form takes as Standard (user 12/30, appointment 397701: "as per
+        # website if there is no COB, then Default as Standard").
+        if re.search(r"\bdoes\s+not\s+coordinate\b", str(prov.get("value", "")), re.IGNORECASE):
+            return "Standard"
         method = _num_cob(prov.get("value"))
         if method:
             return method[1]
