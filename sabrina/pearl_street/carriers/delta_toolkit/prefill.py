@@ -256,6 +256,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     out += _no_age_stated(raw, values, _NO_AGE_STATED_ROWS)
     out += _fill_report_1216(raw, values)
     out += _website_questions_1222(raw, values)
+    out += _tracker_1230(values)
     from ...prefill import FORM_QUESTIONS
     # Smile's 12/21 rule, here since 12/28: No where the plan pays for no tooth
     # replacement.
@@ -428,4 +429,36 @@ def _website_questions_1222(raw: dict, values: dict) -> list[dict]:
         if top is not None and top <= 1:
             out.append({"question": "adult_ortho", "value": "No", "level": "plan",
                         "source": "ortho_information.orthoAgeLimitConfig.subscriberMaxAge"})
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/30 — WEB EXTENSION TRACKER (App 337852)
+# ══════════════════════════════════════════════════════════════════════════════
+
+# "Make coverages Column, Freq & % Blank": the downgrade rows and "Are crowns
+# ( D2740 ) downgraded ?". The Crown D2740 row keeps its Frequency and %.
+BLANK_ROWS = ("D2620", "D2630", "D2642", "D2643")
+BLANK_QUESTIONS = ("crowns_downgraded",)
+
+# Defaults, whatever the website states. $/% is orthoAmountFlag on the form.
+_DEFAULTS_1230 = (
+    ("insuranceDetails.timelyfilinglimit", "12 Months / 1 Year", "Timely Filing Limit"),
+    ("insuranceDetails.preAuthRequiredAmount", "250", "Pre-Authorize Over"),
+    ("insuranceDetails.orthoAmountFlag", "Suggested", "$/%"),
+)
+
+
+def _tracker_1230(values: dict) -> list[dict]:
+    """
+    The defaults above, and Is this for Bruxism Only?: No when D9944 and D9945
+    are both not covered, Yes when both are covered. One of each, or a code the
+    website doesn't state: blank (not decided).
+    """
+    out = [{"name": name, "value": value, "level": "plan", "source": "default (12/30)", "label": label}
+           for name, value, label in _DEFAULTS_1230]
+    guards = {_pct_covered(values.get(key)) for key in ("d9944", "d9945")}
+    if guards in ({True}, {False}):
+        out.append({"question": "bruxism_only", "value": "Yes" if guards == {True} else "No",
+                    "level": "plan", "source": "D9944 / D9945 coverage"})
     return out
