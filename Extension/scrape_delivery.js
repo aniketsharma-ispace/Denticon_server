@@ -65,6 +65,31 @@
     return body;
   }
 
+  // A scrape is sent again when the server can't be reached or fails (5xx): a
+  // server restart takes it down for about 10 seconds, and a scrape finished
+  // then was lost (12/29, Chrome and Firefox: "Cannot reach the Insurance
+  // Auditor server" / "Server answered 500"). Up to 4 tries over about 25
+  // seconds; a refusal (4xx: not a Sabrina portal, no member ID or DOB) is
+  // final. Only the scrape upload retries; the Fill Form's own calls don't.
+  const SEND_RETRY_WAITS_MS = [3000, 7000, 15000];
+
+  function worthRetrying(error) {
+    return !error || error.status == null || error.status >= 500;
+  }
+
+  async function sendWithRetry(path, options, onRetry) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await call(path, options);
+      } catch (error) {
+        if (error && typeof error === "object") error.tries = attempt + 1;
+        if (attempt >= SEND_RETRY_WAITS_MS.length || !worthRetrying(error)) throw error;
+        if (onRetry) await onRetry(attempt + 1, error);
+        await new Promise(resolve => setTimeout(resolve, SEND_RETRY_WAITS_MS[attempt]));
+      }
+    }
+  }
+
   // A file name for the popup's Download button: <carrier>_<patient>_<date>.json
   function fileName(carrier, data) {
     const d = data || {};
@@ -86,8 +111,12 @@
         target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] },
         args: [text, kind],
         func: (text, kind) => {
-          const colors = { ok: "#067647", error: "#b42318" };
+          const colors = { ok: "#067647", error: "#b42318", wait: "#b54708" };
+          // One note at a time: "trying again" gives way to the outcome (12/30).
+          const old = document.getElementById("iap-delivery-note");
+          if (old) old.remove();
           const box = document.createElement("div");
+          box.id = "iap-delivery-note";
           box.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:400px;" +
             "padding:12px 14px;border-radius:8px;font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;" +
             "color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.25);background:" + (colors[kind] || colors.ok);
@@ -112,12 +141,18 @@
       const s = await settings();
       let scrape;
       try {
-        scrape = await call("/api/scrapes", {
+        scrape = await sendWithRetry("/api/scrapes", {
           method: "POST",
           body: JSON.stringify({ client: s.client, portal_data: msg.data }),
+        }, async tries => {
+          if (tries === 1) {
+            await notify(sender, `The server didn't answer. Trying again for up to 25 seconds: ` +
+                                 `wait for "Sent to the server" before opening the Fill Form.`, "wait");
+          }
         });
       } catch (e) {
-        await notify(sender, `Scrape finished but was NOT sent to the server: ${e.message} ` +
+        const tries = e && e.tries > 1 ? ` (tried ${e.tries} times)` : "";
+        await notify(sender, `Scrape finished but was NOT sent to the server${tries}: ${e.message} ` +
                              `Use the extension popup's Download button to save the JSON.`, "error");
         throw e;
       }

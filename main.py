@@ -30,7 +30,12 @@ from starlette.concurrency import run_in_threadpool
 import functools
 import base64
 import json
+import logging
 import os
+import subprocess
+import time
+from logging.handlers import TimedRotatingFileHandler
+from fastapi import Request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 from shared.pdf_extractor import parse_insurance_pdf
@@ -62,6 +67,64 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Server log (12/30) ────────────────────────────────────────────────────────
+#
+# logs/server.log: one line per API request (from which machine, the path, the
+# answer, how long it took), each scrape saved or refused, and the traceback of
+# every crash. Errors otherwise print only to the server's console window, which
+# closes on every restart, so an extension "Scrape finished but was NOT sent to
+# the server" (12/29) could not be traced afterwards. Paths only, never query
+# strings: those carry member IDs and DOBs (/api/prefill). A new file each
+# midnight, the last 14 kept. Only the server started with `python main.py`
+# writes it; tests that import main write nothing.
+
+log = logging.getLogger("iap.server")
+log.addHandler(logging.NullHandler())
+log.propagate = False
+SERVER_LOG = os.path.join(BASE_DIR, "logs", "server.log")
+
+
+def setup_server_log(path: str = SERVER_LOG) -> logging.Handler:
+    """Write the server log to `path`, a new file each midnight, 14 kept."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handler = TimedRotatingFileHandler(path, when="midnight", backupCount=14,
+                                       encoding="utf-8", delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    return handler
+
+
+def _code_version() -> str:
+    """The commit the server runs, for the start line ('?' when git can't say)."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=BASE_DIR,
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or "?"
+    except Exception:
+        return "?"
+
+
+@app.middleware("http")
+async def log_api_requests(request: Request, call_next):
+    path = request.url.path                       # no query string: member IDs, DOBs
+    if not path.startswith("/api/") or path == "/api/health":
+        return await call_next(request)
+    who = request.client.host if request.client else "-"
+    size = request.headers.get("content-length") or ""
+    sent = f" ({int(size) // 1024} KB)" if size.isdigit() and int(size) >= 1024 else ""
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception as e:
+        log.exception("%s %s %s%s CRASHED after %d ms (%s)", who, request.method, path, sent,
+                      (time.perf_counter() - start) * 1000, type(e).__name__)
+        raise
+    log.info("%s %s %s%s %d in %d ms", who, request.method, path, sent, response.status_code,
+             (time.perf_counter() - start) * 1000)
+    return response
 
 
 # ── Request models ────────────────────────────────────────────────────────────
@@ -624,14 +687,17 @@ def save_scrape(req: ScrapeRequest):
     try:
         carrier, _values, _spec = prefill.portal_values(req.portal_data, "In")
     except ValueError as e:
+        log.warning("scrape refused (client %s): %s", key, str(e)[:200])
         raise HTTPException(status_code=422, detail=str(e))
     member_id, dob = prefill.member_key(req.portal_data)
     if not member_id and not dob:
+        log.warning("scrape refused (client %s, %s): no member ID or DOB", key, carrier)
         raise HTTPException(
             status_code=422,
             detail="This portal export states neither a member ID nor a DOB, so it cannot be "
                    "matched to a Fill Form.")
     scrape_id = scrape_store.save(key, carrier, member_id, dob, req.portal_data)
+    log.info("scrape %d saved (client %s, %s)", scrape_id, key, carrier)
     return {"id": scrape_id, "client": key, "carrier": carrier,
             "member_id": scrape_store.norm_member(member_id), "dob": dob}
 
@@ -980,6 +1046,8 @@ def generate_new_plan(req: NewPlanRequest):
     )
 
 if __name__ == "__main__":
+    setup_server_log()
+    log.info("server starting: pid %d, code %s", os.getpid(), _code_version())
     # host="0.0.0.0" makes the server reachable from other machines on the LAN
     # (e.g. http://10.30.10.67:8000). Use 127.0.0.1 to restrict to this machine only.
     uvicorn.run(app, host="0.0.0.0", port=8000)
