@@ -12,6 +12,8 @@ Pearl Street Dental Partners (ClientID 16), Cigna, fill report of 12/31:
      alternate benefit -> No, without one -> Yes (a covered question, not a
      downgrade one); D2391 Not Covered -> No.
   5. Subscriber / Dependent Age Limit?: Ortho age "None" -> 99 for both (was NAL).
+  6. FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?: "default No whenever there is
+     no family deductible" (was: the individual answers copied).
 
 Synthetic exports only. Run: python tests/test_pearl_cigna_1231.py
 """
@@ -151,6 +153,35 @@ check("Subscriber / Dependent Age Limit? 99 (not NAL)",
 g, q = run(base(FULL, ortho_age="19"))
 check("a stated ortho age is kept (Dependent 19), Subscriber not made up",
       [g.get(("SubscriberAgeLimit?", "ageLimit")), g.get(("DependentAgeLimit?", "ageLimit"))], [None, "19"])
+
+print("── 6. FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? ──")
+NET2 = {"networkId": "P0010", "networkName": "TOTAL"}
+
+
+def ded(covers, amount, classes, class_desc):
+    return {"desc": f"{covers} Calendar Year Deductible", "amount": amount, "met": "$0.00",
+            "covers": covers, "classCode": classes, "classDesc": class_desc, **NET2}
+
+
+def fam_fields(records):
+    e = base([])
+    e["financials"]["deductible_records"] = records
+    return {f["name"]: f["value"] for f in pearl(copy.deepcopy(e), "In")["fields"]}
+
+
+PREV, DIAG = "insuranceDetails.familyDeductibleAppliesPrev", "insuranceDetails.familyDeductibleAppliesDiag"
+ALL = ("1,2,3", "Diagnostic and Preventive,Basic Restorative,Major Restorative")
+f = fam_fields([ded("IND", "$50.00", *ALL)])
+check("no family deductible → No / No, even when the individual applies to Prev / Diag",
+      [f.get(PREV), f.get(DIAG)], ["No", "No"])
+f = fam_fields([])
+check("no deductible records at all → No / No", [f.get(PREV), f.get(DIAG)], ["No", "No"])
+f = fam_fields([ded("IND", "$50.00", *ALL), ded("FAM", "$150.00", *ALL)])
+check("family deductible covering class 1 → Yes / Yes (its own classes)",
+      [f.get(PREV), f.get(DIAG)], ["Yes", "Yes"])
+f = fam_fields([ded("IND", "$50.00", "2,3", "Basic Restorative,Major Restorative"),
+                ded("FAM", "$150.00", "2,3", "Basic Restorative,Major Restorative")])
+check("family deductible not covering class 1 → No / No", [f.get(PREV), f.get(DIAG)], ["No", "No"])
 
 print()
 print("all passed" if not FAILED else f"{len(FAILED)} failed")

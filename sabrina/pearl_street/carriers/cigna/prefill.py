@@ -99,7 +99,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — on Jefferson's live form
     # (Cigna fill report, 12/11). Star's reading of the same card: the family
     # deductible's own classes, class 1 (Diagnostic and Preventive) listed →
-    # Yes, else No. No family deductible: not stated.
+    # Yes, else No. No family deductible: No (user 12/31).
     family = [r for r in _cigna_matching_records(
                   (raw.get("financials") or {}).get("deductible_records") or [], network)
               if isinstance(r, dict) and str(r.get("covers") or "").upper() == "FAM" and not has_ortho(r)]
@@ -110,6 +110,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
                                   ("diagnostic", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
                 "plan", "financials.deductible_records[FAM].classCode", label)
+    else:
+        # User 12/31: "Fields should be default No whenever there is no family
+        # deductible" (was: the individual answers copied).
+        for name, label in (("familyDeductibleAppliesPrev", "Family Preventative?"),
+                            ("familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            add(f"insuranceDetails.{name}", "No", "plan", "no family deductible → No", label)
 
     # PRE-AUTHORIZE OVER $ (user 12/30): the amount the website states
     # (the export's notes.predetermination_amount, e.g. "200"). None stated
