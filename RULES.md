@@ -1868,3 +1868,13 @@ From Pearl Street's Web Extension Tracker, DD Toolkit tab; the user approved the
 - **D0274 Frequency is the patient's age band's** ("once in any period of 12 consecutive months age 17 and under and once in any period of 24 consecutive months for age 18 and over": 1X12Months at 17, 1X24Months at 18), age on the export date. This replaces the higher-age-band rule (11/11) for this code; age unknown keeps the higher band. Audit too. Code: `portals/delta_toolkit.py` `_PATIENT_BAND_CODES`.
 - **Downgrade questions blank:** Are D2620 / D2630 / D2642 / D2643 Downgraded? (answer, Frequency and %) and Are crowns ( D2740 ) downgraded ? are not sent, reversing 12/22's "fill what the website states" for these five. The Crown D2740 row keeps its Frequency and %. Code: `BLANK_ROWS`, `BLANK_QUESTIONS`.
 - **Not changed, waiting for the reviewer:** "Freq not Available or No Frequency" (11 rows; the fill sends Frequency not available), D0277's frequency, D1354.
+
+# Pearl Street Dental Partners (ClientID 16), Cigna: fill report of 12/31
+
+- **Are Major Services Paid on Prep? / -or- Seat?** ("It is default seat when Major (D2740) services are covered. Leave it blank when Major (D2740) services are not covered"): D2740 covered → Prep No, Seat Yes; D2740 Not Covered or not looked up → both blank.
+- **If Yes Covered as Major?** and **Is D8670 Comprehensive orthodontic treatment of the adult dentition a covered benefit?**: blank whatever the website states (`BLANK_QUESTIONS`).
+- **Are D2620 / D2630 / D2642 / D2643 Downgraded?**: the Yes/No (C-question) cell blank (`BLANK_CELLS`, a new engine hook that blanks one cell of a row); Frequency and Percentage still fill from the website. They fill only when the scrape looked the codes up: the extension must be set to Pearl Street when scraping (only Pearl Street's code list has D2620 / D2630 / D2643).
+- **Are Composite Fillings Covered on Posterior Teeth?** ("not a downgrade question but covered one"): D2391 with an alternate benefit → No; without one → Yes; D2391 Not Covered → No; not looked up → blank.
+- **Subscriber / Dependent Age Limit?** ("Whenever Ortho age is None, update 99 for both"): the Ortho Age Limitation "None" → 99 on both rows (was NAL on Dependent, blank on Subscriber). A stated ortho age is kept.
+- **FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC?** ("Fields should be default No whenever there is no family deductible"): no family deductible on the website → No / No (was: the individual answers copied). A family deductible still answers from its own classes (class 1 → Yes).
+- Code: `pearl_street/carriers/cigna/prefill.py` (`_fill_report_1231`, `BLANK_QUESTIONS`, `BLANK_CELLS`), `pearl_street/prefill.py` (`BLANK_CELLS`). Tests: `tests/test_pearl_cigna_1231.py`.

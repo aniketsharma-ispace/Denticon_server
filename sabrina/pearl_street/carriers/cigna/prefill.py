@@ -99,7 +99,7 @@ def form_only(view: dict, values: dict) -> list[dict]:
     # FAMILY PREVENTATIVE? / FAMILY DIAGNOSTIC? — on Jefferson's live form
     # (Cigna fill report, 12/11). Star's reading of the same card: the family
     # deductible's own classes, class 1 (Diagnostic and Preventive) listed →
-    # Yes, else No. No family deductible: not stated.
+    # Yes, else No. No family deductible: No (user 12/31).
     family = [r for r in _cigna_matching_records(
                   (raw.get("financials") or {}).get("deductible_records") or [], network)
               if isinstance(r, dict) and str(r.get("covers") or "").upper() == "FAM" and not has_ortho(r)]
@@ -110,6 +110,12 @@ def form_only(view: dict, values: dict) -> list[dict]:
                                   ("diagnostic", "familyDeductibleAppliesDiag", "Family Diagnostic?")):
             add(f"insuranceDetails.{name}", "Yes" if "1" in classes or word in desc else "No",
                 "plan", "financials.deductible_records[FAM].classCode", label)
+    else:
+        # User 12/31: "Fields should be default No whenever there is no family
+        # deductible" (was: the individual answers copied).
+        for name, label in (("familyDeductibleAppliesPrev", "Family Preventative?"),
+                            ("familyDeductibleAppliesDiag", "Family Diagnostic?")):
+            add(f"insuranceDetails.{name}", "No", "plan", "no family deductible → No", label)
 
     # PRE-AUTHORIZE OVER $ (user 12/30): the amount the website states
     # (the export's notes.predetermination_amount, e.g. "200"). None stated
@@ -120,6 +126,70 @@ def form_only(view: dict, values: dict) -> list[dict]:
             "notes.predetermination_amount", "Pre-Authorize Over")
 
     out += _d1510_not_covered(raw)
+    out += _fill_report_1231(raw)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  12/31 — PEARL STREET CIGNA FILL REPORT
+# ══════════════════════════════════════════════════════════════════════════════
+# Left blank whatever the website states (user 12/31): "If Yes Covered as
+# Major?" and "Is D8670 … adult dentition a covered benefit?" (BLANK_QUESTIONS),
+# and the Yes/No (C-question) cell of Are D2620 / D2630 / D2642 / D2643
+# Downgraded? (BLANK_CELLS); those rows' Frequency and Percentage still fill.
+BLANK_QUESTIONS = ("covered_as_major", "adult_ortho")
+BLANK_CELLS = tuple((code, "covered") for code in ("D2620", "D2630", "D2642", "D2643"))
+
+
+def _procedure(raw: dict, code: str) -> dict | None:
+    results = (raw.get("procedures") or {}).get("results") or []
+    return next((r for r in results if isinstance(r, dict)
+                 and str(r.get("procedure_code") or "").upper() == code), None)
+
+
+def _fill_report_1231(raw: dict) -> list[dict]:
+    """
+    User 12/31:
+      * Are Major Services Paid on Prep? / -or- Seat?: "It is default seat
+        when Major (D2740) services are covered" → Prep No, Seat Yes; D2740
+        Not Covered (or not looked up) → both blank.
+      * Are Composite Fillings Covered on Posterior Teeth?: "not a downgrade
+        question but covered one" — D2391 with an alternate benefit → No,
+        without one → Yes; D2391 Not Covered → No; not looked up → blank.
+      * Subscriber / Dependent Age Limit?: "Whenever Ortho age is None,
+        update 99 for both" (was NAL / blank).
+    """
+    from ...portals.cigna import _cigna_has_alternate_benefit_phrase
+    out = []
+
+    def ask(key, value, source, label):
+        out.append({"question": key, "value": value, "level": "plan", "source": source, "label": label})
+
+    crown = _procedure(raw, "D2740")
+    if crown and crown.get("covered") is True:
+        ask("major_paid_prep", "No", "D2740 covered → paid on seat (default)",
+            "Are Major Services Paid on Prep?")
+        ask("major_paid_seat", "Yes", "D2740 covered → paid on seat (default)", "-or- Seat?")
+
+    composite = _procedure(raw, "D2391")
+    if composite and composite.get("covered") is True:
+        alt = _cigna_has_alternate_benefit_phrase(
+            {**composite, "_cigna_alternate_benefit": composite.get("alternate_benefit")})
+        ask("posterior_composites", "No" if alt else "Yes",
+            "D2391 alternate benefit" if alt else "D2391 covered, no alternate benefit",
+            "Are Composite Fillings Covered on Posterior Teeth?")
+    elif composite and composite.get("covered") is False:
+        ask("posterior_composites", "No", "D2391 Not Covered",
+            "Are Composite Fillings Covered on Posterior Teeth?")
+
+    ortho_age = next((str(row.get("age") or "").strip() for row in raw.get("age_limits") or []
+                      if isinstance(row, dict) and "ortho" in str(row.get("type") or "").lower()), None)
+    if ortho_age is not None and ortho_age.lower() in ("none", "no limit", "no age limit"):
+        for row, label in (("SubscriberAgeLimit?", "Subscriber Age Limit?"),
+                           ("DependentAgeLimit?", "Dependent Age Limit?")):
+            out.append({"code": row, "column": "ageLimit", "value": "99", "replace": True,
+                        "level": "plan", "source": f"Ortho Age Limitation {ortho_age!r} → 99",
+                        "label": label})
     return out
 
 
