@@ -10,6 +10,8 @@ env/
 
 # ── Local / generated files ─────────────────────────────
 *.log
+# server log (main.py): logs/server.log and its daily server.log.<date> copies
+logs/
 .env
 .env.*
 smile_partners.zip
