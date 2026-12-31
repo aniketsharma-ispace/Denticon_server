@@ -1001,7 +1001,8 @@ def build_prefill(portal_raw: dict, network: str) -> dict:
     # Rows and questions the carrier leaves blank whatever the website states.
     blank_rows = getattr(hooks, "BLANK_ROWS", ())
     blank_questions = {WEBSITE_QUESTION_NAMES[k] for k in getattr(hooks, "BLANK_QUESTIONS", ())}
-    grid = [g for g in grid if g["code"] not in blank_rows]
+    blank_cells = set(getattr(hooks, "BLANK_CELLS", ()))
+    grid = [g for g in grid if g["code"] not in blank_rows and (g["code"], g["column"]) not in blank_cells]
     questions = [q for q in questions if q["question"] not in blank_questions]
 
     waiting = []
